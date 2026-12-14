@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { useStore, getLastImportNormalizedCount } from '@/lib/store';
+import { useStore, getLastImportNormalizedCount, getLastImportSkippedCount } from '@/lib/store';
 import { localizedUserMessage } from '@/lib/user-error';
 import { useToast } from '@/components/ui/Toast';
 import { ensureDeleteWillPersist } from '@/lib/delete-persist-guard';
@@ -486,9 +486,11 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
         if (success) {
           // Gauntlet DI-07: report any dates the import had to fix.
           const fixedDates = getLastImportNormalizedCount();
+          const skippedRows = getLastImportSkippedCount();
           toast.success(
             t('settings.restoredMsg') +
-              (fixedDates > 0 ? ` ${t('vault.datesFixed', { count: fixedDates })}` : ''),
+              (fixedDates > 0 ? ` ${t('vault.datesFixed', { count: fixedDates })}` : '') +
+              (skippedRows > 0 ? ` ${t('vault.rowsSkipped', { count: skippedRows })}` : ''),
             t('settings.restoredTitle'),
           );
         } else {

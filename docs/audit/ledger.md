@@ -18,11 +18,11 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | AND-7 | HIGH | 2 | FIXED-NEEDS-DEVICE | SCHEDULE_EXACT_ALARM + USE_EXACT_ALARM stripped via tools:node=remove; allowWhileIdle=false everywhere; reminder copy says timing approximate (en+hi). Merged-manifest + Doze timing verify on device. |
 | AND-8 | HIGH | 2 | FIXED-NEEDS-DEVICE | src/lib/export-file.ts: native Filesystem cache + Share sheet, web blob download; success toast only on real success, cancel != success; delete-with-backup now awaits export. All 4 sites routed. Device verify owed. |
 | PERF-1 | HIGH | 2 | FIXED-VERIFIED | out/ export 6.12 MB total, mediapipe absent (build script asserts); Form Coach loads wasm/model from production origin on native (first use online, documented). |
-| FUNC-2 | BLOCKER | 3 | OPEN | |
-| FUNC-3 | BLOCKER | 3 | OPEN | |
-| FUNC-12 | HIGH | 3 | OPEN | |
-| FUNC-27 | HIGH | 3 | OPEN | |
-| FUNC-7 | HIGH | 3 | OPEN | |
+| FUNC-2 | BLOCKER | 3 | FIXED-VERIFIED | assertPullSucceeded throws on any of 6 pull reads before merge/push/wipe; cause preserved so classifySyncError stays honest (auth/offline); tests/batch3-storage-safety.test.ts. Live cross-account switch still device-verify. |
+| FUNC-3 | BLOCKER | 3 | FIXED-VERIFIED | withCorruptBlobQuarantine adapter: corrupt/non-envelope blob copied verbatim to ascend_store_corrupt_<ts>, boot from defaults + disaster recovery, _hasHydrated resolves; onRehydrate error path unblocks. Tests incl. quota retry. |
+| FUNC-12 | HIGH | 3 | FIXED-VERIFIED | clearAllData spreads buildFreshHistoryState + userMode reset; test asserts memory AND persisted blob fresh (draft/schedule/goals/check-ins/gymLogs). themeMode/notificationPreferences kept by design (device prefs). |
+| FUNC-27 | HIGH | 3 | FIXED-VERIFIED | Shared sanitizeStateSlices on both import paths; corrupt rows dropped/repaired + counted, vault.rowsSkipped surfaced in DataVault/Settings (en+hi); future-major backup rejected. |
+| FUNC-7 | HIGH | 3 | FIXED-VERIFIED | merge shape-coerces all slices via sanitizeStateSlices; corrupt slice defaults, rest survives; wrong-shape + pre-v4 legacy rehydrate tests. |
 | FUNC-1 | BLOCKER | 4 | OPEN | |
 | FUNC-10 | HIGH | 4 | OPEN | |
 | FUNC-4 | HIGH | 4 | OPEN | |
@@ -80,8 +80,8 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | FUNC-36 | MEDIUM | 11 | OPEN | |
 | FUNC-37 | MEDIUM | 11 | OPEN | |
 | FUNC-38 | MEDIUM | 11 | OPEN | |
-| FUNC-39 | MEDIUM | 11 | OPEN | |
-| FUNC-40 | MEDIUM | 11 | OPEN | |
+| FUNC-39 | MEDIUM | 11 | FIXED-VERIFIED | Done early in Batch 3: coach-chat quarantine adapter + version:1 + validating merge; tests. Tab-leadership half remains (follower overwrite) — Batch 11. |
+| FUNC-40 | MEDIUM | 11 | FIXED-VERIFIED | Done early in Batch 3: importFullBackupJSON writes CURRENT_PERSIST_VERSION (mirror pinned by test) after shape-sanitize; DOB/avatar drop half is FUNC-28 (Batch 5). |
 | FUNC-41 | MEDIUM | 11 | OPEN | |
 | FUNC-42 | MEDIUM | 11 | OPEN | |
 | FUNC-43 | MEDIUM | 11 | OPEN | |

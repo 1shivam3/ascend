@@ -50,6 +50,30 @@ import { isNativePlatform, registerNativeAuthListener, signInWithOAuthNative } f
 export const SYNC_READ_PAGE_SIZE = 1000;
 
 /**
+ * FUNC-2: throw on the first failed pull read. A PostgREST error
+ * carries data:null, which downstream merge code reads as "the
+ * account has no rows" — the exact misreading that wiped local
+ * state on cross-account switch. The thrown error keeps the
+ * original PostgREST message/code (classifySyncError reads them)
+ * and names the table for the failure banner/logs.
+ */
+export function assertPullSucceeded(
+  results: ReadonlyArray<readonly [string, { error: unknown }]>,
+): void {
+  for (const [table, result] of results) {
+    if (result?.error) {
+      const err = result.error as { message?: string; code?: string };
+      const wrapped = new Error(
+        `Sync pull failed (${table}): ${err?.message || 'unknown error'}`,
+      ) as Error & { code?: string; cause?: unknown };
+      if (err?.code) wrapped.code = err.code;
+      wrapped.cause = result.error;
+      throw wrapped;
+    }
+  }
+}
+
+/**
  * DI2-1 (audit-3): fetch ALL of one user's rows from a sync table,
  * paging past the 1,000-row PostgREST cap (supabase/config.toml
  * max_rows = 1000) with a stable id order + .range(), mirroring the
@@ -2460,6 +2484,24 @@ class SupabaseSyncEngine {
         fetchAllUserRowsPaged(supabase, 'meals', '*', 'user_id', user.id),
         fetchAllUserRowsPaged(supabase, 'body_metrics', '*', 'user_id', user.id),
         fetchAllUserRowsPaged(supabase, 'planned_workouts', '*', 'user_id', user.id),
+      ]);
+      // FUNC-2 (BLOCKER): a failed pull read is NOT "no remote
+      // rows". These six results' .error fields were never checked,
+      // so a transient failure read as an empty account: on a
+      // cross-account switch the replace branch wiped local slices
+      // and still reported "Synced"; same-account, a subset merge
+      // pushed over unapplied remote edits/deletions. Throw before
+      // ANY merge/push/wipe — the catch below records an honest
+      // failure with backoff and local state stays untouched. The
+      // coach-blocks and tombstone reads below stay tolerant: they
+      // are optional layers with explicit fallbacks.
+      assertPullSucceeded([
+        ['profiles', remoteProfile],
+        ['personal_records', remotePRs],
+        ['workouts', remoteWorkouts],
+        ['meals', remoteMeals],
+        ['body_metrics', remoteMetrics],
+        ['planned_workouts', remotePlans],
       ]);
       // F-11: the coach-blocks singleton row — fetched SEPARATELY
       // from the Promise.all above, in its own try/catch: this slice

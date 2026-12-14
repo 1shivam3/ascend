@@ -2045,6 +2045,7 @@ export const en = {
   'vault.dataRestored': 'Data Restored',
   'vault.restoredMsg': 'Data restored successfully! All lifts, workouts & metrics updated.',
   'vault.datesFixed': '{count} dates were fixed during the import.',
+  'vault.rowsSkipped': '{count} damaged entries were skipped during the import.',
   'vault.invalidToast': 'The selected JSON file does not match the ASCEND backup structure.',
   'vault.invalidTitle': 'Invalid Structure',
   'vault.invalidMsg': 'Invalid backup file structure.',

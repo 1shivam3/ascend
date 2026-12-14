@@ -60,6 +60,7 @@ import { DEFAULT_AI_TRAINING_PROFILE } from './ai-context';
 import {
   sanitizeStateSlices,
   sanitizeReportTotal,
+  withCorruptBlobQuarantine,
   type SanitizeReport,
 } from './persist-sanitize';
 import { sanitizeTodayLayout, DEFAULT_TODAY_LAYOUT } from './today-layout';
@@ -1461,7 +1462,11 @@ export function getMainStoreWriteFailed(): boolean {
   return mainStoreWriteFailed;
 }
 
-export const mainStoreStorage: StateStorage = {
+// FUNC-3: reads validate the persist envelope; a corrupt blob is
+// quarantined verbatim and boot proceeds from defaults + disaster
+// recovery instead of hasHydrated stuck false and the first set()
+// overwriting the only copy of the user's data.
+export const mainStoreStorage: StateStorage = withCorruptBlobQuarantine({
   getItem: (name) => {
     // SSR/prerender: no storage exists — that is not a failure.
     if (typeof localStorage === 'undefined') return null;
@@ -1520,7 +1525,7 @@ export const mainStoreStorage: StateStorage = {
       // it does not lose new data.
     }
   },
-};
+});
 
 /**
  * Fresh-history slate shared by Start fresh and logout-to-onboarding:
@@ -4165,55 +4170,26 @@ export const useAppStore = create<AppState>()(
       },
 
       clearAllData: (options?: { convergeOnly?: boolean }) => {
+        // FUNC-12: spread the shared fresh-history slate instead of
+        // hand-listing slices. The hand list omitted
+        // activeWorkoutDraft / weeklySchedule / goals / dailyCheckins
+        // / gymLogs / userPortionPreferences / customExerciseMuscles,
+        // so purgeLocalAppData removed the blob and the NEXT persist
+        // write re-serialized the previous user's draft + schedule
+        // from memory. buildFreshHistoryState is the single slate
+        // Start-fresh / logout / account-switch already share; the
+        // explicit fields below are the ones it deliberately leaves
+        // to callers. themeMode + notificationPreferences stay:
+        // device preferences, kept by every reset path by design.
         set({
+          ...buildFreshHistoryState(),
           profile: null,
-          prs: [],
-          workouts: [],
-          meals: [],
-          bodyMetrics: [],
           progressPhotos: [],
-          prTargets: {},
-          macroGoals: null,
-          autoRecalculateGoals: true,
-          goalRecalcPromptSeen: false,
-          goalDiagnostics: [],
-          plannedWorkouts: [],
-          deletedPlanIds: [],
-          deletedPrIds: [],
-          deletedWorkoutIds: [],
-          deletedMealIds: [],
-          deletedBodyMetricIds: [],
-          tombstoneStamps: {},
           uiPreferences: { ...DEFAULT_UI_PREFERENCES },
+          userMode: 'beginner',
           lastActiveTab: 'home',
           lastProgressSubTab: 'overview',
           lastTrainSubTab: 'plans',
-          favoriteFoods: DEFAULT_FAVORITE_FOODS,
-          customFoods: [],
-          mealDayKinds: {},
-          waterLogs: {},
-          waterBatches: {},
-          hydrationConfig: DEFAULT_HYDRATION_CONFIG,
-          creatineLogs: {},
-          creatineConfig: DEFAULT_CREATINE_CONFIG,
-          creatineSupply: DEFAULT_CREATINE_SUPPLY,
-          dayTypeOverrides: {},
-          trainingProfile: DEFAULT_AI_TRAINING_PROFILE,
-          trainingDecisions: {},
-          decisionsLedgerHistory: [],
-          lifterProfile: null,
-          athleteModel: null,
-          coachBlocks: getInitialCoachBlocksState(),
-          weeklyReviews: [],
-          xp: getInitialXpState(),
-          streak: getInitialStreakXState(),
-          challenges: getInitialChallengesXState(),
-          friendChallenges: getInitialFriendChallengesState(),
-          runProgram: null,
-          coach: getInitialCoachState(),
-          policyDecisionRecords: {},
-          policyDecisionsLedgerHistory: [],
-          policyDecisionApplications: [],
         });
         // Truly purge everything the app stored (see purgeLocalAppData).
         // Converge-only callers (purge broadcast from another tab)
@@ -4536,6 +4512,26 @@ export const useAppStore = create<AppState>()(
           // to "restore" successfully). Partial imports carrying at
           // least one recognized field still apply.
           if (!isRecognizedBackupData(data)) return false;
+          // FUNC-27: a backup from a NEWER app version may carry
+          // shapes this build cannot render — reject it honestly
+          // instead of importing a crash loop. Backup versions are
+          // '2.0.0'-style; anything past major 2 is from the future.
+          if (
+            typeof data.version === 'string' &&
+            Number.parseInt(data.version, 10) > 2
+          ) {
+            return false;
+          }
+          // FUNC-27: shape-sanitize every slice before anything is
+          // applied. Corrupt rows (meal.foods: "x", workouts: {},
+          // NaN macro goals…) used to restore verbatim, persist,
+          // and crash rendering on every load. Now they are dropped
+          // or repaired here, counted, and reported to the user via
+          // getLastImportSkippedCount(); the rest of the backup
+          // still restores.
+          const sanitizedImport = sanitizeStateSlices(data);
+          data = sanitizedImport.state;
+          lastImportSanitizeReport = sanitizedImport.report;
           lastImportNormalizedCount = 0;
           // Gauntlet R4: an import replaces every slice the backup
           // carries, with no undo. Archive the current state first so
@@ -5055,7 +5051,22 @@ export const useAppStore = create<AppState>()(
       name: 'ascend_store',
       storage: createJSONStorage(() => mainStoreStorage),
 
-      onRehydrateStorage: () => (state) => {
+      onRehydrateStorage: () => (state, error) => {
+        // FUNC-3: zustand calls this with (undefined, error) when
+        // rehydration throws. The old handler ignored both, leaving
+        // _hasHydrated false all session (theme/language/age effects
+        // gated, splash on fallback). Corrupt JSON no longer reaches
+        // here (quarantine adapter), but any residual throw must
+        // still unblock the app on defaults rather than wedge it.
+        if (error || !state) {
+          if (error && typeof console !== 'undefined') {
+            console.warn('[ascend] Persist rehydration failed; continuing on defaults.', error);
+          }
+          try {
+            useAppStore.getState().setHasHydrated(true);
+          } catch {}
+          return;
+        }
         if (state) {
           state.setHasHydrated(true);
 
@@ -5346,8 +5357,13 @@ export const useAppStore = create<AppState>()(
       // UX redesign §5.4: validate preference VALUES on read (the
       // default merge only fills missing keys). Otherwise identical
       // to zustand's default shallow merge.
+      // FUNC-7: shape-coerce every slice before the spread — valid
+      // JSON with wrong shapes (workouts: {}, draft.exercises: {})
+      // used to crash boot/recovery. A corrupt slice falls back to
+      // its empty/default shape; the rest of the data survives.
       merge: (persistedState, currentState) => {
-        const persisted = (persistedState ?? {}) as Record<string, any>;
+        const rawPersisted = (persistedState ?? {}) as Record<string, any>;
+        const { state: persisted } = sanitizeStateSlices(rawPersisted);
         const merged = { ...(currentState as unknown as Record<string, unknown>), ...persisted } as Record<
           string,
           unknown
@@ -5481,6 +5497,20 @@ export function getStorageWriteFailed(): boolean {
 let lastImportNormalizedCount = 0;
 export function getLastImportNormalizedCount(): number {
   return lastImportNormalizedCount;
+}
+
+/**
+ * FUNC-27: shape-sanitize report from the most recent importAllData
+ * — rows dropped/repaired because they could not render. The Data
+ * Vault / Settings restore surfaces the total so a partial restore
+ * is never presented as a complete one.
+ */
+let lastImportSanitizeReport: SanitizeReport | null = null;
+export function getLastImportSanitizeReport(): SanitizeReport | null {
+  return lastImportSanitizeReport;
+}
+export function getLastImportSkippedCount(): number {
+  return lastImportSanitizeReport ? sanitizeReportTotal(lastImportSanitizeReport) : 0;
 }
 
 /**

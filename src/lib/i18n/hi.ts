@@ -2054,6 +2054,7 @@ export const hi: Partial<Record<StringKey, string>> = {
   'vault.dataRestored': 'डेटा बहाल हुआ',
   'vault.restoredMsg': 'डेटा सफलतापूर्वक बहाल हुआ! सभी लिफ़्ट, वर्कआउट और मेट्रिक्स अपडेट हुए।',
   'vault.datesFixed': 'आयात के दौरान {count} तारीख़ें ठीक की गईं।',
+  'vault.rowsSkipped': 'आयात के दौरान {count} खराब एंट्री छोड़ी गईं।',
   'vault.invalidToast': 'चुनी गई JSON फ़ाइल ASCEND बैकअप संरचना से मेल नहीं खाती।',
   'vault.invalidTitle': 'अमान्य संरचना',
   'vault.invalidMsg': 'अमान्य बैकअप फ़ाइल संरचना।',

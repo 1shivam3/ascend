@@ -1,6 +1,21 @@
 import { UserProfile, PersonalRecord, WorkoutEntry, MealEntry, ProgressPhoto } from './types';
 import { LOGGED_OUT_LATCH_KEY } from './logged-out-latch';
 import { normalizeRowDates, normalizeAndDedupeBodyMetricDates } from './formatters';
+import {
+  sanitizeStateSlices,
+  sanitizeReportTotal,
+  type SanitizeReport,
+} from './persist-sanitize';
+
+/**
+ * Mirrors PERSIST_VERSION in store.ts (duplicated to avoid an import
+ * cycle; a test pins the two equal). FUNC-40: importFullBackupJSON
+ * used to write the EXISTING blob's version, so imported old-format
+ * data skipped migratePersistedState entirely. Writing the current
+ * version is correct only because the import path now shape-
+ * sanitizes (below) and the merge path re-sanitizes on boot.
+ */
+export const CURRENT_PERSIST_VERSION = 4;
 
 /** Mirrors PROGRESS_PHOTOS_KEY in store.ts (duplicated to avoid an import cycle). */
 const PROGRESS_PHOTOS_STORAGE_KEY = 'ascend_progress_photos_v1';
@@ -411,6 +426,12 @@ export function getLastImportNormalizedCount(): number {
   return lastBackupNormalizedCount;
 }
 
+/** FUNC-27: rows the last direct-blob import dropped/repaired. */
+let lastBackupSanitizeReport: SanitizeReport | null = null;
+export function getLastBackupSkippedCount(): number {
+  return lastBackupSanitizeReport ? sanitizeReportTotal(lastBackupSanitizeReport) : 0;
+}
+
 /**
  * Restores the two backup payload parts that live OUTSIDE the store
  * blob: custom barcodes (merged into their own storage key) and
@@ -489,9 +510,22 @@ export function importFullBackupJSON(jsonString: string): boolean {
       lastImportError = 'That file does not look like an ASCEND backup.';
       return false;
     }
+    // FUNC-27: future-major backups may carry shapes this build
+    // cannot render — reject honestly (same gate as importAllData).
+    if (typeof rawData.version === 'string' && Number.parseInt(rawData.version, 10) > 2) {
+      lastImportError = 'That backup was made by a newer version of ASCEND. Update the app and try again.';
+      return false;
+    }
 
     // Deep sanitize imported object to prevent prototype pollution and unauthorized credential injection
-    const data = sanitizeImportObject(rawData);
+    const protoSafe = sanitizeImportObject(rawData);
+    // FUNC-27: shape-sanitize slices before they reach the blob —
+    // this path writes ascend_store directly, so a corrupt row here
+    // used to persist and crash every load. Dropped/repaired rows
+    // are counted for the caller (getLastBackupSkippedCount).
+    const sanitized = sanitizeStateSlices(protoSafe);
+    const data = sanitized.state;
+    lastBackupSanitizeReport = sanitized.report;
 
     // Restore the parts that live outside the store blob (custom
     // barcodes, progress photos) — shared with the Settings restore
@@ -502,12 +536,10 @@ export function importFullBackupJSON(jsonString: string): boolean {
     // Restore main ascend_store
     const rawStore = window.localStorage.getItem('ascend_store');
     let currentState: Record<string, any> = {};
-    let currentVersion = 1;
     if (rawStore) {
       try {
         const parsed = JSON.parse(rawStore);
         currentState = parsed.state || parsed;
-        currentVersion = parsed.version || 1;
       } catch {}
     }
 
@@ -547,12 +579,19 @@ export function importFullBackupJSON(jsonString: string): boolean {
     delete nextState.token;
     delete nextState.password;
     delete nextState.secret;
+    // Slices inherited from the replaced blob were never validated
+    // either — sanitize the merged result so the written blob is
+    // render-safe as a whole, not just in the imported fields.
+    const finalState = sanitizeStateSlices(nextState).state;
 
     window.localStorage.setItem(
       'ascend_store',
       JSON.stringify({
-        state: nextState,
-        version: currentVersion,
+        state: finalState,
+        // FUNC-40: current version, not the replaced blob's — the
+        // payload was shape-sanitized above and merge re-sanitizes
+        // on boot, so no migration is being skipped unsafely.
+        version: CURRENT_PERSIST_VERSION,
       })
     );
 

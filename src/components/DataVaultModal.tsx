@@ -2,7 +2,7 @@
 
 import React, { useState, useRef } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
-import { useStore, getStorageWriteFailed, getLastImportNormalizedCount } from '@/lib/store';
+import { useStore, getStorageWriteFailed, getLastImportNormalizedCount, getLastImportSkippedCount } from '@/lib/store';
 import { useToast } from '@/components/ui/Toast';
 import { ensureDeleteWillPersist } from '@/lib/delete-persist-guard';
 import { parseWorkoutCSV } from '@/lib/workout-import';
@@ -180,10 +180,12 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
           toast.success(t('vault.restoredToast'), t('vault.dataRestored'));
           // Gauntlet DI-07: tell the user when import had to fix dates.
           const fixedDates = getLastImportNormalizedCount();
+          const skippedRows = getLastImportSkippedCount();
           setMessage({
             text:
               t('vault.restoredMsg') +
-              (fixedDates > 0 ? ` ${t('vault.datesFixed', { count: fixedDates })}` : ''),
+              (fixedDates > 0 ? ` ${t('vault.datesFixed', { count: fixedDates })}` : '') +
+              (skippedRows > 0 ? ` ${t('vault.rowsSkipped', { count: skippedRows })}` : ''),
             type: 'success',
           });
         } else {
