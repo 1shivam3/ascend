@@ -57,11 +57,6 @@ import {
   MAX_ATHLETE_NAME_LENGTH,
 } from './types';
 import { DEFAULT_AI_TRAINING_PROFILE } from './ai-context';
-import {
-  sanitizeStateSlices,
-  sanitizeReportTotal,
-  type SanitizeReport,
-} from './persist-sanitize';
 import { sanitizeTodayLayout, DEFAULT_TODAY_LAYOUT } from './today-layout';
 import { resolveAccentWrite } from './accent-themes';
 import { purgeLocalAppData, purgeAppCaches, isRecognizedBackupData, buildFullBackup, getCustomBarcodes, getOrCreateGuestId } from './storage';
