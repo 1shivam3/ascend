@@ -28,8 +28,8 @@ Write-Host "==> Installing web dependencies"
 npm ci
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "==> Building web app"
-npm run build
+Write-Host "==> Building bundled web app (static export)"
+npm run build:native
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "==> Syncing Capacitor (copies web assets + plugins into android\)"

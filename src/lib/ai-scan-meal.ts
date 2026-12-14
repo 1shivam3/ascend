@@ -1,4 +1,5 @@
 import { MealAnalysisResult, ScannedFoodItem } from './types';
+import { apiFetch } from './api-client';
 import { getAiAuthHeaders } from './ai-client-auth';
 import { estimateMacros } from './macros';
 import { applyDatabaseMacros } from './scan-verification';
@@ -85,7 +86,7 @@ export async function analyzeMealPhoto(options: ScanMealOptions): Promise<MealAn
   // Task 2.5: the route localizes coachingNote/preparation from
   // this (food names stay English by app convention).
   formData.append('language', options.language === 'hi' ? 'hi' : 'en');
-  const response = await fetch('/api/ai/scan-meal', {
+  const response = await apiFetch('/api/ai/scan-meal', {
     method: 'POST',
     // F-02 (audit): session token when signed in → higher per-account
     // daily AI quota; guests send nothing.

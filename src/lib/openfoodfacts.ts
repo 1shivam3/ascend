@@ -1,5 +1,6 @@
 import { FoodItem } from './types';
 import { getCustomBarcode } from './storage';
+import { apiFetch } from './api-client';
 
 export interface ScannedProduct {
   barcode: string;
@@ -50,7 +51,7 @@ export async function fetchProductByBarcode(barcode: string): Promise<ScannedPro
     const timeoutId = setTimeout(() => controller.abort(), 7000);
 
     // Call internal Next.js API route to bypass browser CORS and User-Agent restrictions
-    const res = await fetch(`/api/barcode?code=${cleanBarcode}`, {
+    const res = await apiFetch(`/api/barcode?code=${cleanBarcode}`, {
       signal: controller.signal,
     });
     clearTimeout(timeoutId);

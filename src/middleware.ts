@@ -53,6 +53,30 @@ const KNOWN_API_ROUTES = new Set([
 
 const API_WINDOW_MS = 60 * 1000;
 const API_MAX_PER_WINDOW = 300;
+
+/**
+ * CORS for the bundled native shell (Batch 2b, AND-2). The Android
+ * app origin is https://localhost (androidScheme 'https'); iOS would
+ * be capacitor://localhost. API calls from the bundle are
+ * cross-origin to ascendtonext.vercel.app and JSON POSTs trigger
+ * preflight. Allowlist ONLY those two native origins, echo the
+ * origin (never '*'), and send no Allow-Credentials: the API is
+ * authenticated with Authorization headers / delete tokens, never
+ * cookies, so credentialed CORS is neither needed nor offered.
+ */
+const NATIVE_CORS_ORIGINS = new Set(['https://localhost', 'capacitor://localhost']);
+
+function corsHeaders(req: NextRequest): Record<string, string> | null {
+  const origin = req.headers.get('origin');
+  if (!origin || !NATIVE_CORS_ORIGINS.has(origin)) return null;
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
 const apiHits = new Map<string, { windowStart: number; count: number }>();
 
 function apiRateLimited(ip: string, now: number): boolean {
@@ -91,6 +115,14 @@ export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const normalized =
     pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  const cors = corsHeaders(req);
+  // CORS preflight from the native shell: answer here (the route
+  // handlers export no OPTIONS). Only for known routes and only for
+  // allowlisted native origins; anything else falls through to the
+  // normal floor below.
+  if (req.method === 'OPTIONS' && cors && KNOWN_API_ROUTES.has(normalized)) {
+    return new NextResponse(null, { status: 204, headers: cors });
+  }
   // Re-audit SEC-R3: the per-IP ceiling runs BEFORE the allowlist 404,
   // so probing unknown routes is throttled by the floor too — an
   // enumerator now burns the same 300/min budget as legitimate
@@ -99,16 +131,20 @@ export function middleware(req: NextRequest) {
   if (apiRateLimited(clientIp(req), Date.now())) {
     return NextResponse.json(
       { error: 'RATE_LIMITED', message: 'Too many requests. Please slow down.' },
-      { status: 429, headers: { 'Retry-After': '60' } },
+      { status: 429, headers: { 'Retry-After': '60', ...(cors ?? {}) } },
     );
   }
   if (!KNOWN_API_ROUTES.has(normalized)) {
     return NextResponse.json(
       { error: 'NOT_FOUND', message: 'Unknown API route.' },
-      { status: 404 },
+      { status: 404, headers: cors ?? undefined },
     );
   }
-  return NextResponse.next();
+  const res = NextResponse.next();
+  if (cors) {
+    for (const [key, value] of Object.entries(cors)) res.headers.set(key, value);
+  }
+  return res;
 }
 
 export const config = {

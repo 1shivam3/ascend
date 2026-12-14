@@ -27,6 +27,7 @@ import ReportAIModal from '@/components/ReportAIModal';
 import { useToast } from './ui/Toast';
 import PermissionHelp from './ui/PermissionHelp';
 import { useTranslation } from '@/lib/i18n';
+import { apiFetch } from '@/lib/api-client';
 
 interface VoiceWorkoutLoggerModalProps {
   isOpen: boolean;
@@ -134,7 +135,7 @@ export default function VoiceWorkoutLoggerModal({
       setIsAiParsing(true);
       setParseError(null);
       try {
-        const res = await fetch('/api/ai/parse-voice', {
+        const res = await apiFetch('/api/ai/parse-voice', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

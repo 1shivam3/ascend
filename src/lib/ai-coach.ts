@@ -9,6 +9,7 @@ import { getAiAuthHeaders } from './ai-client-auth';
 import { getNextSessionTarget, exerciseHadPain } from './workout-engine';
 import { DEFAULT_BODYWEIGHT_KG } from './defaults';
 import { lbsToKg } from './units';
+import { apiFetch } from './api-client';
 
 /**
  * Calculates total tonnage (volume in kg) for a workout session.
@@ -265,7 +266,7 @@ async function executeAIRequest<T>(
       ...(await getAiAuthHeaders()),
     };
 
-    const res = await fetch('/api/coach', {
+    const res = await apiFetch('/api/coach', {
       method: 'POST',
       headers,
       body: JSON.stringify({

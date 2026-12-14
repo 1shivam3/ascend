@@ -43,3 +43,4 @@ playwright-report/
 android/keystore.properties
 *.jks
 *.keystore
+.native-excluded/

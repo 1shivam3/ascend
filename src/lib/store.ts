@@ -57,6 +57,11 @@ import {
   MAX_ATHLETE_NAME_LENGTH,
 } from './types';
 import { DEFAULT_AI_TRAINING_PROFILE } from './ai-context';
+import {
+  sanitizeStateSlices,
+  sanitizeReportTotal,
+  type SanitizeReport,
+} from './persist-sanitize';
 import { sanitizeTodayLayout, DEFAULT_TODAY_LAYOUT } from './today-layout';
 import { resolveAccentWrite } from './accent-themes';
 import { purgeLocalAppData, purgeAppCaches, isRecognizedBackupData, buildFullBackup, getCustomBarcodes, getOrCreateGuestId } from './storage';
@@ -111,6 +116,7 @@ import { planDerivedPRsAfterHistoryChange } from './pr-reevaluation';
 import { clearLoggedOutLatch, isLoggedOutLatchSet, markLoggedOut } from './logged-out-latch';
 import { DEFAULT_BODYWEIGHT_KG } from './defaults';
 import { isBodyweightExercise } from './strength-standards';
+import { apiFetch } from './api-client';
 import {
   registerCustomExerciseMuscle,
   registerCustomExerciseMuscles,
@@ -842,7 +848,7 @@ export function syncWorkoutReminderDays(
           } = await supabase!.auth.getSession();
           if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`;
         } catch {}
-        await fetch('/api/notifications/preferences', {
+        await apiFetch('/api/notifications/preferences', {
           method: 'POST',
           headers,
           body: JSON.stringify(next),

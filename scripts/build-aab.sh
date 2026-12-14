@@ -31,8 +31,8 @@ fi
 echo "==> Installing web dependencies"
 npm ci
 
-echo "==> Building web app"
-npm run build
+echo "==> Building bundled web app (static export)"
+npm run build:native
 
 echo "==> Syncing Capacitor (copies web assets + plugins into android/)"
 npx cap sync android

@@ -9,6 +9,20 @@
 
 import { FilesetResolver, PoseLandmarker, PoseLandmarkerOptions } from '@mediapipe/tasks-vision';
 import { NormalizedLandmark } from '../../models/pose.types';
+import { API_BASE_URL } from '@/lib/api-client';
+
+/**
+ * MediaPipe asset base (Batch 2b, PERF-1): the 28 MB wasm+model
+ * payload is NOT in the native bundle. On native, API_BASE_URL is
+ * the production origin, so Form Coach downloads wasm+model from
+ * there on first use (needs network once; the WebView HTTP cache
+ * may retain them, but offline first use will fail with the
+ * service's error state — accepted tradeoff vs +28 MB install).
+ * On web API_BASE_URL is '' and paths stay same-origin.
+ * Production serves /mediapipe/* with CORS for the native origins
+ * (next.config.js headers).
+ */
+const MEDIAPIPE_BASE = `${API_BASE_URL}/mediapipe`;
 
 export interface PoseInferenceResult {
   landmarks: NormalizedLandmark[] | null;
@@ -74,8 +88,8 @@ export class PoseLandmarkerService {
 
   constructor(config: PoseServiceConfig = {}) {
     this.config = {
-      wasmPath: config.wasmPath ?? '/mediapipe/wasm',
-      modelPath: config.modelPath ?? '/mediapipe/models/pose_landmarker_full.task',
+      wasmPath: config.wasmPath ?? `${MEDIAPIPE_BASE}/wasm`,
+      modelPath: config.modelPath ?? `${MEDIAPIPE_BASE}/models/pose_landmarker_full.task`,
       targetFps: config.targetFps ?? 14,
       useWorker: config.useWorker ?? true,
     };

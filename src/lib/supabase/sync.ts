@@ -43,6 +43,8 @@ import { hasRetainedHistory, readArchiveGenerations } from '../history-fork';
 import { clearLoggedOutLatch, isLoggedOutLatchSet, markLoggedOut } from '../logged-out-latch';
 import { DEFAULT_BODYWEIGHT_KG } from '../defaults';
 import { getInitialCoachBlocksState, type CoachBlocksState } from '../block-engine';
+import { apiFetch } from '../api-client';
+import { isNativePlatform, registerNativeAuthListener, signInWithOAuthNative } from '../native-auth';
 
 /** Page size for sync reads — equal to the PostgREST row cap. */
 export const SYNC_READ_PAGE_SIZE = 1000;
@@ -1565,6 +1567,10 @@ class SupabaseSyncEngine {
       this.dispatch({ type: 'went-offline' });
     });
 
+    // Native OAuth return (AND-5): deep-link listener completes the
+    // session; onAuthStateChange below drives sync. No-op on web.
+    void registerNativeAuthListener(supabase);
+
     // Listen to Supabase auth state changes (OAuth callbacks, token refresh, magic link)
     supabase.auth.onAuthStateChange(async (event, session) => {
       if (session?.user) {
@@ -1674,6 +1680,16 @@ class SupabaseSyncEngine {
     }
 
     try {
+      // Native: system-browser OAuth + deep-link return (AND-5).
+      // Web flow below is unchanged.
+      if (isNativePlatform()) {
+        const nativeError = await signInWithOAuthNative(supabase, 'google');
+        if (nativeError) {
+          console.warn('[ascend] Google sign-in failed:', nativeError);
+          return { error: 'google_signin_incomplete' };
+        }
+        return {};
+      }
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
@@ -1707,6 +1723,11 @@ class SupabaseSyncEngine {
     }
 
     try {
+      if (isNativePlatform()) {
+        const nativeError = await signInWithOAuthNative(supabase, 'apple');
+        if (nativeError) return { error: nativeError };
+        return {};
+      }
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'apple',
         options: {
@@ -2169,7 +2190,7 @@ class SupabaseSyncEngine {
          const { data: { session } } = await supabase.auth.getSession();
          const token = session?.access_token;
          if (token) {
-           const res = await fetch('/api/auth/delete-account', {
+           const res = await apiFetch('/api/auth/delete-account', {
              method: 'POST',
              headers: {
                'Content-Type': 'application/json',

@@ -56,6 +56,7 @@ import LanguagePicker from '@/components/ui/LanguagePicker';
 import { useTranslation } from '@/lib/i18n';
 import { dataLocationMessageKey, getDataLocationStatus, isPermanentAccount } from '@/lib/data-location';
 import type { StringKey } from '@/lib/i18n/en';
+import { exportFile } from '@/lib/export-file';
 
 /** Settings FAQ — plain 1–2 sentence answers. The privacy answer is
  *  COMPUTED from the live auth state (Task 1.2, lib/data-location.ts)
@@ -399,20 +400,24 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
     }
   };
 
-  // Export JSON Backup
-  const handleExportBackup = () => {
+  // Export JSON Backup. Native uses the share sheet via exportFile
+  // (blob downloads silently no-op in the Android WebView — AND-8);
+  // success toast only on real success.
+  const handleExportBackup = async () => {
     try {
       const jsonStr = exportFullBackupJSON();
-      const blob = new Blob([jsonStr], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
       const dateStr = getLocalTodayStr(); // DI-10: local date, not UTC
-      link.href = url;
-      link.download = `ascend_backup_${dateStr}.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      const res = await exportFile({
+        filename: `ascend_backup_${dateStr}.json`,
+        data: jsonStr,
+        mimeType: 'application/json',
+      });
+      if (!res.ok) {
+        if (!res.cancelled) {
+          toast.error(t('settings.exportErrorMsg'), t('settings.exportErrorTitle'));
+        }
+        return;
+      }
       recordBackupExported(); // Task 2.4: last-backup tracking
       toast.success(t('settings.backupSavedMsg'), t('settings.backupSavedTitle'));
     } catch {
@@ -421,8 +426,8 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
   };
 
   // Export CSV (workouts + meals + body metrics in one file, same
-  // download mechanism as the JSON backup so it works in the WebView).
-  const handleExportCsv = () => {
+  // exportFile path as the JSON backup).
+  const handleExportCsv = async () => {
     try {
       const state = useStore.getState();
       const csv = buildCombinedCsvExport({
@@ -430,16 +435,18 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
         meals: state.meals || [],
         bodyMetrics: state.bodyMetrics || [],
       });
-      const blob = new Blob([csv], { type: 'text/csv' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
       const dateStr = getLocalTodayStr(); // DI-10: local date, not UTC
-      link.href = url;
-      link.download = `ascend_export_${dateStr}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      const res = await exportFile({
+        filename: `ascend_export_${dateStr}.csv`,
+        data: csv,
+        mimeType: 'text/csv',
+      });
+      if (!res.ok) {
+        if (!res.cancelled) {
+          toast.error(t('settings.csvErrorMsg'), t('settings.exportErrorTitle'));
+        }
+        return;
+      }
       toast.success(t('settings.csvExportedMsg'), t('settings.csvExportedTitle'));
     } catch {
       toast.error(t('settings.csvErrorMsg'), t('settings.exportErrorTitle'));

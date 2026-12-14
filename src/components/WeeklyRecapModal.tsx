@@ -12,6 +12,7 @@ import { selectWeeklyRecapPRs } from '@/lib/weekly-recap';
 import { calculateWorkoutVolumeKg } from '@/lib/volume';
 import { useTranslation } from '@/lib/i18n';
 import { kgToLbs } from '@/lib/units';
+import { exportFile } from '@/lib/export-file';
 
 interface WeeklyRecapModalProps {
   isOpen: boolean;
@@ -334,13 +335,24 @@ export default function WeeklyRecapModal({ isOpen, onClose }: WeeklyRecapModalPr
     setIsGenerating(false);
   }, [isOpen, weeklyStats, profile, t]);
 
-  const handleDownload = () => {
-    if (!imagePreviewUrl) return;
-    const a = document.createElement('a');
-    a.href = imagePreviewUrl;
-    a.download = `ASCEND_Weekly_Recap_${new Date().toISOString().split('T')[0]}.png`;
-    a.click();
-    toast.success(t('recap.downloadedMsg'), t('recap.cardSaved'));
+  const handleDownload = async () => {
+    if (!imagePreviewUrl || !canvasRef.current) return;
+    // Native: share sheet via exportFile (a.download no-ops in the
+    // Android WebView — AND-8). Toast only on real success.
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvasRef.current?.toBlob(resolve, 'image/png'),
+    );
+    if (!blob) return;
+    const res = await exportFile({
+      filename: `ASCEND_Weekly_Recap_${new Date().toISOString().split('T')[0]}.png`,
+      data: blob,
+      mimeType: 'image/png',
+    });
+    if (res.ok) {
+      toast.success(t('recap.downloadedMsg'), t('recap.cardSaved'));
+    } else if (!res.cancelled) {
+      toast.error(t('settings.exportErrorMsg'), t('settings.exportErrorTitle'));
+    }
   };
 
   const handleShareWhatsApp = async () => {
