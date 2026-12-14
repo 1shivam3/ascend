@@ -406,21 +406,7 @@ export const hi: Partial<Record<StringKey, string>> = {
   'perm.microphoneWebPath': 'अपने ब्राउज़र की साइट सेटिंग्स में इस साइट के लिए माइक्रोफ़ोन की अनुमति दें, फिर "फिर से कोशिश करें" दबाएं।',
   'perm.cameraWhy': 'स्कैनिंग को बारकोड और खाने की फ़ोटो देखने के लिए कैमरा चाहिए।',
   'perm.cameraWebPath': 'अपने ब्राउज़र की साइट सेटिंग्स में इस साइट के लिए कैमरा की अनुमति दें, फिर "फिर से कोशिश करें" दबाएं।',
-  'perm.healthWhy': 'Health Connect एक्सेस से ASCEND आपके स्टेप्स, नींद और वज़न पढ़ सकता है।',
-  'perm.healthWebPath': 'Health Connect सिर्फ़ Android ऐप में उपलब्ध है।',
 
-  // ── Health Connect ──────────────────────────────────────────────────
-  'health.title': 'Health Connect सिंक',
-  'health.hint': 'Health Connect से स्टेप्स, नींद और वज़न पढ़कर रेडीनेस और बॉडी मेट्रिक्स में जोड़ता है। कनेक्ट करने तक बंद रहता है।',
-  'health.connect': 'कनेक्ट करें',
-  'health.lastSynced': 'आख़िरी सिंक {time}',
-  'health.neverSynced': 'अभी तक सिंक नहीं हुआ',
-  'health.stepsToday': 'आज के स्टेप्स',
-  'health.unavailable': 'इस डिवाइस पर Health Connect उपलब्ध नहीं है।',
-  'health.partialMissing': 'अभी चाहिए: {types}। Health सिंक के लिए तीनों ज़रूरी हैं — Health Connect सेटिंग्स में अनुमति दें।',
-  'health.typeSteps': 'कदम',
-  'health.typeSleep': 'नींद',
-  'health.typeWeight': 'वज़न',
 
   // ── Progress: muscle volume & recovery ──────────────────────────────
   'progress.muscleVolume': 'मसल वॉल्यूम',
@@ -1383,7 +1369,6 @@ export const hi: Partial<Record<StringKey, string>> = {
   'settings.habitMatrix': 'होम पर आदत मैट्रिक्स',
   'settings.habitMatrixHint': 'एक हफ़्ते का जिम / पानी / क्रिएटिन / प्रोटीन ग्रिड',
   'settings.muscleVolumeHint': 'प्रगति पर हर मसल के हफ़्ते के सेट और रिकवरी मैप',
-  'settings.healthOpening': 'Health Connect खुल रहा है…',
   'settings.dataPrivacyLegal': 'बैकअप और कानूनी',
   // FND-05: composed from existing hi words ('डेटा', 'खाता') — flag
   // for native-speaker review.
@@ -1433,11 +1418,6 @@ export const hi: Partial<Record<StringKey, string>> = {
   'settings.toggleCoach': 'कोच बदलें',
   'settings.toggleHabitMatrix': 'होम पर आदत मैट्रिक्स बदलें',
   'settings.toggleMuscleVolume': 'प्रगति पर मसल वॉल्यूम बदलें',
-  'settings.toggleHealth': 'Health Connect सिंक बदलें',
-  'settings.healthOffMsg': 'Health Connect सिंक बंद है। पहले से आया डेटा आपके मेट्रिक्स में रहेगा।',
-  'settings.healthSyncedMsg': 'Health Connect स्टेप्स, नींद और वज़न सिंक कर रहा है।',
-  'settings.healthConnectedMsg': 'Health Connect जुड़ गया। आपका ताज़ा डेटा जल्द दिखेगा।',
-  'settings.healthFailedMsg': 'इस डिवाइस पर Health Connect से जुड़ नहीं सका।',
   'settings.syncDoneMsg': 'सिंक सफलतापूर्वक पूरा हुआ!',
   'settings.syncDoneTitle': 'क्लाउड सिंक हुआ',
   'settings.syncErrorMsg': 'क्लाउड से सिंक नहीं हो सका।',
@@ -2283,7 +2263,7 @@ export const hi: Partial<Record<StringKey, string>> = {
   'rem.permNeeded': 'परमिशन ज़रूरी है',
   'rem.permNeededBody': 'नोटिफ़िकेशन की अनुमति दें ताकि रिमाइंडर इस डिवाइस तक पहुँच सकें।',
   'rem.enable': 'चालू करें',
-  'rem.grantedNative': 'इस डिवाइस पर नोटिफ़िकेशन की अनुमति है और रिमाइंडर डिवाइस पर ही तय होते हैं।',
+  'rem.grantedNative': 'इस डिवाइस पर नोटिफ़िकेशन की अनुमति है और रिमाइंडर डिवाइस पर ही तय होते हैं। समय लगभग होता है — फ़ोन सोया हो तो Android कुछ मिनट देर से भेज सकता है।',
   'rem.grantedWebSub': 'इस डिवाइस पर नोटिफ़िकेशन की अनुमति है और यह डिवाइस पुश रिमाइंडर के लिए सब्सक्राइब है।',
   'rem.grantedWeb': 'इस डिवाइस पर नोटिफ़िकेशन की अनुमति है',
   'rem.training': 'ट्रेनिंग',
@@ -3331,7 +3311,6 @@ export const hi: Partial<Record<StringKey, string>> = {
   'userError.fallbackScan': 'इस फ़ोटो का विश्लेषण नहीं हो सका। कृपया फिर कोशिश करें, या मैन्युअल भोजन खोज या नीचे दिए ऑफ़लाइन अनुमान का उपयोग करें।',
   'userError.fallbackImage': 'इस फ़ोटो को प्रोसेस नहीं किया जा सका। कृपया फिर कोशिश करें।',
   'userError.fallbackGeneric': 'कुछ गलत हो गया। कृपया फिर कोशिश करें।',
-  'health.sourceLabel': 'Health Connect',
   'meals.aiLogged': 'AI ने लॉग किया:',
   'meals.saveAsMyVersion': 'मेरे संस्करण के रूप में सहेजें',
   'meals.updateMyVersion': 'मेरा संस्करण अपडेट करें',

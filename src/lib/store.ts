@@ -168,12 +168,6 @@ import {
   calculateReadiness,
   type ManualCheckin,
 } from './coach-engine';
-import {
-  mergeHealthWeights,
-  buildHealthSignals,
-  type HealthDaySummary,
-  type HealthFetchResult,
-} from './health-connect';
 import { kgToLbs } from './units';
 import { enforceMinorMacroGoals, enforceUnknownAgeMacroGoals, hasKnownAge, isMinorAge } from './minor-targets';
 import { goalSource, snapshotGoalInputs, stampMacroGoals } from './macro-goal-state';
@@ -221,12 +215,6 @@ export interface UiPreferences {
    * saves lack the field and resolve to 'normal' in the applier.
    */
   textScale: 'normal' | 'large' | 'xlarge';
-  /**
-   * Health Connect sync consent (Android). DEFAULT OFF — nothing is
-   * read until the user connects in Settings. Old saves lack the
-   * field; consumers must check `=== true`.
-   */
-  healthConnectEnabled: boolean;
   /**
    * The Muscle Volume + Recovery section on Progress. Default ON;
    * old saves lack the field, so consumers check `!== false`.
@@ -279,7 +267,6 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   weeklyTargetDays: null,
   language: 'en',
   textScale: 'normal',
-  healthConnectEnabled: false,
   showMuscleVolume: true,
   // UX redesign defaults (fresh stores = new accounts = Simple).
   accentTheme: 'vermilion',
@@ -434,12 +421,6 @@ export interface AppState {
   dailyCheckins: Record<string, ManualCheckin>;
   setDailyCheckin: (dateStr: string, checkin: ManualCheckin) => void;
 
-  // Health Connect (Android) — latest synced day summary + when it ran.
-  // healthSummary feeds readiness (sleep, steps) and the Home steps
-  // line; synced weights merge into bodyMetrics via applyHealthSync.
-  healthSummary: HealthDaySummary | null;
-  healthConnectLastSyncedAt: string | null;
-  applyHealthSync: (result: HealthFetchResult) => void;
   dismissCheckIn: (id: string) => void;
   recordCalorieAdjustment: (record: CalorieAdjustmentRecord) => void;
   acknowledgeStall: (exercise: string) => void;
@@ -897,7 +878,7 @@ export function syncWorkoutReminderDays(
  * Flat slices and collections are user data with no defaults to merge
  * and pass through untouched.
  */
-export const PERSIST_VERSION = 3;
+export const PERSIST_VERSION = 4;
 
 
 
@@ -948,6 +929,8 @@ export function sanitizeUiPreferences(
       : out.density === 'detailed'
         ? 'advanced'
         : 'beginner';
+  // Legacy Health Connect consent (removed in v1) never survives sanitize.
+  if ('healthConnectEnabled' in out) delete out.healthConnectEnabled;
   if (typeof out.pinnedProgressChart !== 'string') out.pinnedProgressChart = null;
   if (out.defaultMatrixView !== 'weekly' && out.defaultMatrixView !== 'monthly') {
     out.defaultMatrixView = 'weekly';
@@ -1033,6 +1016,12 @@ export function migratePersistedState(
     next.themeMode = themeModeFromLegacy(state.theme, state.hasCustomTheme);
   }
   if ('hasCustomTheme' in next) delete next.hasCustomTheme;
+  // v1 scope (persist v3 → v4): Health Connect was removed before
+  // Play launch. Strip its slices from old blobs so no stale device
+  // summary or consent flag lingers; body-metric rows it synced are
+  // user data and stay.
+  if ('healthSummary' in next) delete next.healthSummary;
+  if ('healthConnectLastSyncedAt' in next) delete next.healthConnectLastSyncedAt;
   // §26: the stored completion boolean is gone — completion is
   // derived from profile presence (selectHasCompletedOnboarding).
   if ('hasCompletedOnboarding' in next) delete next.hasCompletedOnboarding;
@@ -1436,8 +1425,6 @@ export function partializeAppState(state: AppState): Record<string, unknown> {
   runProgram: state.runProgram,
   coach: state.coach,
   dailyCheckins: state.dailyCheckins,
-  healthSummary: state.healthSummary,
-  healthConnectLastSyncedAt: state.healthConnectLastSyncedAt,
   policyDecisionRecords: state.policyDecisionRecords,
   policyDecisionsLedgerHistory: state.policyDecisionsLedgerHistory,
   policyDecisionApplications: state.policyDecisionApplications,
@@ -1585,7 +1572,6 @@ export function buildFreshHistoryState(): Partial<AppState> {
     tombstoneStamps: {},
     dailyCheckins: {},
     coach: getInitialCoachState(),
-    healthSummary: null,
     goals: [],
     activeWorkoutDraft: null,
     // Gauntlet DI-06: these account-attributable slices were missing from
@@ -1896,34 +1882,6 @@ export const useAppStore = create<AppState>()(
         dailyCheckins: { ...state.dailyCheckins, [dateStr]: checkin },
       })),
 
-      // Health Connect sync results. Weights merge under the rules in
-      // lib/health-connect (manual weigh-ins are never overwritten;
-      // HC entries refresh in place and stay user-editable/deletable).
-      healthSummary: null,
-      healthConnectLastSyncedAt: null,
-      applyHealthSync: (result) => set((state) => {
-        const { upserts } = mergeHealthWeights(state.bodyMetrics || [], result.weights || []);
-        let nextMetrics = state.bodyMetrics || [];
-        if (upserts.length > 0) {
-          // R1/DI-08: Health Connect writes are new data for these
-          // rows (a refresh carries a new weight) — stamp them so
-          // they compete honestly. Manual entries are never in this
-          // list (mergeHealthWeights never overwrites them), so no
-          // manual edit is clobbered by this stamp.
-          const stamped = upserts.map((u) => stampEditedRow(u));
-          const byId = new Map(stamped.map((u) => [u.id, u]));
-          const existingIds = new Set(nextMetrics.map((m) => m.id));
-          nextMetrics = [
-            ...stamped.filter((u) => !existingIds.has(u.id)),
-            ...nextMetrics.map((m) => byId.get(m.id) ?? m),
-          ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-        }
-        return {
-          healthSummary: result.summary,
-          healthConnectLastSyncedAt: new Date().toISOString(),
-          bodyMetrics: nextMetrics,
-        };
-      }),
       dismissCheckIn: (id) => set((state) => ({
         coach: { ...state.coach, dismissedCheckIns: [...state.coach.dismissedCheckIns, id] },
       })),
@@ -1968,8 +1926,7 @@ export const useAppStore = create<AppState>()(
           const readiness = calculateReadiness(
             state.workouts,
             state.bodyMetrics,
-            undefined,
-            buildHealthSignals(state.healthSummary)
+            undefined
           );
           set((s) => ({
             coach: {
@@ -4248,8 +4205,6 @@ export const useAppStore = create<AppState>()(
           friendChallenges: getInitialFriendChallengesState(),
           runProgram: null,
           coach: getInitialCoachState(),
-          healthSummary: null,
-          healthConnectLastSyncedAt: null,
           policyDecisionRecords: {},
           policyDecisionsLedgerHistory: [],
           policyDecisionApplications: [],

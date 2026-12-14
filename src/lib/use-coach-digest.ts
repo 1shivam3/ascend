@@ -19,7 +19,6 @@ import {
 } from './coach-engine';
 import type { Unit } from './types';
 import { getWeekRange, getLocalTodayStr } from './formatters';
-import { buildHealthSignals } from './health-connect';
 import { resolvePrimaryGoal } from './types';
 import { calculateStreak, buildActiveDays } from './streak-freeze';
 import { getScheduledPlanEntries } from './scheduled-days';
@@ -45,7 +44,6 @@ export function useCoachDigest() {
   const weeklySchedule = useStore((s) => s.weeklySchedule);
   const plannedWorkouts = useStore((s) => s.plannedWorkouts);
   const dailyCheckins = useStore((s) => s.dailyCheckins);
-  const healthSummary = useStore((s) => s.healthSummary);
 
   const readiness = useMemo(
     () =>
@@ -53,10 +51,9 @@ export function useCoachDigest() {
         workouts,
         bodyMetrics,
         dailyCheckins?.[getLocalTodayStr()],
-        buildHealthSignals(healthSummary),
         recentCheckinsBefore(dailyCheckins, getLocalTodayStr())
       ),
-    [workouts, bodyMetrics, dailyCheckins, healthSummary]
+    [workouts, bodyMetrics, dailyCheckins]
   );
 
   const stalls = useMemo(

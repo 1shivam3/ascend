@@ -65,7 +65,7 @@ describe('today layout', () => {
       visible: {},
       order: [
         'coach', 'nutrition-strip', 'habit-matrix', 'quick-actions', 'hydration',
-        'readiness', 'level', 'steps', 'challenge', 'weekly-review-detail', 'quote',
+        'readiness', 'level', 'challenge', 'weekly-review-detail', 'quote',
       ],
     });
   });

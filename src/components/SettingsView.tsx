@@ -32,7 +32,7 @@ import {
 import { exportFullBackupJSON, restoreBackupSideData } from '@/lib/storage';
 import { recordBackupExported } from '@/lib/backup-nudge';
 import { buildCombinedCsvExport } from '@/lib/csv-export';
-import { getLocalTodayStr, formatDateTime } from '@/lib/formatters';
+import { getLocalTodayStr } from '@/lib/formatters';
 import { useSupabaseSync } from '@/lib/supabase/useSupabaseSync';
 import { selectSyncLabel } from '@/lib/supabase/sync-state';
 import type { SyncQuarantineCollection } from '@/lib/supabase/sync';
@@ -53,7 +53,6 @@ import FeedbackModal from '@/components/FeedbackModal';
 import { ACCENT_PRESETS, deriveCustomAccent, normalizeHex, isCustomAccentUsable, resolveAccentVariant } from '@/lib/accent-themes';
 import { resolveTodayLayout, sanitizeTodayLayout, DEFAULT_TODAY_LAYOUT } from '@/lib/today-layout';
 import LanguagePicker from '@/components/ui/LanguagePicker';
-import PermissionHelp from '@/components/ui/PermissionHelp';
 import { useTranslation } from '@/lib/i18n';
 import { dataLocationMessageKey, getDataLocationStatus, isPermanentAccount } from '@/lib/data-location';
 import type { StringKey } from '@/lib/i18n/en';
@@ -73,14 +72,6 @@ const FAQ_ITEMS: { q: StringKey; a: StringKey; link?: { href: string; label: Str
   { q: 'settings.faqQ6', a: 'settings.faqA6' },
   { q: 'settings.faqQ7', a: 'settings.faqA7' },
 ];
-import {
-  isHealthConnectAvailable,
-  isHealthConnectSupported,
-  openHealthConnectSettings,
-  requestHealthAuthorization,
-  type HealthReadType,
-} from '@/lib/health-connect';
-import { syncHealthConnectIfEnabled } from '@/lib/health-sync';
 
 // Phase 4 (Task 4.1): the settings switch is the shared ui/Switch —
 // the local SettingsToggle that lived here was deleted so there is
@@ -307,7 +298,6 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
     hydration: t('home.hydration'),
     readiness: t('home.readiness'),
     level: t('home.level'),
-    steps: t('health.stepsToday'),
     challenge: t('home.monthlyChallenge'),
     'weekly-review-detail': t('weeklyReview.cardTitle'),
     quote: t('home.quote'),
@@ -354,53 +344,6 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
   };
 
 
-  // Health Connect (Android only — the whole block renders only where
-  // the capability exists; web/PWA never sees dead UI).
-  const healthSupported = isHealthConnectSupported();
-  const healthConnectLastSyncedAt = useStore((state) => state.healthConnectLastSyncedAt);
-  const [healthStatus, setHealthStatus] = useState<'idle' | 'connecting' | 'denied' | 'unavailable'>('idle');
-  // §36: when a grant comes back partial/none, exactly which
-  // data types are missing — shown under the permission help.
-  const [healthMissing, setHealthMissing] = useState<HealthReadType[]>([]);
-
-  const handleHealthConnectToggle = async () => {
-    if (uiPreferences.healthConnectEnabled === true) {
-      setUiPreferences({ healthConnectEnabled: false });
-      setHealthStatus('idle');
-      setHealthMissing([]);
-      toast.info(t('settings.healthOffMsg'), t('health.title'));
-      return;
-    }
-    setHealthStatus('connecting');
-    const available = await isHealthConnectAvailable();
-    if (!available) {
-      setHealthStatus('unavailable');
-      return;
-    }
-    const auth = await requestHealthAuthorization();
-    if (auth.state === 'all') {
-      setHealthMissing([]);
-      setUiPreferences({ healthConnectEnabled: true });
-      setHealthStatus('idle');
-      const outcome = await syncHealthConnectIfEnabled();
-      toast.success(
-        outcome === 'synced'
-          ? t('settings.healthSyncedMsg')
-          : t('settings.healthConnectedMsg'),
-        t('health.title')
-      );
-    } else if (auth.state === 'partial' || auth.state === 'none') {
-      // Same denied-permission pattern as everywhere else (Item 0):
-      // purpose line + button into Health Connect's own settings.
-      // §36: a partial grant is no longer a blanket denial — the
-      // missing types are named under the help block.
-      setHealthMissing(auth.missing);
-      setHealthStatus('denied');
-    } else {
-      setHealthStatus('idle');
-      toast.error(t('settings.healthFailedMsg'), t('health.title'));
-    }
-  };
   const [telemetryConsent, setTelemetryConsentState] = useState<TelemetryConsent>('unasked');
 
   useEffect(() => {
@@ -1174,62 +1117,6 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
             />
           </div>
 
-          {/* Health Connect sync (Android only — absent elsewhere) */}
-          {healthSupported && (
-            <div className="pt-3 border-t border-border/60 space-y-2.5">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-bold text-text-primary">{t('health.title')}</p>
-                  <p className="text-2xs text-text-muted leading-relaxed">{t('health.hint')}</p>
-                </div>
-                <Switch
-              ariaLabel={t('settings.toggleHealth')}
-              checked={uiPreferences.healthConnectEnabled === true}
-              onChange={() => (handleHealthConnectToggle)()}
-            />
-              </div>
-              {uiPreferences.healthConnectEnabled === true && (
-                <p className="text-2xs text-text-muted">
-                  {healthConnectLastSyncedAt
-                    ? t('health.lastSynced', {
-                        time: formatDateTime(new Date(healthConnectLastSyncedAt).getTime()),
-                      })
-                    : t('health.neverSynced')}
-                </p>
-              )}
-              {healthStatus === 'connecting' && (
-                <p className="text-2xs text-text-muted">{t('settings.healthOpening')}</p>
-              )}
-              {healthStatus === 'unavailable' && (
-                <p className="text-2xs text-amber-300 leading-relaxed">{t('health.unavailable')}</p>
-              )}
-              {healthStatus === 'denied' && healthMissing.length > 0 && (
-                <p className="text-2xs text-amber-300 leading-relaxed">
-                  {t('health.partialMissing', {
-                    types: healthMissing
-                      .map((ty) =>
-                        t(
-                          ty === 'steps'
-                            ? 'health.typeSteps'
-                            : ty === 'sleep'
-                              ? 'health.typeSleep'
-                              : 'health.typeWeight',
-                        ),
-                      )
-                      .join(', '),
-                  })}
-                </p>
-              )}
-              {healthStatus === 'denied' && (
-                <PermissionHelp
-                  permission="health"
-                  isNative
-                  onOpenSettings={openHealthConnectSettings}
-                  onRetry={handleHealthConnectToggle}
-                />
-              )}
-            </div>
-          )}
         </div>
       </div>
 

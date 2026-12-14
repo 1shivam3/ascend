@@ -8,8 +8,7 @@
  * that everywhere with the same shape:
  *   1. One plain line: what the permission is for.
  *   2. Native: an "Open Settings" button deep-linking to this app's
- *      system App-info page (or a caller-provided settings action —
- *      Health Connect has its own settings screen).
+ *      system App-info page (or a caller-provided settings action).
  *      Web/PWA: the manual path as text instead — no dead button.
  *   3. "Try again" when re-requesting can still do something
  *      (caller supplies onRetry; omit it where it can't).
@@ -22,30 +21,25 @@ import { AlertCircle, RotateCcw, Settings } from 'lucide-react';
 import { useTranslation, type StringKey } from '@/lib/i18n';
 import { isNativeApp, openAppSettings } from '@/lib/app-settings';
 
-export type PermissionKind = 'notifications' | 'microphone' | 'camera' | 'health';
+export type PermissionKind = 'notifications' | 'microphone' | 'camera';
 
 const WHY_KEY: Record<PermissionKind, StringKey> = {
   notifications: 'perm.notificationsWhy',
   microphone: 'perm.microphoneWhy',
   camera: 'perm.cameraWhy',
-  health: 'perm.healthWhy',
 };
 
 const WEB_PATH_KEY: Record<PermissionKind, StringKey> = {
   notifications: 'perm.notificationsWebPath',
   microphone: 'perm.microphoneWebPath',
   camera: 'perm.cameraWebPath',
-  health: 'perm.healthWebPath',
 };
 
 export interface PermissionHelpProps {
   permission: PermissionKind;
   /** Re-request / retry action, when one can still help. */
   onRetry?: () => void;
-  /**
-   * Override for the settings action (e.g. Health Connect opens its
-   * own settings screen, not App-info). Defaults to App-info.
-   */
+  /** Override for the settings action. Defaults to App-info. */
   onOpenSettings?: () => void | Promise<void>;
   /** Test/embedding override; defaults to the real platform check. */
   isNative?: boolean;

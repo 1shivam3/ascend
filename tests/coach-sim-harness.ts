@@ -555,7 +555,6 @@ function runSimulationInner(persona: PersonaDef): SimTrace {
         after.workouts,
         [],
         checkin,
-        undefined,
         recentCheckinsBefore(after.dailyCheckins, date)
       );
       const isVeryFirstSession = trace.sessions.length === 0;

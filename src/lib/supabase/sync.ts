@@ -171,8 +171,8 @@ export async function fetchSyncTombstoneRows(
  * logs, habits, goals, XP, streak, challenges and friends survived into
  * the next account on the same device. This returns the fresh slate
  * MINUS the synced collections (the caller overwrites those from remote
- * rows) plus the separately-persisted progress photos and the Health
- * Connect timestamp. Device-level preferences (theme, language,
+ * rows) plus the separately-persisted progress photos.
+ * Device-level preferences (theme, language,
  * density, today layout, notification prefs, ui prefs) are deliberately
  * NOT reset: they belong to the device, not the account.
  */
@@ -182,7 +182,6 @@ export function buildCrossAccountResetUpdates(): Record<string, unknown> {
   return {
     ...unsynced,
     progressPhotos: [],
-    healthConnectLastSyncedAt: null,
   };
 }
 

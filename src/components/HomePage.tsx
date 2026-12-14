@@ -18,7 +18,6 @@ import {
   Flame,
   Droplets,
   Snowflake,
-  Footprints,
   MessageCircleHeart,
   TrendingUp,
   Leaf,
@@ -35,7 +34,6 @@ import { renderLocalizedSentence, formatCheckInList } from '@/lib/coach-i18n';
 import type { StringKey } from '@/lib/i18n/en';
 import { buildActiveDays, calculateStreak } from '@/lib/streak-freeze';
 import { calculateReadiness, recentCheckinsBefore } from '@/lib/coach-engine';
-import { buildHealthSignals } from '@/lib/health-connect';
 import { buildPercentSuggestions } from '@/lib/percent-1rm';
 import { useCoachDigest } from '@/lib/use-coach-digest';
 import {
@@ -212,9 +210,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   }, [normalizedWorkouts, meals, streak.freezesAvailable, todayStr]);
 
   // Readiness, computed on render from the coach engine — including
-  // today's feel check-in when the user has given one, plus Health
-  // Connect device signals when the user has connected them.
-  const healthSummary = useStore((state) => state.healthSummary);
+  // today's feel check-in when the user has given one.
   const todayCheckin = dailyCheckins?.[todayStr];
   const readiness = useMemo(
     () =>
@@ -222,10 +218,9 @@ export default function HomePage({ onNavigate }: HomePageProps) {
         normalizedWorkouts,
         bodyMetrics || [],
         todayCheckin,
-        buildHealthSignals(healthSummary),
         recentCheckinsBefore(dailyCheckins, todayStr)
       ),
-    [normalizedWorkouts, bodyMetrics, todayCheckin, healthSummary, dailyCheckins, todayStr]
+    [normalizedWorkouts, bodyMetrics, todayCheckin, dailyCheckins, todayStr]
   );
 
   // FND-02: recompute the coach model on Today mount, so Coach notes
@@ -576,7 +571,6 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   // the sections in resolvedToday order (sectionNodes below), and the
   // Customize button last. No flex `order` indirection (UI-1b-06).
   const shown = (id: string) => resolvedToday.find((s) => s.id === id)?.shown ?? true;
-  const stepsVisible = !!(healthSummary && healthSummary.date === todayStr && healthSummary.stepsToday > 0);
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
 
   const handleToggleSection = (id: string, next: boolean) => {
@@ -618,7 +612,6 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     hydration: t('home.hydration'),
     readiness: t('home.readiness'),
     level: t('home.level'),
-    steps: t('health.stepsToday'),
     challenge: t('home.monthlyChallenge'),
     'weekly-review-detail': t('weeklyReview.cardTitle'),
     quote: t('home.quote'),
@@ -1122,28 +1115,6 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     fallback after it when the matrix is hidden) — no standalone
     streak section anymore. */
     
-    /* ── 8a2. STEPS (Health Connect, only when synced data exists) ──── */
-    'steps': (
-      <div className={stepsVisible && shown('steps') ? undefined : 'hidden'}>
-      {healthSummary && healthSummary.date === todayStr && healthSummary.stepsToday > 0 && (
-        <div className="bg-bg-card border border-border/80 rounded-2xl px-4 py-3 shadow-xs flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-accent/15 flex items-center justify-center shrink-0">
-            <Footprints className="w-4 h-4 text-accent" />
-          </div>
-          <div className="min-w-0">
-            <span className="text-xs font-bold text-text-primary block">
-              {t('health.stepsToday')}
-            </span>
-            <span className="text-2xs text-text-muted block">{t('health.sourceLabel')}</span>
-          </div>
-          <span className="ml-auto text-sm font-black font-mono text-text-primary tabular-nums">
-            {formatNumber(healthSummary.stepsToday)}
-          </span>
-        </div>
-      )}
-
-      </div>
-    ),
     /* ── 8c. MONTHLY CHALLENGE (opt-in, dismissible) ────────────────────── */
     'challenge': (
       <div className={uiPreferences.gamificationEnabled && homeChallenge && shown('challenge') ? undefined : 'hidden'}>

@@ -66,7 +66,6 @@ describe('Stage 6 — You/Settings IA regroup', () => {
       'home.hydration',
       'home.readiness',
       'home.level',
-      'health.stepsToday',
       'home.monthlyChallenge',
       'weeklyReview.cardTitle',
     ]) {

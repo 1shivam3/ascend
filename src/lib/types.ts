@@ -148,10 +148,9 @@ export interface BodyMetricEntry {
   date: string; // YYYY-MM-DD
   weightKg: number;
   /**
-   * Where this entry came from. 'health-connect' entries are created by
-   * Health Connect sync and may be refreshed by later syncs; a manual
-   * weigh-in for the same date is never overwritten by sync.
-   * Absent = manual (all pre-existing entries).
+   * Where this entry came from. 'health-connect' is a legacy tag on
+   * rows synced before that integration was removed in v1; no new
+   * rows are created with it, and manual entry is unaffected.
    */
   source?: 'manual' | 'health-connect';
   heightCm?: number;

@@ -195,13 +195,13 @@ describe('readiness check-in — poor days stack', () => {
 
   it('three prior poor check-ins stack −12 on top of today', () => {
     const isolated = calculateReadiness(histories, [], POOR).score;
-    const stacked = calculateReadiness(histories, [], POOR, undefined, [POOR, POOR, POOR]).score;
+    const stacked = calculateReadiness(histories, [], POOR, [POOR, POOR, POOR]).score;
     expect(isolated - stacked).toBe(12);
   });
 
   it('prior good check-ins stack nothing', () => {
     const isolated = calculateReadiness(histories, [], POOR).score;
-    const withGood = calculateReadiness(histories, [], POOR, undefined, [GOOD, GOOD, GOOD]).score;
+    const withGood = calculateReadiness(histories, [], POOR, [GOOD, GOOD, GOOD]).score;
     expect(withGood).toBe(isolated);
   });
 

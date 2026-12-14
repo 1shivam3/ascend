@@ -1,4 +1,9 @@
 ext {
+    // Plugin minSdk floors (verified in node_modules 2026-12-14):
+    // @capacitor/android, app, local-notifications inherit this value
+    // (fallback 24); @capacitor-community/speech-recognition fallback
+    // 23. The former @capgo/capacitor-health hardcoded 26 and was
+    // removed for v1, so 24 is consistent across the tree (AND-4).
     minSdkVersion = 24
     compileSdkVersion = 36
     targetSdkVersion = 36
