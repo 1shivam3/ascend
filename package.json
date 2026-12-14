@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "prebuild": "node scripts/generate-sw.js",
     "postbuild": "node scripts/generate-sw.js && node scripts/assert-sw.js",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:integration": "ASCEND_REQUIRE_LOCAL_DB=1 vitest run tests/security-integration-gate.test.ts"
   },
   "dependencies": {
     "@capacitor-community/speech-recognition": "^7.0.1",
