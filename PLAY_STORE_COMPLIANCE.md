@@ -12,8 +12,8 @@ Production URLs (must stay live — Play reviewers fetch them):
 
 | Requirement | Status | Where / notes |
 |---|---|---|
-| Privacy policy (public URL, accurate) | ✅ Done | `/privacy` v2.12 — discloses Supabase sync, AI providers (Groq → OpenRouter → Google Gemini), Upstash QStash scheduling, Resend email, device-only progress photos, consent-gated diagnostics (GA4 / Sentry / Vercel Analytics), retention + user rights. Contact email constant: `src/lib/legal.ts` (`SUPPORT_EMAIL`). **Must match the email in Play Console.** |
-| Terms of service | ✅ Done | `/terms` v2.12 — 13+ eligibility, medical/assumption-of-risk section, multi-provider AI terms, deletion rights. |
+| Privacy policy (public URL, accurate) | ✅ Done | `/privacy` v2.13 — discloses Supabase sync, AI providers (Groq → OpenRouter → Google Gemini), Upstash QStash scheduling, Resend email, device-only progress photos, consent-gated diagnostics (GA4 / Sentry / Vercel Analytics), retention + user rights. Contact email constant: `src/lib/legal.ts` (`SUPPORT_EMAIL`). **Must match the email in Play Console.** |
+| Terms of service | ✅ Done | `/terms` v2.13 — 13+ eligibility, medical/assumption-of-risk section, multi-provider AI terms, deletion rights. |
 | Health disclaimer (fitness/nutrition ≠ medical advice) | ✅ Done | Terms §2 + `/disclaimer` page + visible line in Settings legal area + link from Settings. |
 | Account deletion in-app | ✅ Done | Settings → Delete Account (typed "DELETE" confirmation). Calls `/api/auth/delete-account`, which purges **all** user tables server-side (incl. `user_feedback`, `push_subscriptions`, `notification_preferences/deliveries`) **and** the Supabase Auth user via service role, then wipes all local `ascend_*`/`sb-*` storage. |
 | Account deletion web URL (Play mandatory: app name + steps + submit) | ✅ Done | `/delete-account` — describes in-app steps and offers an email-verification flow (single-use token via Resend) for users who uninstalled. |
@@ -108,7 +108,7 @@ Data is **encrypted in transit** (TLS everywhere). Users can request deletion: *
 1. **Developer account** — create/verify a Google Play developer account ($25 one-time), complete identity verification.
 2. **Create the app** — name "ASCEND", default language, app (not game), free.
 3. **Signing + AAB** — generate an **upload keystore** (keep it backed up — losing it is painful), enroll in Play App Signing, build a **release AAB** (`bundleRelease` in Android Studio or Gradle) with `targetSdk 36` — Google Play rejects new apps targeting below Android 16 (API 36) since Aug 31, 2026. The repo's `build-apk.ps1` only makes a **debug APK — do not submit it**.
-4. **Contact email** — set the Play Console developer contact email to match `SUPPORT_EMAIL` in `src/lib/legal.ts` (`shivamvats744@gmail.com`, temporary — user will swap in a dedicated app mailbox later; update both places together) **and make sure that mailbox actually receives mail** — reviewers and users use it, and it must match the privacy policy.
+4. **Contact email** — set the Play Console developer contact email to match `SUPPORT_EMAIL` in `src/lib/legal.ts` (`ascendfitnessapp.help@gmail.com`, the dedicated app mailbox created 2026-12-14) **and make sure that mailbox actually receives mail** — reviewers and users use it, and it must match the privacy policy.
 5. **App content forms** — paste in:
    - Privacy policy URL (above)
    - Account deletion URL (above)

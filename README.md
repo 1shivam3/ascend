@@ -128,7 +128,7 @@ ASCEND is engineered to meet all guidelines for mobile app store publication:
 * **External Web Deletion Portal:** In strict compliance with Google Play Data Safety policies, users can request account and data deletion without reinstalling the app via [`/delete-account`](https://ascendtonext.vercel.app/delete-account).
 * **Guest Local Wiping:** Guest users can instantly wipe all local device storage via **Settings $\rightarrow$ Data Vault $\rightarrow$ "Wipe All Data"**.
 * **Deletion & Retention:** Deleting your account erases your data from ASCEND's cloud databases and authentication directory right away; manual deletion requests are completed within 30 days. AI providers may retain request logs for up to 30 days under their own policies (see Terms §4 / Privacy Policy) — ASCEND keeps no copy.
-* **Support Contact:** Trainees can contact `shivamvats744@gmail.com` for privacy questions or manual verification.
+* **Support Contact:** Trainees can contact `ascendfitnessapp.help@gmail.com` for privacy questions or manual verification.
 
 ### 5. Hardware Permissions
 * **Camera:** Used strictly for barcode scanning (Open Food Facts) and meal photo capture. Video streams are analyzed in real-time and never recorded.

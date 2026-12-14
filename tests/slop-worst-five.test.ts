@@ -151,8 +151,11 @@ describe('Fix 3 — README and Terms tell the truth', () => {
     // for the meal-photo OpenRouter :free fallback disclosure.
     // Owner decision (2026-11-08): bumped to 2.12 — the "Macro Lens"
     // codename removed from the privacy and terms pages.
-    expect(LEGAL_VERSION).toBe('2.12');
-    expect(LEGAL_LAST_UPDATED).toBe('November 8, 2026');
+    // Owner decision (2026-12-14): bumped to 2.13 — dedicated support
+    // mailbox (ascendfitnessapp.help@gmail.com) replaces the temporary
+    // personal address in the legal pages.
+    expect(LEGAL_VERSION).toBe('2.13');
+    expect(LEGAL_LAST_UPDATED).toBe('December 14, 2026');
   });
 });
 
