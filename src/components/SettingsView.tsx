@@ -38,6 +38,8 @@ import { selectSyncLabel } from '@/lib/supabase/sync-state';
 import type { SyncQuarantineCollection } from '@/lib/supabase/sync';
 import { useAppNavigation } from '@/lib/navigation';
 import { getTelemetryConsent, setTelemetryConsent, wasTelemetryStoppedThisSession, TelemetryConsent, TELEMETRY_CONSENT_EVENT } from '@/lib/telemetry';
+import { API_BASE_URL } from '@/lib/api-client';
+import { legalPageHref } from '@/lib/legal';
 import ConfirmationModal from '@/components/ConfirmationModal';
 import DataVaultModal from '@/components/DataVaultModal';
 import { readArchivedHistory } from '@/lib/history-fork';
@@ -1257,7 +1259,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
 
           {/* Privacy Policy */}
           <a
-            href="/privacy"
+            href={legalPageHref('/privacy', API_BASE_URL)}
             target="_blank"
             rel="noopener noreferrer"
             className="w-full p-3 flex items-center justify-between hover:bg-bg-secondary/60 rounded-xl transition-colors cursor-pointer text-left"
@@ -1276,7 +1278,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
 
           {/* Terms of Service */}
           <a
-            href="/terms"
+            href={legalPageHref('/terms', API_BASE_URL)}
             target="_blank"
             rel="noopener noreferrer"
             className="w-full p-3 flex items-center justify-between hover:bg-bg-secondary/60 rounded-xl transition-colors cursor-pointer text-left"
@@ -1295,7 +1297,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
 
           {/* Health & Safety Disclaimer */}
           <a
-            href="/disclaimer"
+            href={legalPageHref('/disclaimer', API_BASE_URL)}
             target="_blank"
             rel="noopener noreferrer"
             className="w-full p-3 flex items-center justify-between hover:bg-bg-secondary/60 rounded-xl transition-colors cursor-pointer text-left"
@@ -1314,7 +1316,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
 
           {/* Account & Data Deletion portal (web-accessible, Play requirement) */}
           <a
-            href="/delete-account"
+            href={legalPageHref('/delete-account', API_BASE_URL)}
             target="_blank"
             rel="noopener noreferrer"
             className="w-full p-3 flex items-center justify-between hover:bg-bg-secondary/60 rounded-xl transition-colors cursor-pointer text-left"

@@ -38,8 +38,8 @@ import {
   type LegacySyncStatus,
   type SyncErrorKind,
 } from './sync-state';
-import { decideStartFreshGate, isGuestProfileId } from '../start-fresh-guard';
-import { classifyIdentity, isCrossAccountProfile } from '../identity';
+import { decideStartFreshGate } from '../start-fresh-guard';
+import { classifyIdentity, isCrossAccountProfile, type IdentityProfile } from '../identity';
 import { hasRetainedHistory, readArchiveGenerations } from '../history-fork';
 import { clearLoggedOutLatch, isLoggedOutLatchSet, markLoggedOut } from '../logged-out-latch';
 import { DEFAULT_BODYWEIGHT_KG } from '../defaults';
@@ -1733,20 +1733,28 @@ export function writeUserStateSyncMeta(
  * verifyEmailOtp, which used to call triggerSyncNow unconditionally
  * — silently merging this device's guest data into the account.
  *
- * Mechanism: the entry points that START such a flow
- * (signInWithGoogle, signInWithApple, sendEmailOtp) persist a
- * short-lived intent flag. When a sync begins with a fresh flag,
- * the engine evaluates the gate below: pause only when the device
- * holds guest data AND the account holds cloud data AND this exact
- * (user, device-data) pair has not already resolved a choice.
- * While paused, NO sync runs (and pushLocalData refuses to run, so
- * the debounced push path cannot slip a silent merge past the
- * pause); the app shows the merge choice (MergeChoiceModal — same
- * strings and semantics as AuthModal's Task 1.4 view).
- * resolveMergeChoice runs the chosen path and records the
- * resolution. One-sided cases proceed exactly as before, and the
- * evaluation is remembered for the intent's lifetime so the cloud
- * probe runs at most once per sign-in.
+ * Mechanism (P3-N5): the gate is a property of the STATE, not of
+ * how recently sign-in started. It pauses whenever a non-anonymous
+ * session meets unlinked guest data on this device AND cloud data
+ * on the account AND this exact (user, device-data) pair has not
+ * already resolved a choice — whether the session just completed,
+ * was restored on launch, or finished a slow OAuth/OTP flow after
+ * the old 1-hour intent window (which used to silent-merge those).
+ * The sign-in intent flag still exists, but only as the P3-H1
+ * callback binding (auth-callback.ts refuses callbacks without a
+ * fresh intent); it no longer gates the merge choice, so removing
+ * the window here does not weaken H1. A profile already linked to
+ * the account (the ordinary returning-user sync) never gates, and
+ * a different account's profile follows cross-account replace.
+ * While paused, NO sync runs (pushLocalData refuses, and the
+ * push-only path evaluates the same gate, so neither can slip a
+ * silent merge past the pause); the app shows the merge choice
+ * (MergeChoiceModal — same strings and semantics as AuthModal's
+ * Task 1.4 view). resolveMergeChoice runs the chosen path and
+ * records the resolution. One-sided cases proceed exactly as
+ * before. The cloud probe runs only in the candidate state
+ * (unlinked profile + local data + unresolved), which a
+ * successful sync exits by linking the profile.
  */
 export const SIGN_IN_INTENT_KEY = 'ascend_signin_intent';
 export const MERGE_CHOICE_RESOLVED_KEY = 'ascend_merge_choice_resolved';
@@ -1757,7 +1765,8 @@ export function writeSignInIntent(): void {
     if (typeof window === 'undefined') return;
     localStorage.setItem(SIGN_IN_INTENT_KEY, JSON.stringify({ at: Date.now() }));
   } catch {
-    // Best-effort — no flag means no gate (pre-S4 behaviour).
+    // Best-effort — no flag means the P3-H1 callback binding will
+    // refuse the callback (retry sign-in), never silently accept.
   }
 }
 
@@ -1885,19 +1894,22 @@ export function clearPendingMergeChoice(): void {
 }
 
 /**
- * The S4 gate verdict. Pure, in the style of decideCoachBlocksSync:
- * every input is passed in, so the whole matrix is unit-testable.
- * 'gate' requires ALL of: a fresh intent, a non-anonymous user,
- * local guest data, cloud data, no matching resolution, and a
- * device profile that is a guest profile (or none) — a profile
- * belonging to a DIFFERENT account follows cross-account replace
- * semantics instead, and an already-linked profile is not a guest.
+ * The merge-gate verdict. Pure, in the style of
+ * decideCoachBlocksSync: every input is passed in, so the whole
+ * matrix is unit-testable. P3-N5: NO sign-in-intent input — the
+ * verdict is a property of the state (restored session and slow
+ * OAuth/OTP gate exactly like a fresh sign-in; the intent flag's
+ * only job now is the P3-H1 callback binding). 'gate' requires
+ * ALL of: a non-anonymous user, local data, cloud data, no
+ * matching resolution, and a device profile not linked to this
+ * account and not provably another account's (guest profile or
+ * none, via the identity classifier) — a different account's
+ * profile follows cross-account replace semantics instead, and an
+ * already-linked profile is the account's own data.
  */
 export function evaluateSignInMergeGate(args: {
-  intentAt: number | null;
-  now: number;
   isAnonymous: boolean;
-  profileId: string | null | undefined;
+  profile: IdentityProfile | null | undefined;
   userId: string;
   localHasData: boolean;
   cloudHasData: boolean;
@@ -1905,16 +1917,18 @@ export function evaluateSignInMergeGate(args: {
   dataSignature: string;
 }): 'gate' | 'proceed' {
   if (args.isAnonymous) return 'proceed';
-  if (args.intentAt === null) return 'proceed';
-  if (args.now < args.intentAt || args.now - args.intentAt > SIGN_IN_INTENT_MAX_AGE_MS) {
+  if (args.resolvedMarker === `${args.userId}:${args.dataSignature}`) return 'proceed';
+  // A profile already linked to THIS account (by id, or by
+  // createdByUid provenance under a guest-shaped id) means the
+  // device data is the account's own — a normal sync.
+  if (args.profile?.id && args.profile.id === args.userId) return 'proceed';
+  if (args.profile?.createdByUid && args.profile.createdByUid === args.userId) {
     return 'proceed';
   }
-  if (args.resolvedMarker === `${args.userId}:${args.dataSignature}`) return 'proceed';
-  // A profile already linked to THIS account means the device data
-  // is the account's own — a normal sync, nothing to choose.
-  if (args.profileId && args.profileId === args.userId) return 'proceed';
-  if (args.profileId && !isGuestProfileId(args.profileId)) {
-    // A different account's profile — cross-account replace semantics.
+  if (isCrossAccountProfile(args.profile, args.userId)) {
+    // A different account's profile (incl. an imported backup with
+    // foreign/absent provenance) — cross-account replace semantics,
+    // archive-first and fail-closed in the pull.
     return 'proceed';
   }
   return args.localHasData && args.cloudHasData ? 'gate' : 'proceed';
@@ -2821,15 +2835,12 @@ class SupabaseSyncEngine {
    */
   private pendingSyncPromise: Promise<void> | null = null;
   /**
-   * S4: while set, an OAuth/OTP sign-in has completed but the user
-   * has not yet made the merge choice — sync is paused (no pull, and
-   * pushLocalData refuses to run) until resolveMergeChoice. Holds
-   * the user id the choice belongs to.
+   * While set, a session meets unlinked guest data + cloud data
+   * but the user has not yet made the merge choice — sync is paused
+   * (no pull, and pushLocalData refuses to run) until
+   * resolveMergeChoice. Holds the user id the choice belongs to.
    */
   private pendingMergeChoiceFor: string | null = null;
-  /** S4: `${userId}:${intentAt}` of the last gate evaluation that
-   *  proceeded, so the cloud probe runs at most once per sign-in. */
-  private mergeGateEvaluatedKey: string | null = null;
   /**
    * FUNC-5: an edit landed while a sync was in flight. The push
    * captures state once, so that edit is NOT in the running cycle;
@@ -3182,8 +3193,9 @@ class SupabaseSyncEngine {
         clearLoggedOutLatch();
       } catch {}
     }
-    // S4: record the intent so the completing sign-in routes through
-    // the merge choice instead of an unconditional sync.
+    // P3-H1: record the intent so the completing callback is bound
+    // to this flow (auth-callback/native-auth refuse stale/absent
+    // intent). The merge gate itself is state-based (P3-N5).
     writeSignInIntent();
     const supabase = getSupabase();
     if (!supabase) {
@@ -3225,7 +3237,7 @@ class SupabaseSyncEngine {
         clearLoggedOutLatch();
       } catch {}
     }
-    // S4: same intent routing as Google sign-in.
+    // P3-H1: same callback intent binding as Google sign-in.
     writeSignInIntent();
     const supabase = getSupabase();
     if (!supabase) {
@@ -3405,11 +3417,13 @@ class SupabaseSyncEngine {
   }
 
   /**
-   * S4 gate, evaluated at the top of a sync — before any pull or
-   * push — for a just-completed OAuth/OTP sign-in. Returns true when
-   * the sync must PAUSE for the merge choice. One-sided evaluations
-   * are remembered for the intent's lifetime (mergeGateEvaluatedKey)
-   * so the cloud probe runs at most once per sign-in.
+   * Merge gate, evaluated at the top of every sync (full and
+   * push-only) — before any pull or push. P3-N5: no intent window;
+   * a restored session or slow OAuth/OTP gates exactly like a fresh
+   * sign-in. Returns true when the sync must PAUSE for the merge
+   * choice. The cloud probe runs only when the cheap local verdict
+   * is a gate candidate (unlinked profile + local data +
+   * unresolved); linked/cross-account/one-sided states never probe.
    */
   private async shouldGateForMergeChoice(user: {
     id: string;
@@ -3432,32 +3446,35 @@ class SupabaseSyncEngine {
       }
       clearPendingMergeChoice();
     }
-    const intentAt = readSignInIntentAt();
-    if (intentAt === null) return false;
-    const evalKey = `${user.id}:${intentAt}`;
-    if (this.mergeGateEvaluatedKey === evalKey) return false;
     const localHasData = hasRetainedHistory(state);
-    // Cheap local half first: with no guest data on this device
-    // there is nothing to choose about — skip the cloud probe.
-    const cloudHasData = localHasData ? await this.accountHasCloudData(user.id) : false;
-    const verdict = evaluateSignInMergeGate({
-      intentAt,
-      now: Date.now(),
+    const gateArgs = {
       isAnonymous: Boolean(user.is_anonymous),
-      profileId: state.profile?.id,
+      profile: state.profile,
       userId: user.id,
       localHasData,
-      cloudHasData,
       resolvedMarker: readMergeChoiceResolved(),
       dataSignature,
-    });
-    if (verdict === 'gate') {
+    };
+    // Cheap local verdict first (cloud assumed present): linked,
+    // cross-account, anonymous, resolved, and no-local-data states
+    // proceed without a cloud probe — the ordinary returning-user
+    // sync pays nothing for this gate.
+    if (evaluateSignInMergeGate({ ...gateArgs, cloudHasData: true }) === 'proceed') {
+      return false;
+    }
+    // Candidate: the cloud half decides. Probe fails closed
+    // (accountHasCloudData), so an unreadable account gates rather
+    // than silent-merging. No evaluation cache: a cloud-empty
+    // verdict must not outlive cloud data appearing on another
+    // device while this profile is still unlinked; a successful
+    // sync links the profile and exits the candidate state.
+    const cloudHasData = await this.accountHasCloudData(user.id);
+    if (evaluateSignInMergeGate({ ...gateArgs, cloudHasData }) === 'gate') {
       this.pendingMergeChoiceFor = user.id;
       writePendingMergeChoice(user.id, dataSignature);
       this.dispatch({ type: 'merge-choice', pending: true });
       return true;
     }
-    this.mergeGateEvaluatedKey = evalKey;
     return false;
   }
 
@@ -3502,21 +3519,23 @@ class SupabaseSyncEngine {
   }
 
   /**
-   * S4: AuthModal's email/password flow already presented the choice
-   * itself (Task 1.4, deferred sync) — record the resolution so a
-   * still-fresh intent flag from an earlier OAuth/OTP attempt in the
-   * same window cannot re-gate the sync AuthModal is about to run.
+   * AuthModal's email/password flow already made the merge decision
+   * itself (Task 1.4, deferred sync: explicit choice, or one-sided
+   * evaluation) — record that resolution so the engine gate does
+   * not ask the same question again on the sync AuthModal is about
+   * to run. P3-N5: recorded unconditionally. The old fresh-intent
+   * condition existed because the gate itself was intent-bound;
+   * with a state-based gate, an intent-less AuthModal login (the
+   * normal case — login writes no intent) would otherwise resolve
+   * the choice in AuthModal and then be re-gated by the engine.
+   * The only callers are AuthModal's two post-decision sites, and
+   * the marker is bound to this exact data signature.
    */
   public suppressMergeGateFor(userId: string): void {
-    // Phase 1.3 (§4): record the resolution ONLY while a fresh sign-in
-    // intent exists. The original code wrote the marker
-    // unconditionally, so a call outside any sign-in flow could record
-    // a "resolution" for data the user never saw a choice about.
-    const intentAt = readSignInIntentAt();
-    if (intentAt === null) return;
-    const now = Date.now();
-    if (now < intentAt || now - intentAt > SIGN_IN_INTENT_MAX_AGE_MS) return;
     writeMergeChoiceResolved(userId, mergeChoiceDataSignature(useStore.getState()));
+    // The flow is complete; a lingering intent must not honour a
+    // later callback (P3-H1 binding is single-flow).
+    clearSignInIntent();
     // If the engine gate had ALSO engaged for this user, the choice
     // AuthModal just resolved is the same one — release the pause.
     if (this.pendingMergeChoiceFor === userId) {
@@ -3549,9 +3568,9 @@ class SupabaseSyncEngine {
         clearLoggedOutLatch();
       } catch {}
     }
-    // S4: covers both completions of this flow — verifyEmailOtp and
-    // the emailRedirectTo magic link (onAuthStateChange) — each lands
-    // in triggerSyncNow, where the gate reads this intent.
+    // P3-H1: binds the emailRedirectTo magic-link callback to this
+    // flow. (verifyEmailOtp needs no callback; the merge gate is
+    // state-based either way, P3-N5.)
     writeSignInIntent();
     const supabase = getSupabase();
     if (!supabase) return { error: 'Supabase is not configured' };
@@ -3608,10 +3627,9 @@ class SupabaseSyncEngine {
     // machine to signed-out.
     this.resetSyncSession();
     this.currentUser = null;
-    // S4: a pending merge choice belongs to the signed-in session;
-    // the next sign-in re-evaluates from its own intent flag.
+    // A pending merge choice belongs to the signed-in session; the
+    // next session re-evaluates the gate from state (P3-N5).
     this.pendingMergeChoiceFor = null;
-    this.mergeGateEvaluatedKey = null;
     clearPendingMergeChoice();
     clearSignInIntent();
     this.notify();
@@ -3983,9 +4001,9 @@ class SupabaseSyncEngine {
         isAnonymous: Boolean(user.is_anonymous),
       };
 
-      // S4: an OAuth/OTP sign-in that just completed may owe the
-      // user the merge choice BEFORE anything syncs (Phase 1 Task
-      // 1.4 covered email/password only). Pausing here leaves both
+      // P3-N5: any session (fresh sign-in, restored, slow OAuth/OTP)
+      // meeting unlinked guest data + cloud data owes the user the
+      // merge choice BEFORE anything syncs. Pausing here leaves both
       // the pull and the push untouched until resolveMergeChoice.
       if (await this.shouldGateForMergeChoice(user)) {
         return;
@@ -6326,6 +6344,29 @@ class SupabaseSyncEngine {
           this.dispatch({ type: 'session-lost' });
           return;
         }
+
+        // P3-N5: the push-only path evaluates the same merge gate
+        // as the full sync. pushLocalData already refuses while a
+        // choice is pending, but a restored session whose gate had
+        // not evaluated yet could otherwise push unlinked guest
+        // rows into the account on the first debounced edit —
+        // the silent merge, via the side door. Linked profiles
+        // (the ordinary case) pass the cheap local verdict.
+        if (!this.currentUser || this.currentUser.id !== user.id) {
+          this.currentUser = {
+            id: user.id,
+            email: user.email,
+            name: extractUserName(user),
+            avatarUrl: user.user_metadata?.avatar_url || user.user_metadata?.picture,
+            provider: user.app_metadata?.provider || 'google',
+            isAnonymous: Boolean(user.is_anonymous),
+          };
+          this.notify();
+        }
+        if (await this.shouldGateForMergeChoice(user)) {
+          return;
+        }
+        if (gen !== this.generation) return;
 
         await this.pushLocalData(user.id, gen);
         if (gen !== this.generation) return;

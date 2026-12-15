@@ -89,14 +89,10 @@ class MockStorage implements Storage {
   }
 }
 
-const NOW = 1_799_000_000_000;
-
 function gateArgs(overrides: Record<string, unknown> = {}) {
   return {
-    intentAt: NOW - 1000,
-    now: NOW,
     isAnonymous: false,
-    profileId: 'guest_0123456789abcdef',
+    profile: { id: 'guest_0123456789abcdef' },
     userId: 'user-1',
     localHasData: true,
     cloudHasData: true,
@@ -107,18 +103,17 @@ function gateArgs(overrides: Record<string, unknown> = {}) {
 }
 
 describe('evaluateSignInMergeGate', () => {
-  it('gates when a fresh intent meets guest data + cloud data', () => {
+  it('gates when unlinked guest data meets cloud data', () => {
     expect(evaluateSignInMergeGate(gateArgs())).toBe('gate');
   });
 
-  it('proceeds without an intent (ordinary session sync)', () => {
-    expect(evaluateSignInMergeGate(gateArgs({ intentAt: null }))).toBe('proceed');
-  });
-
-  it('proceeds when the intent is stale', () => {
-    expect(
-      evaluateSignInMergeGate(gateArgs({ intentAt: NOW - SIGN_IN_INTENT_MAX_AGE_MS - 1 })),
-    ).toBe('proceed');
+  // P3-N5: the gate is state-based — there is no intent input at
+  // all, so a restored session / slow OAuth gates exactly like a
+  // fresh sign-in. (The intent flag remains the P3-H1 callback
+  // binding; its persistence is pinned below.)
+  it('has no intent window to expire (P3-N5)', () => {
+    expect(evaluateSignInMergeGate(gateArgs())).toBe('gate');
+    expect(SIGN_IN_INTENT_MAX_AGE_MS).toBe(60 * 60 * 1000);
   });
 
   it('proceeds for anonymous users', () => {
@@ -144,14 +139,33 @@ describe('evaluateSignInMergeGate', () => {
 
   it('a profile belonging to a different account proceeds (cross-account semantics)', () => {
     expect(
-      evaluateSignInMergeGate(gateArgs({ profileId: 'some-other-account-id' })),
+      evaluateSignInMergeGate(gateArgs({ profile: { id: 'some-other-account-id' } })),
+    ).toBe('proceed');
+    // Provenance decides both ways (identity.ts): foreign
+    // createdByUid is cross even under a guest id; an imported
+    // backup without provenance is cross too.
+    expect(
+      evaluateSignInMergeGate(
+        gateArgs({ profile: { id: 'guest_x', createdByUid: 'someone-else' } }),
+      ),
+    ).toBe('proceed');
+    expect(
+      evaluateSignInMergeGate(
+        gateArgs({ profile: { id: 'guest_x', importedFromBackup: true } }),
+      ),
     ).toBe('proceed');
   });
 
   it('an already-linked profile proceeds; a missing profile with data gates', () => {
-    expect(evaluateSignInMergeGate(gateArgs({ profileId: 'user-1' }))).toBe('proceed');
-    expect(evaluateSignInMergeGate(gateArgs({ profileId: null }))).toBe('gate');
-    expect(evaluateSignInMergeGate(gateArgs({ profileId: 'user_legacy_guest' }))).toBe('gate');
+    expect(evaluateSignInMergeGate(gateArgs({ profile: { id: 'user-1' } }))).toBe('proceed');
+    // Linked by provenance under a guest-shaped id: account's own.
+    expect(
+      evaluateSignInMergeGate(
+        gateArgs({ profile: { id: 'guest_x', createdByUid: 'user-1' } }),
+      ),
+    ).toBe('proceed');
+    expect(evaluateSignInMergeGate(gateArgs({ profile: null }))).toBe('gate');
+    expect(evaluateSignInMergeGate(gateArgs({ profile: { id: 'user_legacy_guest' } }))).toBe('gate');
   });
 });
 
@@ -211,7 +225,6 @@ describe('engine flow — gate, resolve, archive-failure', () => {
     mockProfileRow = { id: 'user-gate-1' };
     useStore.getState().clearAllData();
     (syncEngine as any).pendingMergeChoiceFor = null;
-    (syncEngine as any).mergeGateEvaluatedKey = null;
     // A guest profile with one workout on the device.
     useStore.setState({
       profile: { id: 'guest_0123456789abcdef', name: 'Guest' } as any,

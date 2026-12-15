@@ -130,9 +130,9 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
         setView('merge');
         return;
       }
-      // S4: this flow just made the merge decision itself (one-sided
-      // → no choice needed) — record it so a still-fresh OAuth/OTP
-      // intent flag cannot re-gate the sync below in the engine.
+      // This flow just made the merge decision itself (one-sided
+      // → no choice needed) — record it so the engine's state-based
+      // merge gate (P3-N5) does not re-ask on the sync below.
       suppressMergeGateFor(res.user.id);
       await syncNow();
       toast.success(t('auth.welcomeBackMsg'), t('auth.loggedIn'));

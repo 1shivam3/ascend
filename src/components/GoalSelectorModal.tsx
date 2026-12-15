@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
 import { useStore } from '@/lib/store';
 import { AthleteGoal, ATHLETE_GOAL_CONFIGS, DEFAULT_GOALS, resolvePrimaryGoal } from '@/lib/types';
-import { calculateRecommendedMacroGoals } from '@/lib/macros';
+import { calculateRecommendedMacroGoals, dietForProteinTarget } from '@/lib/macros';
 import { hasKnownAge } from '@/lib/minor-targets';
 import { hasRealBodyStats } from '@/lib/body-stats';
 import {
@@ -98,7 +98,9 @@ export default function GoalSelectorModal({ isOpen, onClose }: GoalSelectorModal
         primaryGoal,
         profile.gender || 'male',
         profile.heightCm,
-        profile.age
+        profile.age,
+        undefined,
+        dietForProteinTarget(profile)
       );
       setMacroGoals(newMacros, 'recommended');
       toast.success(

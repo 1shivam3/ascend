@@ -132,6 +132,7 @@ import { apiFetch } from './api-client';
 import {
   registerCustomExerciseMuscle,
   registerCustomExerciseMuscles,
+  replaceCustomExerciseMuscles,
   type MuscleGroup as LibraryMuscleGroup,
 } from './exercise-library';
 import {
@@ -201,7 +202,7 @@ function appendGoalDiagnostic(
   return [...(list ?? []), entry].slice(-GOAL_DIAGNOSTICS_CAP);
 }
 import { deriveNutritionPhase } from './nutrition-phase';
-import { calculateRecommendedMacroGoals } from './macros';
+import { calculateRecommendedMacroGoals, dietForProteinTarget } from './macros';
 import { hasRealBodyStats } from './body-stats';
 
 export * from './types';
@@ -2404,7 +2405,8 @@ export const useAppStore = create<AppState>()(
               profile.gender ?? 'male',
               profile.heightCm ?? undefined,
               profile.age ?? undefined,
-              activityLevel
+              activityLevel,
+              dietForProteinTarget(profile)
             );
             changeKind = 'profile-recalc';
             changeReason = 'age-became-known';
@@ -5593,9 +5595,22 @@ export const useAppStore = create<AppState>()(
             // Backups from the unified exporter carry these; older backups
             // silently defaulted them, losing the user's schedule prefs,
             // customization toggles and progress photos on restore.
+            // P3-N6: restore REPLACES (the confirm copy says so) — the
+            // backup's prefs over product defaults, validated, never
+            // merged over the current device's prefs (a pref the
+            // backup turned off / never had used to survive restore).
+            // Absent slice (old backup) keeps current, like every
+            // other slice here.
             uiPreferences:
               data.uiPreferences && typeof data.uiPreferences === 'object'
-                ? { ...state.uiPreferences, ...data.uiPreferences }
+                ? (sanitizeUiPreferences(
+                    data.uiPreferences,
+                    Boolean(
+                      data.profile ||
+                        (Array.isArray(data.workouts) && data.workouts.length > 0) ||
+                        (Array.isArray(data.meals) && data.meals.length > 0),
+                    ),
+                  ) as unknown as UiPreferences)
                 : state.uiPreferences,
             customExerciseMuscles: (() => {
               if (!data.customExerciseMuscles || typeof data.customExerciseMuscles !== 'object') {
@@ -5612,12 +5627,17 @@ export const useAppStore = create<AppState>()(
                   restored[name.toLowerCase()] = muscle as LibraryMuscleGroup;
                 }
               }
-              registerCustomExerciseMuscles(restored);
-              return { ...state.customExerciseMuscles, ...restored };
+              // P3-N6: replace, don't merge — muscles/check-ins the
+              // backup does not carry must not survive a restore the
+              // user confirmed as replacing current data. Registry
+              // replaced too, or removed customs keep classifying
+              // in-session. Absent slice keeps current (old backups).
+              replaceCustomExerciseMuscles(restored);
+              return restored;
             })(),
             dailyCheckins:
               data.dailyCheckins && typeof data.dailyCheckins === 'object'
-                ? { ...state.dailyCheckins, ...data.dailyCheckins }
+                ? { ...data.dailyCheckins }
                 : state.dailyCheckins,
             // FUNC-28: coach was exported but never restored.
             coach:

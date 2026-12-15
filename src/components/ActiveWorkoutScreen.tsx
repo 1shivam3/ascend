@@ -3030,7 +3030,8 @@ export default function ActiveWorkoutScreen({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 pt-1">
+                {/* P3-I4: auto-fit rem-floor grid — 3 cols on normal phones, collapses at 320px / 250% text instead of crushing */}
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6rem),1fr))] gap-2 pt-1 [&>*]:min-w-0">
                   <button
                     type="button"
                     onClick={() => handleLogExerciseEffort(7, 'easy')}
@@ -4249,7 +4250,8 @@ export default function ActiveWorkoutScreen({
             </div>
 
             <div className="p-4 space-y-4">
-              <div className="grid grid-cols-3 gap-2">
+              {/* P3-I4: same collapsing grid as the effort prompt */}
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6rem),1fr))] gap-2 [&>*]:min-w-0">
                 <div className="p-3 rounded-xl bg-bg-secondary text-center border border-border">
                   <span className="text-2xs uppercase font-mono text-text-muted block">{t('workout.volume')}</span>
                   {/* P1-10: volume is a neutral stat — neutral token,

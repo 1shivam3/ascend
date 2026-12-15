@@ -19,7 +19,7 @@
 import { useStore } from './store';
 import type { AthleteGoal, MacroGoals } from './types';
 import type { EquipmentAccess } from './workout-engine';
-import { calculateRecommendedMacroGoals } from './macros';
+import { calculateRecommendedMacroGoals, dietForProteinTarget } from './macros';
 import {
   calorieTargetWriteBlocked,
   isMinorAge,
@@ -77,7 +77,8 @@ function recommendedBase(): MacroGoals {
     profile?.gender ?? 'male',
     profile?.heightCm,
     profile?.age,
-    state.trainingProfile?.activityLevel ?? 'light'
+    state.trainingProfile?.activityLevel ?? 'light',
+    dietForProteinTarget(profile)
   );
 }
 

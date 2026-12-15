@@ -403,7 +403,7 @@ describe('P2-S3: AI daily quota claimed only after validation', () => {
     denyPrefixes = ['ai-daily:'];
     const denied = await scanMealPost(
       jsonReq('https://example.test/api/ai/scan-meal', {
-        imageBase64: Buffer.from('fake-jpeg-bytes').toString('base64'),
+        imageBase64: Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0]), Buffer.from('fake-jpeg-bytes')]).toString('base64'),
         mimeType: 'image/jpeg',
       }),
     );

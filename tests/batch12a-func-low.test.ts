@@ -66,9 +66,11 @@ const pr = (exercise: string, oneRepMax: number, extra: Partial<PersonalRecord> 
 });
 
 describe('FUNC-87/107 plate calculator exact change-making', () => {
-  it('23 kg on a 20 kg bar loads exactly 3x0.5 per side', () => {
+  it('23 kg on a 20 kg bar loads exactly per side', () => {
+    // P3-A4: 0.25 kg micro-plates make 1.25+0.25 the fewest-plate
+    // exact load (was 3x0.5 before micro-plates existed).
     const r = calculatePlates(23, 20, 'kg');
-    expect(r.plates.map((p) => [p.weight, p.count])).toEqual([[0.5, 3]]);
+    expect(r.plates.map((p) => [p.weight, p.count])).toEqual([[1.25, 1], [0.25, 1]]);
     expect(r.totalLoadedWeight).toBe(23);
     expect(r.remainder).toBe(0);
   });

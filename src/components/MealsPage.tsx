@@ -5,6 +5,7 @@ import { useModalA11y } from '@/lib/use-modal-a11y';
 import { tabListKeyDown } from '@/lib/tab-keyboard';
 import { getAiAuthHeaders } from '@/lib/ai-client-auth';
 import { ensureDeleteWillPersist } from '@/lib/delete-persist-guard';
+import { OneTapGuard } from '@/lib/one-tap-guard';
 import { useStore } from '@/lib/store';
 import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 import { getCurrentLanguage, useTranslation } from '@/lib/i18n';
@@ -26,6 +27,8 @@ import {
   nextFoodItemOnNameChange,
   getSafeMinCalories,
   normalizeCalorieDelta,
+  assessProteinFeasibility,
+  dietForProteinTarget,
 } from '@/lib/macros';
 import { effectiveMacroGoals, dayScaledGoals, macroSplitPercentages, fallbackMacroGoals, fallbackProteinTargetG, missingTargetInputs } from '@/lib/effective-goals';
 import TargetEstimateNote from '@/components/TargetEstimateNote';
@@ -268,6 +271,9 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
     } catch {}
     setShowFuelPrefs(false);
   };
+  // P3-C6: synchronous double-log guard for one-tap meal actions
+  // (frequent-meal log, copy-yesterday/day) — see one-tap-guard.ts.
+  const oneTapGuardRef = useRef(new OneTapGuard());
   const mealModalRef = useRef<HTMLDivElement>(null); const { dialogProps: mealDialogProps } = useModalA11y(mealModalRef, isModalOpen, () => setIsModalOpen(false));
   const [isScanModalOpen,      setIsScanModalOpen]      = useState(false);
   const [isGoalsModalOpen,     setIsGoalsModalOpen]     = useState(false);
@@ -930,6 +936,11 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
 
   const handleLogFrequentMeal = (meal: MealEntry, multiplier: number = 1) => {
     const today = getLocalTodayStr();
+    // P3-C6: each tap mints a fresh meal id, so a double-tap logged
+    // twice. Reject a repeat of the same meal+multiplier for today
+    // inside the guard window; a deliberate second serving after
+    // the window still logs.
+    if (!oneTapGuardRef.current.tryAccept(`frequent:${meal.id}:${multiplier}:${today}`)) return;
     const scaledFoods = meal.foods.map((f) => {
       const q = f.quantity ? Math.round(f.quantity * multiplier * 10) / 10 : undefined;
       return {
@@ -1104,7 +1115,10 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
         bw,
         primaryGoal,
         profile?.gender || 'male',
-        profile?.heightCm
+        profile?.heightCm,
+        undefined,
+        undefined,
+        dietPreference
       );
       setGoalCalories(String(rec.calories));
       setGoalProtein(String(rec.proteinG));
@@ -1126,7 +1140,10 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
       bw,
       primaryGoal,
       profile?.gender || 'male',
-      profile?.heightCm
+      profile?.heightCm,
+      undefined,
+      undefined,
+      dietPreference
     );
 
     setGoalCalories(String(rec.calories));
@@ -1272,7 +1289,8 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
       profile.gender || 'male',
       profile.heightCm,
       profile.age,
-      useStore.getState().trainingProfile?.activityLevel || 'light'
+      useStore.getState().trainingProfile?.activityLevel || 'light',
+      dietPreference
     );
     const stored = setMacroGoals(rec, 'recommended');
     const shown = stored ?? rec;
@@ -1480,6 +1498,14 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
   // Home — same numbers now, from effective-goals.ts).
   const proteinTargetG = effectiveGoals?.proteinG || (targetsNeedBodyStats ? 0 : fallbackProteinTargetG(profile?.bodyweightKg));
   const proteinRemaining = Math.max(0, proteinTargetG - todayMacros.proteinG);
+  // P3-P3: feasibility note when the prescribed protein target is
+  // demanding for the user's stated diet (structured flag from
+  // macros.ts; per-kg derived from the displayed target).
+  const proteinDiet = dietForProteinTarget(profile);
+  const proteinFeasibility =
+    profile?.bodyweightKg && profile.bodyweightKg > 0 && proteinTargetG > 0
+      ? assessProteinFeasibility(proteinTargetG / profile.bodyweightKg, proteinDiet)
+      : null;
 
   // ── Fast/festival day pattern + nutrition coach ──────────────────────
   const dayKind = mealDayKinds[todayDate];
@@ -1640,11 +1666,15 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
 
   const handleCopyYesterday = () => {
     if (yesterdayMeals.length === 0) return;
+    // P3-C6: same one-tap double-log class as frequent meals — a
+    // double-tap copied the whole day twice (fresh ids per copy).
+    if (!oneTapGuardRef.current.tryAccept(`copy:${yesterdayDate}:${todayDate}`)) return;
     const copiedCount = copyMealsFromDate(yesterdayDate, todayDate);
     toast.success(copiedCount === 1 ? t('toast.yesterdayCopiedOne', { kcal: Math.round(yesterdayMacros.calories) }) : t('toast.yesterdayCopiedMany', { count: copiedCount, kcal: Math.round(yesterdayMacros.calories) }), t('toast.titleYesterdayCopied'));
   };
 
   const handleCopySpecificDay = (sourceDate: string) => {
+    if (!oneTapGuardRef.current.tryAccept(`copy:${sourceDate}:${todayDate}`)) return;
     const copiedCount = copyMealsFromDate(sourceDate, todayDate);
     toast.success(copiedCount === 1 ? t('toast.mealsCopiedOne', { date: sourceDate }) : t('toast.mealsCopiedMany', { count: copiedCount, date: sourceDate }), t('toast.titleMealsCopied'));
   };
@@ -2034,6 +2064,18 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                 )}
               </div>
             </div>
+
+            {proteinFeasibility?.demanding && (
+              <p className="text-xs text-text-muted text-center leading-relaxed px-2 pt-2">
+                {t('meals.proteinFeasibilityNote', {
+                  diet: t(({
+                    vegetarian: 'settings.dietVegetarian',
+                    eggitarian: 'settings.dietEggetarian',
+                    vegan: 'settings.dietVegan',
+                  } as Record<string, StringKey>)[proteinDiet] ?? 'settings.dietVegetarian'),
+                })}
+              </p>
+            )}
 
             {/* Sugar line moved into the target detail tap above (it only
                 renders when at least one logged food carried label sugar

@@ -649,9 +649,10 @@ export function getLastBackupSkippedCount(): number {
 }
 
 /**
- * Restores the two backup payload parts that live OUTSIDE the store
- * blob: custom barcodes (merged into their own storage key) and
- * progress photos (their dedicated key). Shared by importFullBackupJSON
+ * Restores the backup payload parts that live OUTSIDE the store
+ * blob: custom barcodes, progress photos, coach chat, and Form
+ * Coach sessions (each replaced into its own storage key, P3-N6).
+ * Shared by importFullBackupJSON
  * (the direct-blob path, used by Onboarding) and the Settings restore,
  * which since re-audit DI-R4 routes store fields exclusively through
  * the store's validated, R1-stamped importAllData path and calls this
@@ -671,12 +672,15 @@ export function restoreBackupSideData(data: Record<string, any>): boolean {
   // Restore custom barcodes if present. FUNC-74: write directly and
   // report failure — save() swallows quota errors, which let a
   // half-restored backup toast success.
+  // P3-N6: replace, don't merge — restore is confirmed as replacing
+  // current data, and every other side slice here (photos, coach
+  // chat, form sessions) already replaces. Merging kept the previous
+  // device's barcodes alive inside the restored state. An absent
+  // slice (old backup) leaves current barcodes untouched.
   if (data.customBarcodes && typeof data.customBarcodes === 'object') {
-    const current = getCustomBarcodes();
     const safeBarcodes = sanitizeImportObject(data.customBarcodes);
-    const merged = { ...current, ...safeBarcodes };
     try {
-      window.localStorage.setItem(PREFIX + 'custom_barcodes', JSON.stringify(merged));
+      window.localStorage.setItem(PREFIX + 'custom_barcodes', JSON.stringify(safeBarcodes));
     } catch {
       ok = false;
     }

@@ -313,6 +313,13 @@ const COMMON_BARCODES: Record<string, {
 import { checkRateLimit } from '@/lib/rate-limit';
 import { rateLimitResponse, redactSecrets } from '@/lib/server-security';
 import { derivePerServing, parseServingGrams } from '@/lib/barcode-scanner';
+import {
+  barcodeCacheGet,
+  barcodeCacheSet,
+  BARCODE_DAILY_UPSTREAM_CAP,
+  BARCODE_FOUND_TTL_MS,
+  BARCODE_NOT_FOUND_TTL_MS,
+} from '@/lib/barcode-cache';
 
 /**
  * FUNC-75: OFF nutriments are community data — values arrive as
@@ -403,6 +410,25 @@ function clampServingMacro(v: number): number {
   return Math.min(MAX_SERVING_MACRO_G, Math.max(0, Number((v || 0).toFixed(1))));
 }
 
+
+
+/** P3-H5: cache (when ttlMs > 0) + public Cache-Control; degraded = no-store. */
+function barcodeJson(
+  code: string,
+  payload: Record<string, unknown>,
+  ttlMs: number,
+): NextResponse {
+  barcodeCacheSet(code, payload, ttlMs);
+  return NextResponse.json(payload, {
+    headers: {
+      'Cache-Control':
+        ttlMs > 0
+          ? `public, s-maxage=${Math.floor(ttlMs / 1000)}, stale-while-revalidate=3600`
+          : 'no-store',
+    },
+  });
+}
+
 export async function GET(req: Request) {
   // 1. Rate limiting: 60 barcode lookups per minute per client IP
   const rateLimit = await checkRateLimit(req, {
@@ -442,6 +468,25 @@ export async function GET(req: Request) {
         // so the modal defaulted whey to 100 g instead of 1 scoop.
         perServing: derivePerServing(match.per100g, match.servingQuantity),
       });
+    }
+
+    // 1b. P3-H5: warm-instance cache — repeat lookups cost no
+    // upstream fetch and don't count against the daily cap.
+    const cached = barcodeCacheGet(code);
+    if (cached) {
+      return NextResponse.json(cached, {
+        headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=3600' },
+      });
+    }
+
+    // 1c. P3-H5: daily per-IP cap on upstream (OFF) lookups.
+    const dailyLimit = await checkRateLimit(req, {
+      windowMs: 24 * 60 * 60 * 1000,
+      maxRequests: BARCODE_DAILY_UPSTREAM_CAP,
+      keyPrefix: 'barcode-daily',
+    });
+    if (!dailyLimit.success) {
+      return rateLimitResponse(dailyLimit.resetMs);
     }
 
     // 2. Query Open Food Facts API v2
@@ -526,7 +571,7 @@ export async function GET(req: Request) {
             };
           }
 
-          return NextResponse.json({
+          return barcodeJson(code, {
             found: true,
             source: 'open_food_facts',
             barcode: code,
@@ -555,7 +600,7 @@ export async function GET(req: Request) {
                 },
                 servingG
               ),
-          });
+          }, BARCODE_FOUND_TTL_MS);
         }
       }
     } catch (fetchErr) {
@@ -608,7 +653,7 @@ export async function GET(req: Request) {
               ? p.serving_quantity
               : undefined) ?? parseServingGrams(p.serving_size),
           );
-          return NextResponse.json({
+          return barcodeJson(code, {
             found: true,
             source: 'open_food_facts_v0',
             barcode: code,
@@ -618,7 +663,7 @@ export async function GET(req: Request) {
             servingQuantity: v0ServingG,
             per100g: v0Per100g,
             perServing: derivePerServing(v0Per100g, v0ServingG),
-          });
+          }, BARCODE_FOUND_TTL_MS);
         }
       }
     } catch {
@@ -630,14 +675,20 @@ export async function GET(req: Request) {
     // Not found in any database — or upstream failed (REL-16):
     // degraded tells the client "lookup unavailable, try again"
     // instead of presenting the new-barcode form for a real product.
-    return NextResponse.json({
-      found: false,
-      ...(upstreamFailed ? { degraded: true } : {}),
-      barcode: code,
-      message: upstreamFailed
-        ? 'Barcode lookup is temporarily unavailable. Please try again.'
-        : 'Product not found in Open Food Facts or local databases.',
-    });
+    // P3-H5: cache genuine not-founds briefly; degraded (upstream
+    // failure) is never cached so recovery is immediate.
+    return barcodeJson(
+      code,
+      {
+        found: false,
+        ...(upstreamFailed ? { degraded: true } : {}),
+        barcode: code,
+        message: upstreamFailed
+          ? 'Barcode lookup is temporarily unavailable. Please try again.'
+          : 'Product not found in Open Food Facts or local databases.',
+      },
+      upstreamFailed ? 0 : BARCODE_NOT_FOUND_TTL_MS,
+    );
   } catch (err: any) {
     const rawMsg = err?.message || 'Error looking up barcode.';
     reportServerError(req, '/api/barcode', err); // REL-5

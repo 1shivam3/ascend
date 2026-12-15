@@ -12,17 +12,17 @@ Production URLs (must stay live — Play reviewers fetch them):
 
 | Requirement | Status | Where / notes |
 |---|---|---|
-| Privacy policy (public URL, accurate) | ✅ Done | `/privacy` v2.15 — discloses Supabase sync (incl. the exact 18 `user_state` slices + deletion markers), AI providers (Groq → OpenRouter → Google Gemini) incl. form-check summaries in coach-chat context, Form Coach first-use model download (~28 MB from ASCEND servers; video never uploaded), Upstash QStash scheduling, Resend email, device-only progress photos, consent-gated diagnostics (GA4 / Sentry / Vercel Analytics), retention + user rights. Contact email constant: `src/lib/legal.ts` (`SUPPORT_EMAIL`). **Must match the email in Play Console.** |
-| Terms of service | ✅ Done | `/terms` v2.15 — 13+ eligibility, medical/assumption-of-risk section, multi-provider AI terms, deletion rights. |
+| Privacy policy (public URL, accurate) | ✅ Done | `/privacy` v2.17 — discloses Supabase sync (incl. the exact 18 `user_state` slices + deletion markers), AI providers (Groq → OpenRouter → Google Gemini) incl. form-check summaries in coach-chat context, Form Coach first-use model download (~28 MB from ASCEND servers; video never uploaded), Upstash QStash scheduling, Resend email, device-only progress photos, consent-gated diagnostics (GA4 / Sentry; Vercel Analytics web-only, scoped as such in §4), retention + user rights. Contact email constant: `src/lib/legal.ts` (`SUPPORT_EMAIL`). **Must match the email in Play Console.** |
+| Terms of service | ✅ Done | `/terms` v2.17 (shared LEGAL_VERSION; terms content unchanged in 2.17) — 13+ eligibility, medical/assumption-of-risk section, multi-provider AI terms, deletion rights. |
 | Health disclaimer (fitness/nutrition ≠ medical advice) | ✅ Done | Terms §2 + `/disclaimer` page + visible line in Settings legal area + link from Settings. |
-| Account deletion in-app | ✅ Done | Settings → Delete Account (typed "DELETE" confirmation). Calls `/api/auth/delete-account`, which purges **all** user tables server-side (incl. `user_feedback`, `push_subscriptions`, `notification_preferences/deliveries`) **and** the Supabase Auth user via service role, then wipes all local `ascend_*`/`sb-*` storage. |
+| Account deletion in-app | ✅ Done | Settings → Delete Account (typed "DELETE" confirmation). Calls `/api/auth/delete-account`, which purges **all** user tables server-side (incl. `user_feedback`, `push_subscriptions`, `notification_preferences/deliveries`) **and** the Supabase Auth user via service role, then wipes ASCEND's local data: every `ascend_*` app-data key, `sb-*` sign-in tokens, session copies, and app caches. Kept by design (non-personal device settings only, P3-M3): theme keys (`ascend_theme`/`ascend_theme_mode`/`ascend_has_custom_theme`), backend connection config (`ascend_supabase_url`/`ascend_supabase_anon_key`), logged-out latch (`ascend_logged_out`), purge marker (`ascend_purge_at`), tab-leader record (`ascend_tab_leader`). Privacy §5 states the same scope. |
 | Account deletion web URL (Play mandatory: app name + steps + submit) | ✅ Done | `/delete-account` — describes in-app steps and offers an email-verification flow (single-use token via Resend) for users who uninstalled. |
 | Minimum age 13+ | ✅ Done | Onboarding details screen rejects age < 13 with a clear message and stores nothing (also enforced in Edit Profile: 13–120). Terms state 13+ (16+ in EEA). |
 | Target SDK | ✅ Done | `android/variables.gradle`: compile/target SDK **36**, min SDK 24. Meets the Play requirement (API 36, Android 16) for new apps since Aug 31, 2026. |
 | Notification permission (Android 13+) | ✅ Done | `POST_NOTIFICATIONS` added to `AndroidManifest.xml`. |
 | Camera permission | ✅ Done | `CAMERA` declared; `<uses-feature android.hardware.camera required="false">` added — devices without a camera can still install. |
 | App name | ✅ Done | `capacitor.config.ts` `appName: 'ASCEND'`, appId `com.ascend.training`. |
-| Ads / tracking SDKs | ✅ None bundled | No ad SDKs. Diagnostics (Google Analytics 4 / Sentry / Vercel Analytics) are **configured in production** (verified 2026-12-14: `NEXT_PUBLIC_GA_ID` + `NEXT_PUBLIC_SENTRY_DSN` set for production; Vercel Analytics component bundled) but load **only** after explicit user opt-in via the consent banner / Settings toggle — nothing loads or is collected before consent. Microsoft Clarity code exists but is **not configured** in production (no `NEXT_PUBLIC_CLARITY_ID`) and must not be declared. |
+| Ads / tracking SDKs | ✅ None bundled | No ad SDKs. Diagnostics (Google Analytics 4 / Sentry) are **configured in production** (verified 2026-12-14: `NEXT_PUBLIC_GA_ID` + `NEXT_PUBLIC_SENTRY_DSN` set for production) but load **only** after explicit user opt-in via the consent banner / Settings toggle — nothing loads or is collected before consent. Microsoft Clarity code exists but is **not configured** in production (no `NEXT_PUBLIC_CLARITY_ID`) and must not be declared. **Vercel Analytics is web-only** (P3-G4, Batch 16c): its same-origin `/_vercel/insights/*` script/beacon don't exist in the bundled Android shell, the native CSP doesn't allowlist it, and `TelemetryProvider` gates it off native — **do not declare Vercel in the Android Data Safety form**; it is disclosed for the web version in `/privacy` §4 only. |
 | Data Safety section | 📋 Answers prepared | See below — paste into Play Console. |
 | Content rating (IARC) | 📋 Guidance below | User completes in Console. |
 | Health apps declaration | 📋 Guidance below | User completes in Console. |
@@ -70,20 +70,39 @@ Data is **encrypted in transit** (TLS everywhere). Users can request deletion: *
 | Form-check result summaries (Health & fitness) | Yes — kept on-device; a one-line summary may sync inside weekly reviews if signed in | Yes — summary lines included in AI coach-chat context (Groq → OpenRouter → Gemini; free-tier may retain) only when user chats | Optional | App functionality, personalization |
 | Voice recordings (Audio) | **Yes** — only when the user invokes hands-free voice logging. The plugin (`@capacitor-community/speech-recognition` v7) uses Android's standard `SpeechRecognizer` (usually Google's speech service), which may send audio to Google's servers unless an offline language pack handles it; the plugin exposes no offline/on-device option (Batch 15 P3-G1). Web path may process audio on the browser provider's servers. ASCEND stores no audio | Yes — audio to the device speech service (Google/browser provider) for transcription; transcript text to AI providers | Optional | App functionality |
 | Push subscription endpoint (Device or other IDs) | Yes, if web reminders enabled (Android reminders are local) | Push service only; QStash trigger carries no personal data | Optional | App functionality (reminders) |
-| Analytics client ID / IP address (Device or other IDs) | Yes — only after consent opt-in (GA4 client ID, Sentry event metadata) | Yes — Google, Vercel, Sentry (processing) | Optional (consent) | Analytics, diagnostics |
+| Analytics client ID / IP address (Device or other IDs) | Yes — only after consent opt-in (GA4 client ID, Sentry event metadata) | Yes — Google, Sentry (processing). Vercel Analytics is web-only, not in the Android app — do not declare | Optional (consent) | Analytics, diagnostics |
 | Feedback messages (App activity / user-generated content) | Yes, if the user submits feedback | Emailed to support via Resend when configured | Optional | App functionality, support |
-| Diagnostics / usage analytics | Yes — **only if the user opts in** via the consent banner (GA4 + Vercel Analytics usage events; Sentry crash/error diagnostics). Nothing is collected before consent or after declining | Yes — with Google (GA4), Vercel (Analytics) and Sentry, for processing only | Optional (consent) | Analytics, crash/error diagnostics. Standard technical identifiers (client ID, IP, device type) + sanitized app events — never workout, nutrition, or body data (see `/privacy` §4) |
+| Diagnostics / usage analytics | Yes — **only if the user opts in** via the consent banner (GA4 usage events; Sentry crash/error diagnostics). Vercel Analytics runs on the web version only, never in the Android app. Nothing is collected before consent or after declining | Yes — with Google (GA4) and Sentry, for processing only | Optional (consent) | Analytics, crash/error diagnostics. Standard technical identifiers (client ID, IP, device type) + sanitized app events — never workout, nutrition, or body data (see `/privacy` §4) |
 | Approximate/precise location | No | No | — | — |
 | Financial info, contacts, calendar, SMS | No | No | — | — |
 
 ## Content rating guidance (IARC questionnaire)
 
 - Category: **Utility / Health & Fitness** (not a game).
-- Violence, sexual content, profanity, substances, gambling: **No** to all.
-- User-generated content shared publicly: **No** (data is private to the account).
-- Expected outcome: **Everyone / PEGI 3** equivalent.
+- Violence, sexual content, profanity, substances, gambling, digital purchases:
+  **No** to all — ASCEND contains none of these.
+- **Answer the interaction / user-generated-content questions honestly — do
+  not claim "no UGC"** (P3-G5, Batch 16c). ASCEND has no public feed, comments,
+  or messaging, and account data is private by default, BUT: friend challenges
+  carry creator/participant names and scores; share links/challenge codes let a
+  user send plan/progress data (including a name they enter) to anyone with the
+  link; and the AI coach chat produces **unscripted generated text** (with an
+  in-app report button on every AI surface). If the questionnaire asks whether
+  users can share user-generated content or interact with each other / with
+  unscripted content, answer **Yes** and describe those features as above.
+  Location sharing: **No**. Unrestricted internet access / web browsing: **No**
+  (the app only contacts its own API and named providers).
 - The questionnaire asks whether the app provides medical advice/diagnosis: answer
   **No** — ASCEND is tracking + general educational guidance, and says so in-app.
+  If asked about health/fitness information, answer truthfully that it tracks
+  workouts/nutrition and gives general fitness guidance.
+- **Expected outcome: do NOT assume Everyone / PEGI 3.** The target audience is
+  13+ (under-13 onboarding is blocked), and honest Yes answers on shareable
+  UGC / unscripted AI text commonly yield **Teen / PEGI 12**-equivalent
+  ratings. That is fine and consistent with the 13+ audience — **accept the
+  rating IARC returns; never re-answer to chase a lower one.** A rating above
+  the declared target-audience floor is a store-consistency question for the
+  owner, not a reason to misdeclare.
 
 ## Target audience
 

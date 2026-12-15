@@ -293,3 +293,22 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | P3-H3 | MEDIUM | 15 | FIXED-VERIFIED | Global AI cap once per request; chain stops on client-error class only. tests/batch15b. |
 | P3-G2 | MEDIUM | 15 | FIXED-VERIFIED | AI disclosure banners meal-text/voice/post-workout-take en/hi. tests/batch15b. |
 | P3-G3 | MEDIUM | 15 | FIXED-VERIFIED | AI report awaited, failure+retry honest, separate ai-report cap bucket. tests/batch15b. |
+| P3-R2 | LOW | 16 | FIXED-VERIFIED | AppShell ships en+hi tab labels, CSS swaps on html[lang=hi]; theme-init stamps lang pre-paint from persisted language. tests/batch16a. Device cold-start paint UNVERIFIED. |
+| P3-P3 | LOW | 16 | FIXED-VERIFIED | Diet protein adherence cap (veg/eggitarian 2.0, vegan 1.8 g/kg) in calculateRecommendedMacroGoals wired at derivation sites; assessProteinFeasibility demanding flag surfaced as meals.proteinFeasibilityNote en/hi in MealsPage. Manual targets untouched. tests/batch16a. |
+| P3-A4 | LOW | 16 | FIXED-VERIFIED | 0.25kg + 1.25lb micro-plates; DP scale x4 both units; 20.5kg/47.5lb exact, conventional loadings pinned. tests/batch16a. |
+| P3-A5 | LOW | 16 | FIXED-VERIFIED | buildWarmupRamp drops steps clamping onto empty bar/each other/work weight (30kg->20/25/30). tests/batch16a. |
+| P3-A6 | LOW | 16 | FIXED-VERIFIED | Voice spoken decimals (point five, digit-by-digit) + plate slang (two plates, plate and a quarter, empty bar) unit-aware. tests/batch16a. |
+| P3-M3 | LOW | 16 | FIXED-VERIFIED | Wipe copy exact scope everywhere incl i18n del.cacheBody/settings.faqA6/vault.deleteResetHint en/hi: app data+tokens+caches erased, non-personal device settings kept, other sites untouched. tests/batch16b. |
+| P3-M4 | LOW | 16 | FIXED-VERIFIED | Folded into P3-G2 (Batch 15): AI first-use banners on meal-text/voice/post-workout surfaces en/hi. tests/batch15b. |
+| P3-I2 | LOW | 16 | FIXED-VERIFIED | Plate modal all controls min-h-[44px] (steppers/load min-w too), old ~20px classes pinned gone. tests/batch16a. |
+| P3-I3 | LOW | 16 | FIXED-NEEDS-DEVICE | Modal background inert+aria-hidden sibling walk, refcounted, focus-move precedes inert, toast exempt. tests/batch16b. TalkBack/WebView UNVERIFIED. |
+| P3-I4 | LOW | 16 | FIXED-NEEDS-DEVICE | Effort + finish-summary grids auto-fit minmax collapse 3->2->1 with text scale. tests/batch16a. 320pxx250% device sweep UNVERIFIED. |
+| P3-N5 | LOW | 16 | FIXED-VERIFIED | Merge gate state-based (no intent/time): restored session/slow OAuth gate like fresh sign-in; linked profile never gates; push path evaluates gate; P3-H1 callback intent intact. tests/batch16b + updated pins. Live Supabase UNVERIFIED. |
+| P3-N6 | LOW | 16 | FIXED-VERIFIED | Restore replaces dailyCheckins/customExerciseMuscles(+registry)/uiPreferences/custom barcodes; absent slices keep current; notification prefs merge kept (device pref). tests/batch16b. |
+| P3-C5 | LOW | 16 | FIXED-VERIFIED | 300ms back/Escape storm window per modal entry + registered handlers; WorkoutDetailsView registers useModalA11y (dialog/back/focus). tests/batch16b. Hardware timing UNVERIFIED. |
+| P3-C6 | LOW | 16 | FIXED-VERIFIED | OneTapGuard 700ms keyed on frequent-meal + copy-yesterday/specific-day. tests/batch16b. |
+| P3-H4 | LOW | 16 | FIXED-VERIFIED | Scan-meal image cap 2MB, pre-read content-length rejection, capped streaming reads, magic-byte vs MIME (JPEG/PNG/WebP/HEIC) pre-quota 415. Quota claim stays post-validation per P2-S3 (documented trade-off). tests/batch16c. |
+| P3-H5 | LOW | 16 | FIXED-VERIFIED | Barcode in-process cache (found 6h/not-found 1h/degraded never, 500 LRU) + Cache-Control + 500 upstream lookups/day/IP on miss only. tests/batch16c. CDN behavior UNVERIFIED. |
+| P3-H6 | LOW | 16 | FIXED-VERIFIED | GA page_location origin+pathname only; telemetry+consent banner never mount on /delete-account. tests/batch16c. |
+| P3-G4 | LOW | 16 | FIXED-NEEDS-DEVICE | Vercel Analytics web-only (gated off native, removed from Android Data Safety, privacy scoped); feedback name/email copy corrected; Settings legal links absolute production URL in native shell; LEGAL 2.17. tests/batch16c. Native link opening UNVERIFIED. |
+| P3-G5 | LOW | 16 | FIXED-VERIFIED | IARC guidance honest: UGC/interaction Yes, expect Teen/PEGI12, accept rating, never re-answer to chase lower. PLAY_STORE_COMPLIANCE. Owner completes at submission. |

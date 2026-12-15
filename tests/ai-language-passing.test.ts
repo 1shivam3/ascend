@@ -190,7 +190,7 @@ describe('scan-meal route', () => {
 
   it('JSON branch: language hi is honored; absent stays English', async () => {
     visionResult.current = VISION_RESULT;
-    const imageBase64 = Buffer.from('fake-jpeg-bytes').toString('base64');
+    const imageBase64 = Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0]), Buffer.from('fake-jpeg-bytes')]).toString('base64');
     const res = await scanMealPOST(
       jsonReq('http://t/api/ai/scan-meal', { imageBase64, mimeType: 'image/jpeg', language: 'hi' })
     );

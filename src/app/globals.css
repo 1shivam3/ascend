@@ -402,6 +402,19 @@
     color: rgb(var(--accent));
   }
 
+  /* P3-R2: AppShell ships both label languages; <html lang> (stamped
+     pre-paint by theme-init.js, synced by ClientApp) picks the pair,
+     so a Hindi cold start never flashes English tab labels. */
+  .shell-label-hi {
+    display: none;
+  }
+  html[lang='hi'] .shell-label-hi {
+    display: inline;
+  }
+  html[lang='hi'] .shell-label-en {
+    display: none;
+  }
+
   .native-tab-indicator {
     @apply absolute top-0 w-6 h-[3px] rounded-full bg-accent;
   }

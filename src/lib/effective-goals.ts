@@ -19,13 +19,14 @@
  * display-only. When stored macroGoals exist, they still win exactly.
  */
 
-import { calculateRecommendedMacroGoals, type ActivityLevel } from './macros';
+import { calculateRecommendedMacroGoals, dietForProteinTarget, type ActivityLevel } from './macros';
 import { getDayKindTargets } from './nutrition-coach';
 import { hasRealBodyStats } from './body-stats';
 import { enforceMinorMacroGoals, hasKnownAge } from './minor-targets';
 import {
   resolvePrimaryGoal,
   type AthleteGoal,
+  type DietPreference,
   type Gender,
   type MacroGoals,
   type MealDayKind,
@@ -42,6 +43,9 @@ export interface EffectiveGoalsProfile {
    * block derivation; absent counts as real (legacy profiles). */
   bodyweightSource?: 'user' | 'default';
   heightSource?: 'user' | 'default';
+  /** P3-P3: diet provenance for the protein feasibility cap. */
+  dietPreference?: DietPreference | null;
+  dietPreferenceSource?: 'user' | 'default' | null;
 }
 
 /**
@@ -69,6 +73,7 @@ export function effectiveMacroGoals(
     profile.heightCm ?? undefined,
     profile.age ?? undefined,
     profile.activityLevel,
+    dietForProteinTarget(profile),
   );
 }
 
@@ -129,6 +134,7 @@ export function fallbackMacroGoals(
     profile?.heightCm ?? undefined,
     profile?.age ?? undefined,
     profile?.activityLevel,
+    dietForProteinTarget(profile),
   );
   // The canonical derivation always computes carbs/fat; the type
   // marks them optional (stored goals may omit them), so narrow here

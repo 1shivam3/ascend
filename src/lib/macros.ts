@@ -1,4 +1,4 @@
-import { FoodItem, MacroTotals, MacroGoals, AthleteGoal, Gender } from './types';
+import { FoodItem, MacroTotals, MacroGoals, AthleteGoal, Gender, type DietPreference } from './types';
 import { deriveNutritionPhase } from './nutrition-phase';
 import { INDIAN_FOOD_VALUES, getHouseholdUnitGrams } from './indian-foods';
 import { containsDevanagari, expandFoodQuery, transliterateDevanagari } from './devanagari';
@@ -1699,13 +1699,80 @@ export function calculateMaintenanceCalories(
   return Math.round(bmr * multiplier);
 }
 
+
+/**
+ * P3-P3: protein-target feasibility by diet. The goal table below
+ * prescribes up to 2.2 g/kg (lose_fat) diet-blind; without meat that
+ * is a supplement-and-paneer-every-day target most vegetarians will
+ * not hit, and an unhit target teaches ignoring targets. The cap is
+ * an ADHERENCE cap, not a physiology ceiling — manual targets are
+ * never touched, and non-vegetarian/unknown diets keep the full
+ * table. 'unknown' (diet never answered, P3-P1 provenance) is NOT
+ * capped: we do not assume a restriction the user never stated.
+ */
+export type ProteinDiet = DietPreference | 'unknown';
+
+export const PROTEIN_CAP_PER_KG: Record<ProteinDiet, number> = {
+  vegetarian: 2.0,
+  eggitarian: 2.0,
+  vegan: 1.8,
+  non_vegetarian: 2.2,
+  unknown: 2.2,
+};
+
+export interface ProteinFeasibility {
+  /** g/kg the goal table asked for, before the diet cap. */
+  requestedPerKg: number;
+  /** g/kg actually prescribed after the cap. */
+  prescribedPerKg: number;
+  capped: boolean;
+  /** True when hitting the target realistically needs a concentrated
+   *  source (whey/soya/paneer-class) most days — the feasibility
+   *  note surface keys off this (copy key reported, Batch 16a). */
+  demanding: boolean;
+}
+
+export function assessProteinFeasibility(
+  requestedPerKg: number,
+  diet: ProteinDiet = 'unknown',
+): ProteinFeasibility {
+  const cap = PROTEIN_CAP_PER_KG[diet] ?? PROTEIN_CAP_PER_KG.unknown;
+  const prescribedPerKg = Math.min(requestedPerKg, cap);
+  return {
+    requestedPerKg,
+    prescribedPerKg,
+    capped: prescribedPerKg < requestedPerKg,
+    demanding: prescribedPerKg >= 1.8 && diet !== 'non_vegetarian' && diet !== 'unknown',
+  };
+}
+
+/**
+ * The diet a target derivation may assume, by provenance (P3-P1
+ * rule, shared with nutrition-coach's suggestion pool): a picked
+ * diet counts; the seeded 'non_vegetarian' default does not; a
+ * legacy restrictive diet could only have been picked.
+ */
+export function dietForProteinTarget(
+  profile:
+    | { dietPreference?: DietPreference | null; dietPreferenceSource?: 'user' | 'default' | null }
+    | null
+    | undefined,
+): ProteinDiet {
+  const diet = profile?.dietPreference;
+  if (!diet) return 'unknown';
+  if (profile?.dietPreferenceSource === 'user') return diet;
+  if (profile?.dietPreferenceSource === 'default') return 'unknown';
+  return diet === 'non_vegetarian' ? 'unknown' : diet;
+}
+
 export function calculateRecommendedMacroGoals(
   bodyweightKg: number,
   goal: AthleteGoal = 'build_muscle',
   gender: Gender = 'male',
   heightCm?: number,
   ageYears?: number,
-  activityLevel: ActivityLevel = DEFAULT_ACTIVITY_LEVEL
+  activityLevel: ActivityLevel = DEFAULT_ACTIVITY_LEVEL,
+  diet: ProteinDiet = 'unknown'
 ): MacroGoals {
   const bw = Number.isFinite(bodyweightKg)
     ? Math.max(35, Math.min(250, bodyweightKg))
@@ -1755,6 +1822,9 @@ export function calculateRecommendedMacroGoals(
       proteinPerKg = 1.6;
       break;
   }
+
+  // P3-P3: diet feasibility cap (see assessProteinFeasibility).
+  proteinPerKg = assessProteinFeasibility(proteinPerKg, diet).prescribedPerKg;
 
   // §D2: BOTH safety clamps that used to live here — minors are
   // maintenance-only for every goal (Phase 3 Task 3.1: growth

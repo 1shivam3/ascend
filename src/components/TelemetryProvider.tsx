@@ -10,7 +10,10 @@ import {
   getSentryLoaderUrl,
   TelemetryConsent,
   TELEMETRY_CONSENT_EVENT,
+  scrubbedPageLocation,
+  isTelemetryExcludedPath,
 } from '@/lib/telemetry';
+import { isNativeApp } from '@/lib/app-settings';
 import TelemetryConsentBanner from './TelemetryConsentBanner';
 import { installGlobalErrorHandlers } from '@/lib/error-report';
 
@@ -34,6 +37,11 @@ export default function TelemetryProvider() {
   }, []);
 
   if (!mounted) return null;
+
+  // P3-H6: no telemetry and no consent banner on /delete-account —
+  // its URLs carry single-use deletion tokens and the page must
+  // not race a token scrub against script load.
+  if (isTelemetryExcludedPath(window.location.pathname)) return null;
 
   const isAccepted = consent === 'accepted';
   const gaId = getGaMeasurementId();
@@ -59,6 +67,9 @@ export default function TelemetryProvider() {
                 'ad_storage': 'denied'
               });
               gtag('config', '${gaId}', {
+                // P3-H6: origin+pathname only — never the raw URL,
+                // whose query/fragment can carry auth tokens.
+                page_location: ${JSON.stringify(scrubbedPageLocation(window.location.origin, window.location.pathname)).replace(/</g, '\\u003c')},
                 page_path: window.location.pathname,
                 anonymize_ip: true,
                 send_page_view: true
@@ -95,13 +106,18 @@ export default function TelemetryProvider() {
         />
       )}
 
-      {/* ── Vercel Analytics (Only activated upon verified consent) ──── */}
+      {/* ── Vercel Analytics (consent-gated, WEB ONLY) ──── */}
       {/* Same consent gate as GA/Sentry: ASCEND's privacy promise is that
           NO telemetry of any kind loads before the user opts in. Vercel
           Analytics is cookieless, but it stays behind the banner so the
           promise has no exceptions. Requires Web Analytics to be enabled
-          in the Vercel project dashboard, otherwise it is a silent no-op. */}
-      {isAccepted && <Analytics />}
+          in the Vercel project dashboard, otherwise it is a silent no-op.
+          P3-G4: it does NOT run in the native shell — its script/beacon
+          are same-origin /_vercel/insights/* paths that don't exist in
+          the bundled export and aren't in the native CSP — so it is
+          explicitly gated off native and declared web-only in
+          /privacy + PLAY_STORE_COMPLIANCE (no Android over-declaration). */}
+      {isAccepted && !isNativeApp() && <Analytics />}
 
       {/* Consent Gating UI Banner */}
       <TelemetryConsentBanner />

@@ -147,6 +147,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         className="fixed left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-sm flex flex-col gap-2 pointer-events-none transition-all"
         style={{ bottom: 'calc(6rem + env(safe-area-inset-bottom, 0px))' }}
         aria-live="polite"
+        // P3-I3: modals inert their background; this live region sits
+        // above modals (z-100) and must keep announcing, and its
+        // Undo/close buttons must stay tappable, while one is open.
+        data-inert-exempt="true"
       >
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onClose={() => removeToast(toast.id)} />

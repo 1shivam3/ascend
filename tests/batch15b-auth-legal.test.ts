@@ -202,7 +202,7 @@ describe('P3-G1 voice truth', () => {
 
   it('legal version bumped for the material copy change', async () => {
     const { LEGAL_VERSION } = await import('@/lib/legal');
-    expect(LEGAL_VERSION).toBe('2.16');
+    expect(LEGAL_VERSION).toBe('2.17') // Batch 16c P3-G4 copy corrections;
   });
 });
 

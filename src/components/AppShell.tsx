@@ -10,9 +10,14 @@
  * max-width, padding, card shapes and bottom-bar height as the
  * real layout, so the swap does not shift content (CLS).
  *
- * Tab labels are static English in the shell; the hydrated app
- * renders the stored language. The shell is decorative while
- * loading (aria-hidden skeleton, one status label for AT).
+ * P3-R2: tab labels ship in BOTH languages; CSS shows the pair
+ * matching <html lang>, which theme-init.js stamps pre-paint from
+ * the persisted preference (ClientApp keeps it in sync after
+ * hydration). A Hindi cold start therefore never paints English
+ * labels that flip once the dictionary lands. The Hindi strings
+ * mirror i18n/hi.ts nav.* — a regression test pins them equal.
+ * The shell is decorative while loading (aria-hidden skeleton, one
+ * status label for AT).
  *
  * P2-P5: geometry mirrors the real chrome exactly — content uses
  * Home's max-w-md px-5 with .page's safe-area top padding and
@@ -59,9 +64,15 @@ export default function AppShell() {
       </div>
       <div aria-hidden className="fixed inset-x-0 bottom-0 z-40 lg:hidden">
         <nav className="native-tab-bar">
-          {['Today', 'Train', 'Progress', 'Fuel', 'You'].map((label, i) => (
+          {[
+            ['Today', 'आज'],
+            ['Train', 'ट्रेनिंग'],
+            ['Progress', 'प्रगति'],
+            ['Fuel', 'पोषण'],
+            ['You', 'आप'],
+          ].map(([en, hi], i) => (
             <span
-              key={label}
+              key={en}
               className={`native-tab-item ${i === 0 ? 'active' : ''}`}
             >
               {i === 0 && <span className="native-tab-indicator" />}
@@ -71,7 +82,8 @@ export default function AppShell() {
                   i === 0 ? 'font-semibold text-accent-text' : 'font-normal text-text-muted'
                 }`}
               >
-                {label}
+                <span className="shell-label-en">{en}</span>
+                <span className="shell-label-hi">{hi}</span>
               </span>
             </span>
           ))}

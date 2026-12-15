@@ -23,6 +23,7 @@ import { getWorkoutBodyParts } from '@/lib/workout-schedule';
 import { applyPackedSwapsToPlan } from '@/lib/crowded-gym';
 import { useTranslation } from '@/lib/i18n';
 import { kgToLbs } from '@/lib/units';
+import { useModalA11y } from '@/lib/use-modal-a11y';
 
 interface WorkoutDetailsViewProps {
   plan: PlannedWorkout;
@@ -53,6 +54,17 @@ export default function WorkoutDetailsView({
   );
   const { t, language } = useTranslation();
   const userUnit = profile?.unit || 'kg';
+
+  // P3-C5: this full-screen overlay (fixed, z-60) had no modal or
+  // back registration — hardware back fell through to tab navigation
+  // instead of returning to the plan list, and TalkBack could wander
+  // into the page behind it. Registering with the shared modal
+  // system gives it dialog semantics, focus trap/restore, Escape,
+  // background inert, and topmost-modal back handling (onBack).
+  // The nested FormCuesSheet registers above it, so back closes the
+  // sheet first. Accessible name derives from the plan-name h1.
+  const overlayRef = React.useRef<HTMLDivElement>(null);
+  const { dialogProps } = useModalA11y(overlayRef, true, onBack);
 
   // Plan-detail rows open the shared Form cues sheet (declutter PR 1:
   // the rows' chevrons used to be dead affordances). Only exercises
@@ -101,7 +113,7 @@ export default function WorkoutDetailsView({
     plan.description || t('train.defaultPlanDescription');
 
   return (
-    <div className="fixed inset-0 z-[60] bg-bg-primary text-text-primary flex flex-col justify-between max-w-md mx-auto overflow-y-auto animate-fade-in pb-28">
+    <div ref={overlayRef} {...dialogProps} className="fixed inset-0 z-[60] bg-bg-primary text-text-primary flex flex-col justify-between max-w-md mx-auto overflow-y-auto animate-fade-in pb-28">
       {/* ── Top Navigation Bar ────────────────────────────────────────────── */}
       <div
         // AND-11: full-screen shell bar clears the status bar.

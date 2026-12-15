@@ -191,3 +191,29 @@ export function setTelemetryConsent(consent: 'accepted' | 'declined') {
   } catch {}
 }
 
+
+/**
+ * P3-H6 (Batch 16c): GA4's default page_location is the full URL,
+ * which on auth/deletion landings can carry tokens in the query
+ * string or fragment (#access_token=..., #token=...). The scrub in
+ * DeleteAccountView races script load, so telemetry must never
+ * receive the raw URL in the first place: page_location/page_path
+ * are built from origin + pathname ONLY — query and fragment are
+ * dropped unconditionally, on every page.
+ */
+export function scrubbedPageLocation(origin: string, pathname: string): string {
+  const safePath = pathname.startsWith('/') ? pathname : `/${pathname}`;
+  return `${origin.replace(/\/+$/, '')}${safePath}`;
+}
+
+/**
+ * P3-H6: routes where NO telemetry (and no consent banner) mounts
+ * at all. /delete-account URLs carry single-use deletion tokens;
+ * even scrubbed pageviews there are unnecessary collection on the
+ * most sensitive page in the app. Auth callback landings are
+ * covered by the scrub above (they render the app shell, where
+ * consent state is meaningful).
+ */
+export function isTelemetryExcludedPath(pathname: string): boolean {
+  return pathname === '/delete-account' || pathname.startsWith('/delete-account/');
+}

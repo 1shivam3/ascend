@@ -1,4 +1,4 @@
-import { FOOD_DB, type ActivityLevel } from './macros';
+import { FOOD_DB, dietForProteinTarget, type ActivityLevel } from './macros';
 import { formatCalories, formatNumber } from './formatters';
 import type { DietPreference, MacroGoals, MealDayKind } from './types';
 import type { LocalizedSentence } from './coach-i18n';
@@ -106,11 +106,10 @@ export function resolveDietForSuggestions(
     | null
     | undefined,
 ): SuggestionDiet {
-  const diet = profile?.dietPreference;
-  if (!diet) return 'unknown';
-  if (profile?.dietPreferenceSource === 'user') return diet;
-  if (profile?.dietPreferenceSource === 'default') return 'unknown';
-  return diet === 'non_vegetarian' ? 'unknown' : diet;
+  // One provenance implementation (macros.dietForProteinTarget,
+  // P3-P3) — suggestion pool and protein target must never disagree
+  // about whether the user answered the diet question.
+  return dietForProteinTarget(profile);
 }
 
 function anchorProtein(def: AnchorDef): number {

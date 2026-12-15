@@ -57,6 +57,23 @@
       document.documentElement.setAttribute('data-theme', 'dark');
     }
 
+    // P3-R2: stamp <html lang> from the persisted language before
+    // first paint, so the AppShell tab labels (CSS-keyed off lang)
+    // paint in the stored language instead of flashing English on
+    // a Hindi cold start. ClientApp's runtime effect keeps lang in
+    // sync after hydration; this only covers the pre-hydration hold.
+    try {
+      var langStored = localStorage.getItem('ascend_store');
+      if (langStored) {
+        var langParsed = JSON.parse(langStored);
+        var langState = langParsed.state || langParsed;
+        var lang = langState && langState.uiPreferences && langState.uiPreferences.language;
+        if (lang === 'hi' || lang === 'en') {
+          document.documentElement.setAttribute('lang', lang);
+        }
+      }
+    } catch (e) {}
+
     // P2-P5: stamp the accent vars cached by cacheAccentVarsForBoot
     // (src/lib/accent-themes.ts) so a non-vermilion accent does not
     // flash vermilion on the pre-hydration shell. Both modes are

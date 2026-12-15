@@ -11,6 +11,7 @@ import { stampScanConfidence } from '@/lib/scan-confidence';
 import { applyDatabaseMacros } from '@/lib/scan-verification';
 import { HEALTH_CLAIM_PROMPT_RULE, scrubHealthClaims } from '@/lib/health-claims';
 import { stripPromptDelimiters } from '@/lib/prompt-delimiters';
+import { imageMagicMatchesMime } from '@/lib/scan-meal-image';
 
 export const runtime = 'nodejs';
 // REL-2 (Batch 8): explicit function duration. AI provider chain
@@ -27,8 +28,27 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/heif',
 ]);
 
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10MB
-const MAX_BASE64_LENGTH = 14 * 1024 * 1024; // ~10.5MB decoded
+// P3-H4 (Batch 16c): legit client photos are compressed to
+// 800px JPEG ~80-150KB (skip-recompress threshold 300KB), so a
+// 2MB image cap is >6x headroom over anything the real client
+// sends while cutting worst-case buffering 5-8x vs the old
+// 10MB/16MB caps. Multipart body allows 64KB of form overhead
+// (notes/hidden-ingredients fields) over the image cap; the JSON
+// body cap covers base64 inflation (4/3) + wrapper.
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2MB
+const MAX_MULTIPART_BODY_BYTES = MAX_IMAGE_BYTES + 64 * 1024;
+const MAX_BASE64_LENGTH = Math.ceil(MAX_IMAGE_BYTES / 3) * 4; // ~2.67MB chars
+const MAX_JSON_BODY_BYTES = MAX_BASE64_LENGTH + 64 * 1024;
+
+function invalidImageResponse() {
+  return NextResponse.json(
+    {
+      error: 'UNSUPPORTED_MEDIA_TYPE',
+      message: 'Image data does not match its declared format. Please upload a JPEG, PNG, or WebP photo.',
+    },
+    { status: 415 }
+  );
+}
 
 interface ScanMealRequestBody {
   imageBase64: string;
@@ -94,25 +114,24 @@ export async function POST(req: Request) {
 
     if (contentType.includes('multipart/form-data')) {
       // B2 (audit, F-04 extension) + gauntlet SEC-11: content-length
-      // pre-check first (fast path), then a STREAMING capped read:
-      // the old formData() call buffered the whole multipart body
-      // before the 10 MB file cap below could run, so chunked bodies
-      // (no content-length) bypassed the cap entirely. 12 MB covers
-      // a 10 MB image + multipart overhead.
+      // pre-check first (fast path — P3-H4: oversized declared
+      // bodies are rejected BEFORE any buffering or quota claim),
+      // then a STREAMING capped read so chunked bodies (no
+      // content-length) cannot bypass the cap either.
       const declaredLength = Number(req.headers.get('content-length') || 0);
-      if (declaredLength > 12 * 1024 * 1024) {
+      if (declaredLength > MAX_MULTIPART_BODY_BYTES) {
         return NextResponse.json(
-          { error: 'IMAGE_TOO_LARGE', message: 'Image exceeds maximum allowed size (10MB).' },
+          { error: 'IMAGE_TOO_LARGE', message: 'Image exceeds maximum allowed size (2MB).' },
           { status: 413 }
         );
       }
       let formData: FormData;
       try {
-        formData = await readMultipartFormDataWithLimit(req, 12 * 1024 * 1024);
+        formData = await readMultipartFormDataWithLimit(req, MAX_MULTIPART_BODY_BYTES);
       } catch (err) {
         if (err instanceof RequestBodyTooLargeError) {
           return NextResponse.json(
-            { error: 'IMAGE_TOO_LARGE', message: 'Image exceeds maximum allowed size (10MB).' },
+            { error: 'IMAGE_TOO_LARGE', message: 'Image exceeds maximum allowed size (2MB).' },
             { status: 413 }
           );
         }
@@ -129,7 +148,7 @@ export async function POST(req: Request) {
 
       if (imageFile.size > MAX_IMAGE_BYTES) {
         return NextResponse.json(
-          { error: 'IMAGE_TOO_LARGE', message: 'Image exceeds maximum allowed size (10MB).' },
+          { error: 'IMAGE_TOO_LARGE', message: 'Image exceeds maximum allowed size (2MB).' },
           { status: 413 }
         );
       }
@@ -148,6 +167,10 @@ export async function POST(req: Request) {
       }
 
       const buffer = Buffer.from(await imageFile.arrayBuffer());
+      // P3-H4: header bytes must match the declared type.
+      if (!imageMagicMatchesMime(buffer, mimeType)) {
+        return invalidImageResponse();
+      }
       cleanBase64 = buffer.toString('base64');
       userNotes = stripPromptDelimiters(String(formData.get('userNotes') || '')).slice(0, 1000);
       language = formData.get('language') === 'hi' ? 'hi' : 'en';
@@ -166,13 +189,19 @@ export async function POST(req: Request) {
         }
       }
     } else {
-      // F-04 (audit): pre-parse cap on the JSON path, mirroring
-      // parse-meal/coach. 16 MB is safe: the largest legitimate body
-      // is the 14 MB base64 cap below plus JSON wrapper (< 15 MB), so
-      // no real scan is rejected. Honest scope: readJsonBodyWithLimit
-      // buffers via req.text() and rejects BEFORE JSON.parse — the gain
-      // is fail-before-parse, not zero buffering.
-      const parsedBody: unknown = await readJsonBodyWithLimit(req, 16 * 1024 * 1024);
+      // F-04 (audit) + P3-H4: pre-parse cap on the JSON path. The
+      // declared content-length is rejected before any read; the
+      // capped read then bounds chunked bodies and rejects BEFORE
+      // JSON.parse. Cap = base64 of a 2MB image + wrapper — no
+      // legitimate scan (<=300KB from the real client) is rejected.
+      const declaredJsonLength = Number(req.headers.get('content-length') || 0);
+      if (declaredJsonLength > MAX_JSON_BODY_BYTES) {
+        return NextResponse.json(
+          { error: 'IMAGE_TOO_LARGE', message: 'Image payload exceeds maximum allowed size (2MB).' },
+          { status: 413 }
+        );
+      }
+      const parsedBody: unknown = await readJsonBodyWithLimit(req, MAX_JSON_BODY_BYTES);
       const body: ScanMealRequestBody =
         parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)
           ? (parsedBody as ScanMealRequestBody)
@@ -202,9 +231,19 @@ export async function POST(req: Request) {
       cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '').trim();
       if (cleanBase64.length > MAX_BASE64_LENGTH) {
         return NextResponse.json(
-          { error: 'IMAGE_TOO_LARGE', message: 'Image payload exceeds maximum allowed size (10MB).' },
+          { error: 'IMAGE_TOO_LARGE', message: 'Image payload exceeds maximum allowed size (2MB).' },
           { status: 413 }
         );
+      }
+
+      // P3-H4: decode only the header bytes (first 16 base64 chars
+      // = 12 bytes) and verify they match the declared type.
+      const headerBytes = Buffer.from(
+        cleanBase64.replace(/\s+/g, '').slice(0, 16),
+        'base64'
+      );
+      if (!imageMagicMatchesMime(headerBytes, mimeType)) {
+        return invalidImageResponse();
       }
 
       userNotes = stripPromptDelimiters(
@@ -219,10 +258,17 @@ export async function POST(req: Request) {
     }
 
 
-    // P2-S3: image present, format allowlisted, size capped — claim
-    // the daily quota slot now, before any provider call. Invalid
-    // requests above never reach this claim. (The body read itself
-    // stays byte-capped and per-minute burst-gated, as before.)
+    // P2-S3 + P3-H4 trade-off, deliberate: the quota claim stays
+    // AFTER validation, not pre-read. A pre-read claim would let
+    // empty/malformed bodies burn the shared guest daily bucket
+    // (10/day per IP, shared behind NAT) — the exact abuse P2-S3
+    // closed. P3-H4's buffering concern is instead bounded by the
+    // 2MB caps + declared-length pre-read rejection above and the
+    // 20/min per-IP burst limit, so worst-case pre-claim buffering
+    // per request is ~2MB, and the claim still precedes every
+    // provider call.
+    // Image present, format allowlisted + magic-checked, size
+    // capped — claim the daily quota slot now.
     try {
       const quota = await claimAiDailyQuota(actor);
       if (!quota.allowed) {

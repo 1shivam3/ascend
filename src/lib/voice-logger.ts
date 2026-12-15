@@ -10,6 +10,8 @@
  * - "5 rep 80 kg" (reps first)
  * - "assi pe paanch" / "८० पे ५" (Hindi spoken / Devanagari script)
  * - "bodyweight 10 reps" / "pullups 12 reps"
+ * - "eighty two point five pe five" (spoken decimals, P3-A6)
+ * - "two plates pe three" / "a plate and a quarter" (plate slang)
  * 
  * Includes multi-model Gemini API fallback for rare conversational gym queries.
  *
@@ -234,6 +236,20 @@ export function normalizeVoiceTranscript(text: string): string {
     norm = norm.replace(new RegExp(`\\b${word}\\b`, 'gi'), String(val));
   }
 
+  // 6b. P3-A6 spoken decimals: "82 point 5" / "eighty two point
+  // five" (words already folded to digits above) -> "82.5";
+  // digit-by-digit "82 point 2 5" -> "82.25". The digit run stops
+  // at any connector ("82 point 5 pe 5" keeps reps separate).
+  // A leading "point five" is 0.5. Runs BEFORE the "80 p 5"
+  // connector fold would see it — that fold is digit-p-digit and
+  // "point" never matches it, so order vs step 5 is safe.
+  norm = norm.replace(
+    /\b(\d+)\s+point\s+(\d(?:\s+\d)*)\b/g,
+    (_m, whole: string, frac: string) => `${whole}.${frac.replace(/\s+/g, '')}`
+  );
+  norm = norm.replace(/\bpoint\s+(\d(?:\s+\d)*)\b/g,
+    (_m, frac: string) => `0.${frac.replace(/\s+/g, '')}`);
+
   // 7. Collapse spacing
   norm = norm.replace(/\s+/g, ' ').trim();
   return norm;
@@ -306,6 +322,37 @@ export function parseHinglishWorkoutVoice(
     for (const alias of EXERCISE_ALIASES[matchedExercise] || []) {
       cleanForNumbers = cleanForNumbers.replace(new RegExp(`\\b${alias}\\b`, 'gi'), ' ');
     }
+  }
+
+  // P3-A6 plate slang: "two plates" = that many plates PER SIDE on
+  // the standard bar (lbs: 45 bar + 45s -> 135/225/315; kg: 20 bar
+  // + 20s -> 60/100/140). "a plate and a quarter/half" and "two and
+  // a half plates" carry the fractional plate. "empty bar" / "just
+  // the bar" is the bar alone (normalization folds "bar" -> "rep",
+  // so the regex accepts that form). Unit: an explicit spoken kg/lbs wins,
+  // else the profile default — the phrase is rewritten to an
+  // explicit "<weight><unit>" so every pattern below (and the
+  // FUNC-15 spoken-unit capture) sees it unchanged.
+  {
+    const slangUnit: Unit = /\blbs\b/i.test(cleanForNumbers)
+      ? 'lbs'
+      : /\bkg\b/i.test(cleanForNumbers)
+        ? 'kg'
+        : defaultUnit;
+    const bar = slangUnit === 'lbs' ? 45 : 20;
+    const plate = slangUnit === 'lbs' ? 45 : 20;
+    const fracOf = (w?: string) => (w === 'quarter' ? 0.25 : w === 'half' ? 0.5 : 0);
+    cleanForNumbers = cleanForNumbers
+      .replace(
+        /\b(\d+(?:\.\d+)?)\s*(?:and\s+a\s+(quarter|half)\s+)?plates?(?:\s*(?:kg|lbs))?\b/gi,
+        (_m, n: string, frac?: string) =>
+          `${bar + 2 * plate * (parseFloat(n) + fracOf(frac))}${slangUnit}`
+      )
+      .replace(
+        /\ba\s+plate(?:\s+and\s+a\s+(quarter|half))?(?:\s*(?:kg|lbs))?\b/gi,
+        (_m, frac?: string) => `${bar + 2 * plate * (1 + fracOf(frac))}${slangUnit}`
+      )
+      .replace(/\b(?:empty|just\s+the)\s+(?:bar|rep)(?:\s*(?:kg|lbs))?\b/gi, `${bar}${slangUnit}`);
   }
 
   let weight: number | null = null;

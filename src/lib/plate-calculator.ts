@@ -78,6 +78,9 @@ const METRIC_PLATES = [
   { weight: 2.5, color: '#1e293b', textColor: '#ffffff', heightRatio: 0.55 }, // Black
   { weight: 1.25, color: '#94a3b8', textColor: '#000000', heightRatio: 0.45 }, // Silver
   { weight: 0.5, color: '#64748b', textColor: '#ffffff', heightRatio: 0.38 }, // Micro
+  // P3-A4: 0.25 kg micro-plate — 0.5 kg total increments are
+  // loadable (20.5 kg on a 20 kg bar), not a remainder.
+  { weight: 0.25, color: '#cbd5e1', textColor: '#000000', heightRatio: 0.32 }, // Micro
 ];
 
 const IMPERIAL_PLATES = [
@@ -87,6 +90,8 @@ const IMPERIAL_PLATES = [
   { weight: 10, color: '#f8fafc', textColor: '#000000', heightRatio: 0.65 },
   { weight: 5, color: '#1e293b', textColor: '#ffffff', heightRatio: 0.55 },
   { weight: 2.5, color: '#94a3b8', textColor: '#000000', heightRatio: 0.45 },
+  // P3-A4: 1.25 lb micro-plate — 2.5 lb total increments exact.
+  { weight: 1.25, color: '#64748b', textColor: '#ffffff', heightRatio: 0.38 },
 ];
 
 export function calculatePlates(
@@ -125,11 +130,12 @@ export function calculatePlates(
   // FUNC-87: exact change-making, not greedy. Greedy left a
   // 0.25 kg/side remainder on exactly-loadable targets (23 kg on a
   // 20 kg bar = 1.5/side loaded 1.25; exact is 3×0.5). Work in
-  // integer smallest-plate units (kg: 0.25 steps ×4; lbs: 0.5 ×2),
+  // integer smallest-plate units (kg: 0.25 steps ×4; lbs: 1.25
+  // plates need ×4 too — ×2 would round 1.25 to 3 units = 1.5 lb),
   // DP for the fewest plates achieving each load, prefer the
   // largest achievable load ≤ target, reconstruct largest-first so
   // conventional loadings (25+15, not 20+20) are preserved.
-  const scale = effectiveUnit === 'kg' ? 4 : 2;
+  const scale = 4;
   // Cap the DP table: absurd typed targets (1e9) must not allocate
   // a multi-GB array. 20k units = 5000 kg/side, far beyond any bar.
   const sideUnits = Math.min(
@@ -194,3 +200,43 @@ export interface WarmupSet {
   pct: string;
 }
 
+
+export interface WarmupRampStep {
+  weight: number;
+  /** Fraction of target this step was derived from (1 = work set). */
+  frac: number;
+  repsKind: 'empty' | 'reps5' | 'reps3' | 'reps12' | 'work';
+}
+
+/**
+ * P3-A5: warmup ramp with no duplicate weights. At light targets the
+ * 50% (and 70%/85%) steps clamp/round onto the empty bar or onto the
+ * work weight, so the old fixed 5-row ramp showed the empty bar two
+ * or three times. Steps whose rounded weight equals an already-kept
+ * step (or the work weight, for non-work steps) are dropped; the
+ * empty bar and the work set always survive exactly once.
+ */
+export function buildWarmupRamp(
+  targetWeight: number,
+  barWeight: number,
+  unit: 'kg' | 'lbs',
+): WarmupRampStep[] {
+  if (!Number.isFinite(targetWeight) || !Number.isFinite(barWeight)) return [];
+  if (targetWeight <= barWeight) return [];
+  const step = unit === 'kg' ? 2.5 : 5;
+  const roundToStep = (wt: number) =>
+    Math.max(barWeight, Math.round(wt / step) * step);
+  const candidates: WarmupRampStep[] = [
+    { weight: barWeight, frac: barWeight / targetWeight, repsKind: 'empty' },
+    { weight: roundToStep(targetWeight * 0.5), frac: 0.5, repsKind: 'reps5' },
+    { weight: roundToStep(targetWeight * 0.7), frac: 0.7, repsKind: 'reps3' },
+    { weight: roundToStep(targetWeight * 0.85), frac: 0.85, repsKind: 'reps12' },
+    { weight: targetWeight, frac: 1, repsKind: 'work' },
+  ];
+  const seen = new Set<number>();
+  return candidates.filter((c) => {
+    if (seen.has(c.weight)) return false;
+    seen.add(c.weight);
+    return true;
+  });
+}

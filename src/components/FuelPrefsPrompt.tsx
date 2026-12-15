@@ -127,7 +127,10 @@ export default function FuelPrefsPrompt({ onDone }: FuelPrefsPromptProps) {
       profile.gender || 'male',
       heightCm,
       profile.age,
-      activity as 'sedentary' | 'light' | 'active' | 'very_active'
+      activity as 'sedentary' | 'light' | 'active' | 'very_active',
+      // P3-P3: the diet picked in this very prompt caps the protein
+      // target it writes; no pick = unanswered = uncapped.
+      diet ?? resolveDietForSuggestions(profile)
     );
     setMacroGoals({ ...rec, calorieDelta: normalizeCalorieDelta(rec.calories - (rec.maintenanceCalories as number)) }, 'recommended');
     onDone();

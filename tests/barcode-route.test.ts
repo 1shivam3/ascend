@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { GET } from '../src/app/api/barcode/route';
+import { resetBarcodeCacheForTests } from '../src/lib/barcode-cache';
 
 /**
  * Barcode money-path — API route half (P0-5). Exercises the OFF v2 → v0
@@ -33,6 +34,7 @@ async function bodyOf(r: Response) {
 }
 
 beforeEach(() => {
+  resetBarcodeCacheForTests(); // P3-H5: response cache must not leak between cases
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockReset();
   vi.spyOn(console, 'warn').mockImplementation(() => {});

@@ -120,9 +120,11 @@ describe('exact-value pins (pass on current code)', () => {
     expect(pairs(calculatePlates(60, 15, 'kg'))).toEqual([[20, 1], [2.5, 1]]);
     expect(pairs(calculatePlates(225, 45, 'lbs'))).toEqual([[45, 2]]);
     expect(pairs(calculatePlates(185, 45, 'lbs'))).toEqual([[45, 1], [25, 1]]);
+    // P3-A4: 0.25 kg micro-plates load 20.5 exactly (was remainder
+    // 0.5); 46 lb on a 45 bar is 0.5/side, below the 1.25 micro.
     const r = calculatePlates(20.5, 20, 'kg');
-    expect(r.totalLoadedWeight).toBe(20);
-    expect(r.remainder).toBe(0.5);
+    expect(r.totalLoadedWeight).toBe(20.5);
+    expect(r.remainder).toBe(0);
     expect(calculatePlates(46, 45, 'lbs').remainder).toBe(1);
   });
 

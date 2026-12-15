@@ -5,7 +5,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useTranslation } from '@/lib/i18n';
 import { useStore } from '@/lib/store';
 import { consumeBootSessionFlag, decideBootTab, hasBootSessionFlag } from '@/lib/boot-home';
-import { closeTopmostModal } from '@/lib/use-modal-a11y';
+import { closeTopmostModal, isWithinStormWindow } from '@/lib/use-modal-a11y';
 import { Capacitor } from '@capacitor/core';
 
 export type TabId = 'home' | 'workout' | 'progress' | 'meals' | 'prs' | 'profile' | 'settings';
@@ -241,6 +241,9 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     return stack;
   });
   const handlersRef = useRef<Map<string, { fn: () => boolean | void; priority: number }>>(new Map());
+  // P3-C5: last time each handler CONSUMED a back press, for the
+  // storm guard in runBackHandlers (see BACK_PRESS_STORM_MS).
+  const handlerHandledAtRef = useRef<Map<string, number>>(new Map());
   const lastBackPressRef = useRef<number>(0);
   const isHandlingPopStateRef = useRef<boolean>(false);
 
@@ -264,6 +267,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     handlersRef.current.set(id, { fn, priority });
     return () => {
       handlersRef.current.delete(id);
+      handlerHandledAtRef.current.delete(id);
     };
   }, []);
 
@@ -279,11 +283,23 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     if (isRunningHandlersRef.current) return false;
     isRunningHandlersRef.current = true;
     try {
-      const sorted = Array.from(handlersRef.current.values()).sort((a, b) => b.priority - a.priority);
-      for (const item of sorted) {
+      const sorted = Array.from(handlersRef.current.entries()).sort(
+        (a, b) => b[1].priority - a[1].priority,
+      );
+      for (const [id, item] of sorted) {
+        // P3-C5: a handler stays registered until its effect cleanup
+        // runs after the close commits. A storm press landing before
+        // that must not invoke the same handler twice — consume it.
+        // Per-handler and time-boxed, so a handler that legitimately
+        // stays mounted (Settings sub-view, RunSession exit prompt)
+        // works again on the next deliberate press.
+        if (isWithinStormWindow(handlerHandledAtRef.current.get(id), Date.now())) {
+          return true;
+        }
         try {
           const handled = item.fn();
           if (handled !== false) {
+            handlerHandledAtRef.current.set(id, Date.now());
             return true; // Caught and handled (e.g. modal dismissed)
           }
         } catch (err) {
