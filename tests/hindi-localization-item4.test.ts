@@ -55,7 +55,7 @@ const NEW_KEYS = [
   'userError.unavailableScan', 'userError.unavailableGeneric',
   'userError.rateLimit', 'userError.badImage', 'userError.fallbackScan',
   'userError.fallbackImage', 'userError.fallbackGeneric',
-  'health.sourceLabel', 'meals.aiLogged', 'meals.saveAsMyVersion',
+  'meals.aiLogged', 'meals.saveAsMyVersion',
   'meals.updateMyVersion',
 ] as const;
 
@@ -82,13 +82,8 @@ describe('item-4 dictionaries', () => {
     }
   });
 
-  it('Hindi is real Devanagari and differs from English (except the Health Connect proper noun)', () => {
+  it('Hindi is real Devanagari and differs from English', () => {
     for (const key of NEW_KEYS) {
-      if (key === 'health.sourceLabel') {
-        // Settings precedent: the Google product name stays Latin.
-        expect(hi[key]).toBe('Health Connect');
-        continue;
-      }
       expect(hi[key], key).not.toBe(en[key]);
       expect(hi[key], key).toMatch(/[ऀ-ॏ]/);
     }
@@ -430,12 +425,6 @@ describe('item-4 renderer wiring (source pins)', () => {
     expect(meals).not.toContain('title="Report AI content"');
     expect(meals).toContain("t('meals.saveAsMyVersion')");
     expect(meals).toContain("t('meals.updateMyVersion')");
-  });
-
-  it('HomePage steps source label goes through t()', () => {
-    const home = read('src/components/HomePage.tsx');
-    expect(home).toContain("{t('health.sourceLabel')}");
-    expect(home).not.toContain('>Health Connect</span>');
   });
 
   it('ActiveWorkoutScreen: aria cluster wired, Form Coach via keys, volume in the user unit', () => {

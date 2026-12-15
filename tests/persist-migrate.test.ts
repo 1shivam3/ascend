@@ -12,7 +12,7 @@ describe('persist migrate (QA4-012)', () => {
   });
 
   it('legacy uiPreferences missing newer booleans rehydrate to product defaults (ON)', () => {
-    // Blob written before showMuscleVolume / healthConnectEnabled existed.
+    // Blob written before showMuscleVolume existed.
     const legacy = {
       uiPreferences: { gamificationEnabled: false, weeklyTargetDays: 4 },
     };
@@ -25,6 +25,23 @@ describe('persist migrate (QA4-012)', () => {
     // …while values the user actually chose are preserved.
     expect(out.uiPreferences.gamificationEnabled).toBe(false);
     expect(out.uiPreferences.weeklyTargetDays).toBe(4);
+  });
+
+  it('v3 blob with Health Connect slices migrates clean (v4 strip)', () => {
+    // Pre-removal blob: device summary + consent flag + a synced
+    // body-metric row. Slices must be stripped; the row is user
+    // data and must survive untouched.
+    const legacy = {
+      healthSummary: { date: '2026-12-01', stepsToday: 8000 },
+      healthConnectLastSyncedAt: '2026-12-01T10:00:00.000Z',
+      uiPreferences: { ...DEFAULT_UI_PREFERENCES, healthConnectEnabled: true },
+      bodyMetrics: [{ id: 'm1', date: '2026-12-01', weightKg: 80, source: 'health-connect' }],
+    };
+    const out = migratePersistedState(legacy, 3) as any;
+    expect('healthSummary' in out).toBe(false);
+    expect('healthConnectLastSyncedAt' in out).toBe(false);
+    expect('healthConnectEnabled' in out.uiPreferences).toBe(false);
+    expect(out.bodyMetrics).toEqual(legacy.bodyMetrics);
   });
 
   it('a user who turned a default-ON surface OFF stays OFF after migration', () => {

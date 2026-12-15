@@ -397,21 +397,7 @@ export const en = {
   'perm.microphoneWebPath': 'Allow microphone access for this site in your browser\u2019s site settings, then tap Try again.',
   'perm.cameraWhy': 'Scanning needs the camera to see barcodes and food photos.',
   'perm.cameraWebPath': 'Allow camera access for this site in your browser\u2019s site settings, then tap Try again.',
-  'perm.healthWhy': 'Health Connect access lets ASCEND read your steps, sleep and weight.',
-  'perm.healthWebPath': 'Health Connect is only available in the Android app.',
 
-  // ── Health Connect ──────────────────────────────────────────────────
-  'health.title': 'Health Connect sync',
-  'health.hint': 'Reads steps, sleep and weight from Health Connect into readiness and body metrics. Off until you connect.',
-  'health.connect': 'Connect',
-  'health.lastSynced': 'Last synced {time}',
-  'health.neverSynced': 'Not synced yet',
-  'health.stepsToday': 'Steps today',
-  'health.unavailable': 'Health Connect is not available on this device.',
-  'health.partialMissing': 'Still needed: {types}. Health sync needs all three — grant them in Health Connect settings.',
-  'health.typeSteps': 'Steps',
-  'health.typeSleep': 'Sleep',
-  'health.typeWeight': 'Weight',
 
   // ── Progress: muscle volume & recovery ──────────────────────────────
   'progress.muscleVolume': 'Muscle Volume',
@@ -1373,7 +1359,6 @@ export const en = {
   'settings.habitMatrix': 'Habit matrix on Home',
   'settings.habitMatrixHint': 'The one-week Gym / Water / Creatine / Protein grid',
   'settings.muscleVolumeHint': 'Per-muscle weekly sets and the recovery map on Progress',
-  'settings.healthOpening': 'Opening Health Connect…',
   'settings.dataPrivacyLegal': 'Backup & legal',
   // FND-05: the single place for destructive actions (Log Out, Delete
   // Account, Delete WebApp Data & Reset), each with scope copy shown
@@ -1426,11 +1411,6 @@ export const en = {
   'settings.toggleCoach': 'Toggle coach',
   'settings.toggleHabitMatrix': 'Toggle habit matrix on Home',
   'settings.toggleMuscleVolume': 'Toggle muscle volume on Progress',
-  'settings.toggleHealth': 'Toggle Health Connect sync',
-  'settings.healthOffMsg': 'Health Connect sync is off. Data already imported stays in your metrics.',
-  'settings.healthSyncedMsg': 'Health Connect is syncing steps, sleep and weight.',
-  'settings.healthConnectedMsg': 'Health Connect connected. Your latest data will appear shortly.',
-  'settings.healthFailedMsg': 'Could not connect to Health Connect on this device.',
   'settings.syncDoneMsg': 'Sync completed successfully!',
   'settings.syncDoneTitle': 'Cloud Synchronized',
   'settings.syncErrorMsg': 'Could not sync with cloud.',
@@ -2274,7 +2254,7 @@ export const en = {
   'rem.permNeeded': 'Permission needed',
   'rem.permNeededBody': 'Allow notifications so reminders can reach this device.',
   'rem.enable': 'Enable',
-  'rem.grantedNative': 'Notifications are allowed on this device and reminders are scheduled on-device.',
+  'rem.grantedNative': 'Notifications are allowed on this device and reminders are scheduled on-device. Timing is approximate — Android may deliver a few minutes late while the phone is asleep.',
   'rem.grantedWebSub': 'Notifications are allowed on this device and this device is subscribed for push reminders.',
   'rem.grantedWeb': 'Notifications are allowed on this device',
   'rem.training': 'Training',
@@ -3325,7 +3305,6 @@ export const en = {
   'userError.fallbackScan': 'Could not analyze this photo. Please try again, or use manual food search or the offline estimate below.',
   'userError.fallbackImage': 'Failed to process this photo. Please try again.',
   'userError.fallbackGeneric': 'Something went wrong. Please try again.',
-  'health.sourceLabel': 'Health Connect',
   'meals.aiLogged': 'AI logged:',
   'meals.saveAsMyVersion': 'Save as my version',
   'meals.updateMyVersion': 'Update my version',

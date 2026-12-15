@@ -28,7 +28,7 @@ describe('gauntlet DI-03: cross-account reset updates', () => {
     expect(reset.goals).toEqual([]);
     expect(reset.customFoods).toEqual([]);
     expect(reset.progressPhotos).toEqual([]);
-    expect(reset.healthConnectLastSyncedAt).toBeNull();
+    expect('healthConnectLastSyncedAt' in reset).toBe(false); // Health Connect removed in v1
     expect(reset.deletedWorkoutIds).toEqual([]);
     expect(reset.deletedMealIds).toEqual([]);
   });

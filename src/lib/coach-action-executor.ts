@@ -13,7 +13,7 @@
  *     pending-id trust rule and 0-plan refusal). This module only
  *     translates the action vocabulary into the app's.
  *
- * Store access follows the hooks-free pattern of health-sync.ts /
+ * Store access follows the hooks-free pattern used by
  * local-notifications.ts: `useStore.getState()` at call time.
  */
 import { useStore } from './store';

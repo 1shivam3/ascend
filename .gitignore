@@ -38,3 +38,8 @@ android/.gradle/
 # QA harness (Playwright)
 qa/test-results/
 playwright-report/
+
+# Android release signing — NEVER commit (docs/RELEASE.md)
+android/keystore.properties
+*.jks
+*.keystore

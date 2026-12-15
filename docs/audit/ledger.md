@@ -12,10 +12,10 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | AND-1 | BLOCKER | 2 | OPEN | |
 | AND-2 | BLOCKER | 2 | OPEN | |
 | AND-3 | BLOCKER | 2 | OPEN | |
-| AND-4 | BLOCKER | 2 | OPEN | |
+| AND-4 | BLOCKER | 2 | FIXED-NEEDS-DEVICE | Health plugin (only minSdk-26 floor) removed; remaining plugins verified <=24 in node_modules; app minSdk 24 consistent. Manifest merger itself UNVERIFIED (no Gradle in VM) — owner first build confirms. |
 | AND-5 | HIGH | 2 | OPEN | |
-| AND-6 | HIGH | 2 | OPEN | |
-| AND-7 | HIGH | 2 | OPEN | |
+| AND-6 | HIGH | 2 | FIXED-VERIFIED | Health Connect removed entirely: plugin, permissions, rationale activity, Settings UI, i18n. No rationale page owed. |
+| AND-7 | HIGH | 2 | FIXED-NEEDS-DEVICE | SCHEDULE_EXACT_ALARM + USE_EXACT_ALARM stripped via tools:node=remove; allowWhileIdle=false everywhere; reminder copy says timing approximate (en+hi). Merged-manifest + Doze timing verify on device. |
 | AND-8 | HIGH | 2 | OPEN | |
 | PERF-1 | HIGH | 2 | OPEN | |
 | FUNC-2 | BLOCKER | 3 | OPEN | |
@@ -72,7 +72,7 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | AND-10 | MEDIUM | 11 | OPEN | |
 | AND-11 | MEDIUM | 11 | OPEN | |
 | AND-12 | MEDIUM | 11 | OPEN | |
-| AND-13 | MEDIUM | 11 | OPEN | |
+| AND-13 | MEDIUM | 11 | FIXED-NEEDS-DEVICE | R8 minify+shrink enabled; Capacitor consumer rules verified in node_modules; app keep rules added. UNVERIFIED until first AAB + device smoke test. |
 | AND-9 | MEDIUM | 11 | OPEN | |
 | FUNC-33 | MEDIUM | 11 | OPEN | |
 | FUNC-34 | MEDIUM | 11 | OPEN | |
@@ -130,7 +130,7 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | LEG-14 | MEDIUM | 11 | OPEN | |
 | LEG-7 | MEDIUM | 11 | OPEN | |
 | LEG-8 | MEDIUM | 11 | OPEN | |
-| LEG-9 | MEDIUM | 11 | OPEN | |
+| LEG-9 | MEDIUM | 11 | FIXED-VERIFIED | Health data flow deleted with the integration; privacy-page Health Connect bullet removed; PLAY_STORE_COMPLIANCE permissions row updated. (Legal version bump still owed in Batch 7.) |
 | PERF-10 | MEDIUM | 11 | OPEN | |
 | PERF-11 | MEDIUM | 11 | OPEN | |
 | PERF-12 | MEDIUM | 11 | OPEN | |
