@@ -13,6 +13,7 @@ import { useSupabaseSync } from '@/lib/supabase/useSupabaseSync';
 import { dataLocationMessageKey, getDataLocationStatus, isPermanentAccount } from '@/lib/data-location';
 import { getLastBackupAt, recordBackupExported } from '@/lib/backup-nudge';
 import { useTranslation } from '@/lib/i18n';
+import { exportFile } from '@/lib/export-file';
 import {
   X,
   Download,
@@ -89,24 +90,29 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
     });
   };
 
-  // 1-Tap Data Export
-  const handleExportBackup = (): boolean => {
+  // 1-Tap Data Export. Async: on native this opens the share sheet
+  // and resolves only after the user completes it (AND-8). Returns
+  // true only on real success — callers that delete data afterwards
+  // MUST await this.
+  const handleExportBackup = async (): Promise<boolean> => {
     try {
       const backupData = generateBackupPayload();
       const jsonStr = JSON.stringify(backupData, null, 2);
-      const blob = new Blob([jsonStr], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-
       // Gauntlet DI-10: local date for the filename (toISOString is
       // UTC — near midnight IST the file was stamped with yesterday).
       const dateStr = getLocalTodayStr();
-      link.href = url;
-      link.download = `ascend_backup_${dateStr}.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      const res = await exportFile({
+        filename: `ascend_backup_${dateStr}.json`,
+        data: jsonStr,
+        mimeType: 'application/json',
+      });
+      if (!res.ok) {
+        if (!res.cancelled) {
+          toast.error(t('vault.exportFailToast'), t('vault.exportError'));
+          setMessage({ text: t('vault.exportFailMsg'), type: 'error' });
+        }
+        return false;
+      }
       // Task 2.4: remember the download — drives the vault's
       // last-backup line and stands the guest nudges down.
       recordBackupExported();
@@ -267,13 +273,16 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
       toast.error(t('toast.deleteNotSaved'), t('toast.titleDeleteNotSaved'));
       return;
     }
-    handleExportBackup();
-    setTimeout(() => {
-      clearAllData();
-      setShowDeleteConfirm(false);
-      toast.info(t('vault.resetToast'), t('vault.dataCleared'));
-      onClose();
-    }, 500);
+    // Await the backup: on native the share sheet must complete
+    // before anything is deleted. Previously this was fire-and-forget
+    // with a 500ms timer — on Android the blob download silently
+    // no-opped and the data was deleted anyway (AND-8 data loss).
+    const backedUp = await handleExportBackup();
+    if (!backedUp) return;
+    clearAllData();
+    setShowDeleteConfirm(false);
+    toast.info(t('vault.resetToast'), t('vault.dataCleared'));
+    onClose();
   };
 
   // Delete without backup

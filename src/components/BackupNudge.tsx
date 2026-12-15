@@ -35,6 +35,7 @@ import {
   type BackupNudgeMilestone,
 } from '@/lib/backup-nudge';
 import AuthModal from './AuthModal';
+import { exportFile } from '@/lib/export-file';
 
 export default function BackupNudge() {
   const { t } = useTranslation();
@@ -72,18 +73,22 @@ export default function BackupNudge() {
     setMilestone(null);
   };
 
-  const handleDownloadBackup = () => {
+  const handleDownloadBackup = async () => {
     try {
       const jsonStr = exportFullBackupJSON();
-      const blob = new Blob([jsonStr], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `ascend-backup-${getLocalTodayStr()}.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      // Native: share sheet (blob downloads no-op in Android WebView).
+      // Success toast + nudge dismissal only on real success.
+      const res = await exportFile({
+        filename: `ascend-backup-${getLocalTodayStr()}.json`,
+        data: jsonStr,
+        mimeType: 'application/json',
+      });
+      if (!res.ok) {
+        if (!res.cancelled) {
+          toast.error(t('settings.exportErrorMsg'), t('settings.exportErrorTitle'));
+        }
+        return;
+      }
       recordBackupExported();
       toast.success(t('settings.backupSavedMsg'), t('settings.backupSavedTitle'));
     } catch {

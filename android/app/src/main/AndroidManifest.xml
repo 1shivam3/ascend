@@ -30,6 +30,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Native OAuth return (AND-5): Supabase redirects the
+                 system browser to com.ascend.training://auth-callback
+                 after Google/Apple sign-in; Capacitor surfaces it as
+                 appUrlOpen (src/lib/native-auth.ts). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.ascend.training" android:host="auth-callback" />
+            </intent-filter>
+
         </activity>
 
         <provider

@@ -1,9 +1,54 @@
+/**
+ * Two build modes (Batch 2b, AND-1/2):
+ * - Web (default, Vercel): full Next server — API routes, middleware,
+ *   security headers, canonical-domain redirect.
+ * - Native export (ASCEND_NATIVE_EXPORT=1, scripts/build-native.mjs):
+ *   static export into out/ for the bundled Capacitor shell. API
+ *   routes are moved out of the tree by the build script (they stay
+ *   on Vercel; the bundle calls them cross-origin via
+ *   NEXT_PUBLIC_API_BASE_URL). headers()/redirects() are server-only
+ *   and dropped here — static export ignores them with warnings.
+ *   trailingSlash gives out/privacy/index.html etc. so the Capacitor
+ *   local server resolves extensionless routes.
+ */
+const isNativeExport = process.env.ASCEND_NATIVE_EXPORT === '1';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   compress: true,
-  headers: async () => [
+  ...(isNativeExport
+    ? {
+        output: 'export',
+        trailingSlash: true,
+        images: { unoptimized: true },
+        // src/app/api is moved out of the tree for this build, so
+        // Next's whole-project type check would fail on tests that
+        // import route handlers. Types are gated separately by
+        // `npx tsc --noEmit` on the full tree (web build also
+        // type-checks); this only skips the duplicate check here.
+        typescript: { ignoreBuildErrors: true },
+      }
+    : {
+        // One canonical domain: the old Vercel alias redirects to
+        // production. Exact-host match only, so preview deployments
+        // (*.vercel.app preview URLs) are untouched. The dashboard
+        // half of this (domain settings) is in docs/RELEASE.md.
+        redirects: async () => [
+          {
+            source: '/:path*',
+            has: [{ type: 'host', value: 'ascend-ten-lovat.vercel.app' }],
+            destination: 'https://ascendtonext.vercel.app/:path*',
+            permanent: true,
+          },
+        ],
+      }),
+  // Security headers are web-server-only; dropped for native export.
+  ...(isNativeExport
+    ? {}
+    : {
+        headers: async () => [
     {
       source: '/:path*',
       headers: [
@@ -160,7 +205,29 @@ const nextConfig = {
         },
       ],
     },
-  ],
+    // Form Coach assets for the bundled native shell (PERF-1):
+    // wasm+model are not in the AAB; the app (origin
+    // https://localhost) fetches them from here on first use.
+    // Public static files, no credentials — echo only the two
+    // native origins.
+    {
+      source: '/mediapipe/:path*',
+      has: [{ type: 'header', key: 'origin', value: 'https://localhost' }],
+      headers: [
+        { key: 'Access-Control-Allow-Origin', value: 'https://localhost' },
+        { key: 'Vary', value: 'Origin' },
+      ],
+    },
+    {
+      source: '/mediapipe/:path*',
+      has: [{ type: 'header', key: 'origin', value: 'capacitor://localhost' }],
+      headers: [
+        { key: 'Access-Control-Allow-Origin', value: 'capacitor://localhost' },
+        { key: 'Vary', value: 'Origin' },
+      ],
+    },
+        ],
+      }),
   experimental: {
     cpus: 1,
     workerThreads: false,

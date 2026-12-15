@@ -17,6 +17,7 @@ import {
   Send,
   UserCheck,
 } from 'lucide-react';
+import { apiFetch } from '@/lib/api-client';
 import { getSupabase } from '@/lib/supabase/client';
 import { parseDeletionUrl } from '@/lib/deletion-url';
 import { markLoggedOut } from '@/lib/logged-out-latch';
@@ -140,7 +141,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
     dispatch({ type: 'request-token' });
 
     try {
-      const res = await fetch('/api/auth/delete-account', {
+      const res = await apiFetch('/api/auth/delete-account', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -204,7 +205,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
         headers['Authorization'] = `Bearer ${sessionUser.accessToken}`;
       }
 
-      const res = await fetch('/api/auth/delete-account', {
+      const res = await apiFetch('/api/auth/delete-account', {
         method: 'POST',
         headers,
         body: JSON.stringify({

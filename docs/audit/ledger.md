@@ -9,15 +9,15 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | TOOL-2 | HIGH | 1 | FIXED-VERIFIED | Monday fixture bug tests/coach-engine.test.ts:634 |
 | TOOL-3 | MEDIUM | 1 | DEFERRED | middleware->proxy rename REVERTED 2026-10-29: Node-runtime proxy deadlocked POST routes on Vercel preview (documented src/middleware.ts:5-13). Retest on preview deployment before release; middleware convention still supported in Next 16. |
 | TOOL-4 | HIGH | 1 | FIXED-VERIFIED | security-integration tests skip cleanly w/o local DB + documented command |
-| AND-1 | BLOCKER | 2 | OPEN | |
-| AND-2 | BLOCKER | 2 | OPEN | |
-| AND-3 | BLOCKER | 2 | OPEN | |
+| AND-1 | BLOCKER | 2 | FIXED-NEEDS-DEVICE | Bundled shell: capacitor webDir=out, server.url removed; npm run build:native static export proven (140 files, 6.12 MB, index.html). Offline launch verify on device. |
+| AND-2 | BLOCKER | 2 | FIXED-NEEDS-DEVICE | src/lib/api-client.ts; all 14 /api fetch sites via apiFetch (grep zero direct); native base baked https://ascendtonext.vercel.app; middleware CORS allowlist https://localhost+capacitor://localhost, no credentials, tests/bundled-shell.test.ts. Live CORS verify after deploy. |
+| AND-3 | BLOCKER | 2 | FIXED-NEEDS-DEVICE | Signing from gitignored keystore.properties (2a) + build-aab.sh/.ps1 now build:native -> cap sync -> bundleRelease. Signed AAB itself UNVERIFIED (no Gradle/keystore here) — owner first build. |
 | AND-4 | BLOCKER | 2 | FIXED-NEEDS-DEVICE | Health plugin (only minSdk-26 floor) removed; remaining plugins verified <=24 in node_modules; app minSdk 24 consistent. Manifest merger itself UNVERIFIED (no Gradle in VM) — owner first build confirms. |
-| AND-5 | HIGH | 2 | OPEN | |
+| AND-5 | HIGH | 2 | FIXED-NEEDS-DEVICE | @capacitor/browser Custom Tab + com.ascend.training://auth-callback deep link (manifest intent-filter, appUrlOpen, PKCE code + implicit tokens). Owner: Supabase redirect allowlist entry (docs/RELEASE.md §6). Device round trip owed. |
 | AND-6 | HIGH | 2 | FIXED-VERIFIED | Health Connect removed entirely: plugin, permissions, rationale activity, Settings UI, i18n. No rationale page owed. |
 | AND-7 | HIGH | 2 | FIXED-NEEDS-DEVICE | SCHEDULE_EXACT_ALARM + USE_EXACT_ALARM stripped via tools:node=remove; allowWhileIdle=false everywhere; reminder copy says timing approximate (en+hi). Merged-manifest + Doze timing verify on device. |
-| AND-8 | HIGH | 2 | OPEN | |
-| PERF-1 | HIGH | 2 | OPEN | |
+| AND-8 | HIGH | 2 | FIXED-NEEDS-DEVICE | src/lib/export-file.ts: native Filesystem cache + Share sheet, web blob download; success toast only on real success, cancel != success; delete-with-backup now awaits export. All 4 sites routed. Device verify owed. |
+| PERF-1 | HIGH | 2 | FIXED-VERIFIED | out/ export 6.12 MB total, mediapipe absent (build script asserts); Form Coach loads wasm/model from production origin on native (first use online, documented). |
 | FUNC-2 | BLOCKER | 3 | OPEN | |
 | FUNC-3 | BLOCKER | 3 | OPEN | |
 | FUNC-12 | HIGH | 3 | OPEN | |
@@ -61,7 +61,7 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | PERF-5 | HIGH | 8 | OPEN | |
 | REL-1 | HIGH | 8 | OPEN | |
 | REL-2 | HIGH | 8 | OPEN | |
-| REL-4 | HIGH | 8 | OPEN | |
+| REL-4 | HIGH | 8 | FIXED-NEEDS-DEVICE | Same fix as AND-8 (export-file.ts); false-success backup toast eliminated, cancel/failure honest. Device verify owed. |
 | REL-5 | HIGH | 8 | OPEN | |
 | PERF-2 | HIGH | 9 | OPEN | |
 | PERF-3 | HIGH | 9 | OPEN | |
@@ -69,7 +69,7 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | PERF-6 | HIGH | 9 | OPEN | |
 | UX-1 | HIGH | 10 | OPEN | |
 | UX-2 | HIGH | 10 | OPEN | |
-| AND-10 | MEDIUM | 11 | OPEN | |
+| AND-10 | MEDIUM | 11 | FIXED-VERIFIED | SW registration skipped on native (ServiceWorkerRegister Capacitor guard); native export contains no sw.js. |
 | AND-11 | MEDIUM | 11 | OPEN | |
 | AND-12 | MEDIUM | 11 | OPEN | |
 | AND-13 | MEDIUM | 11 | FIXED-NEEDS-DEVICE | R8 minify+shrink enabled; Capacitor consumer rules verified in node_modules; app keep rules added. UNVERIFIED until first AAB + device smoke test. |
@@ -146,7 +146,7 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | REL-9 | MEDIUM | 11 | OPEN | |
 | SEC-2 | MEDIUM | 11 | OPEN | |
 | SEC-3 | MEDIUM | 11 | OPEN | |
-| SEC-4 | MEDIUM | 11 | OPEN | |
+| SEC-4 | MEDIUM | 11 | FIXED-VERIFIED | No remote code in native shell: server.url removed, webDir=out, no allowNavigation (OAuth via system browser). |
 | SEC-5 | MEDIUM | 11 | OPEN | |
 | SEC-6 | MEDIUM | 11 | OPEN | |
 | UX-10 | MEDIUM | 11 | OPEN | |

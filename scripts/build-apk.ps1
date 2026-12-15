@@ -20,8 +20,8 @@ if (-not $env:ANDROID_HOME) {
     }
 }
 
-Write-Host "==> Building web app"
-npm run build
+Write-Host "==> Building bundled web app (static export)"
+npm run build:native
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "==> Syncing Capacitor"

@@ -75,6 +75,7 @@ import { CollapsibleDetails } from '@/components/ui/CollapsibleDetails';
 import DietPreferencePicker from '@/components/DietPreferencePicker';
 import FuelPrefsPrompt from '@/components/FuelPrefsPrompt';
 import dynamic from 'next/dynamic';
+import { apiFetch } from '@/lib/api-client';
 
 // The barcode scanner (camera + ZXing glue) is one of the heaviest
 // leaves in the meals chunk and is only needed when the user actually
@@ -1294,7 +1295,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
     setIsNaturalParsing(true);
     const today = getLocalTodayStr();
     try {
-      const res = await fetch('/api/ai/parse-meal', {
+      const res = await apiFetch('/api/ai/parse-meal', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

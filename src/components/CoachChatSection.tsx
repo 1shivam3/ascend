@@ -24,6 +24,7 @@ import CoachActionCard from '@/components/CoachActionCard';
 import AiNoticeBanner from '@/components/AiNoticeBanner';
 import CoachMarkdown from '@/components/CoachMarkdown';
 import { FormSessionRepository } from '@/features/form-coach/repositories/FormSessionRepository';
+import { apiFetch } from '@/lib/api-client';
 
 /**
  * Build the assistant message for one chat response (Slice B).
@@ -438,7 +439,7 @@ export default function CoachChatSection() {
     setMessages(nextMessages);
     setSending(true);
     try {
-      const res = await fetch('/api/ai/coach-chat', {
+      const res = await apiFetch('/api/ai/coach-chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(await getAiAuthHeaders()) },
         body: JSON.stringify({

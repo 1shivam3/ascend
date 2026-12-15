@@ -32,6 +32,7 @@ import PermissionHelp from '@/components/ui/PermissionHelp';
 import { useTranslation, weekdayNames } from '@/lib/i18n';
 import Switch from '@/components/ui/Switch';
 import Chip from '@/components/ui/Chip';
+import { apiFetch } from '@/lib/api-client';
 
 interface ReminderCenterModalProps {
   isOpen: boolean;
@@ -145,7 +146,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
           headers['Authorization'] = `Bearer ${session.access_token}`;
         }
       } catch {}
-      await fetch('/api/notifications/preferences', {
+      await apiFetch('/api/notifications/preferences', {
         method: 'POST',
         headers,
         body: JSON.stringify(next),

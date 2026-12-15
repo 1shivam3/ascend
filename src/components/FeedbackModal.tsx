@@ -20,6 +20,7 @@ import { getSupabase } from '@/lib/supabase/client';
 import { useToast } from '@/components/ui/Toast';
 import { useAppNavigation } from '@/lib/navigation';
 import { useTranslation } from '@/lib/i18n';
+import { apiFetch } from '@/lib/api-client';
 
 interface FeedbackModalProps {
   isOpen: boolean;
@@ -151,7 +152,7 @@ export default function FeedbackModal({
         // No session: guest submission, no header.
       }
 
-      const res = await fetch('/api/feedback', {
+      const res = await apiFetch('/api/feedback', {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),

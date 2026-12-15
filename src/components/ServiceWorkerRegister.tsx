@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useTranslation } from '@/lib/i18n';
 
 /**
@@ -76,6 +77,10 @@ export default function ServiceWorkerRegister() {
   }, []);
 
   useEffect(() => {
+    // Bundled native shell (AND-10): assets ship in the AAB and
+    // update via Play; a service worker there can only serve a stale
+    // shell. The native export doesn't even contain sw.js.
+    if (Capacitor.isNativePlatform()) return;
     if (
       typeof window === 'undefined' ||
       !('serviceWorker' in navigator) ||

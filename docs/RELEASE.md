@@ -64,9 +64,21 @@ Upload the AAB signed with the upload key; Play re-signs it.
 2. Build:
    - Windows: `.\scripts\build-aab.ps1`
    - macOS/Linux: `./scripts/build-aab.sh`
-   Both run `npm ci` (AAB script only) → `npm run build` →
-   `npx cap sync android` → `gradlew bundleRelease`.
+   Both run `npm ci` (AAB script only) → `npm run build:native`
+   (static export into `out/`, API base baked as
+   `https://ascendtonext.vercel.app`) → `npx cap sync android` →
+   `gradlew bundleRelease`.
    Output: `android/app/build/outputs/bundle/release/app-release.aab`.
+
+   The Android app is a **bundled shell**: the web app ships inside
+   the AAB (`webDir: 'out'`, no `server.url`), so it launches
+   offline and web deploys do NOT change the shipped app. API calls
+   go cross-origin to the production domain
+   (`src/lib/api-client.ts`); the API middleware allowlists the
+   native origins (`https://localhost`, `capacitor://localhost`)
+   for CORS. Form Coach's 28 MB MediaPipe wasm+model is NOT in the
+   AAB — it downloads from the production origin on first use, so
+   first Form Coach use needs network (accepted tradeoff).
 3. Verify before uploading:
    - The script printed no "UNSIGNED" warning.
    - `keytool -printcert -jarfile <aab>` shows your upload cert
@@ -91,3 +103,44 @@ Upload the AAB signed with the upload key; Play re-signs it.
 Prerequisites for both scripts: Node + npm, JDK 21 (`JAVA_HOME`),
 Android SDK (`ANDROID_HOME`, or the platform default location).
 No machine-specific paths are hardcoded in the scripts.
+
+## 6. One-time owner steps for the bundled shell (Batch 2b)
+
+### Supabase Auth redirect allowlist (native Google/Apple sign-in)
+
+Native sign-in opens the system browser and returns via deep link.
+In Supabase Dashboard → Authentication → URL Configuration →
+**Redirect URLs**, add exactly:
+
+```
+com.ascend.training://auth-callback
+```
+
+Keep the existing web entries (`https://ascendtonext.vercel.app`
+and any preview URLs you use). Without this entry Supabase refuses
+the redirect and native sign-in cannot complete. Also confirm
+**Site URL** is `https://ascendtonext.vercel.app`.
+
+### Canonical domain (old Vercel alias)
+
+`ascend-ten-lovat.vercel.app` must redirect to
+`ascendtonext.vercel.app`. The code half is done
+(`next.config.js` host-matched permanent redirect, exact host only
+so previews are untouched). Dashboard half, in Vercel → project →
+Settings → Domains:
+
+1. Confirm `ascendtonext.vercel.app` is the production domain.
+2. If `ascend-ten-lovat.vercel.app` is listed as a domain on the
+   project, set it to **Redirect to** `ascendtonext.vercel.app`
+   (308). If it is not listed, the code redirect alone handles it
+   as long as the alias still routes to this project.
+3. Verify: `curl -I https://ascend-ten-lovat.vercel.app/` shows a
+   308/301 to `https://ascendtonext.vercel.app/`.
+
+### Device checks owed (FIXED-NEEDS-DEVICE)
+
+On a real phone with the release build: offline first launch
+renders the app; Google sign-in round trip via Custom Tab returns
+signed in; backup export opens the share sheet and the saved file
+imports back; Form Coach first use downloads MediaPipe assets;
+AI coach/meal scan work from the bundle (CORS + API base).
