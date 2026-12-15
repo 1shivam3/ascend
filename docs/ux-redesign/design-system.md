@@ -71,7 +71,7 @@ The existing `--accent` / `--accent-dim` / `--accent-glow` + Tailwind `accent.*`
 | Prominent number | 28px / 32px | 600, Inter, tabular | Hero numbers (PRs, totals, scores). Not every number — only the screen's one key figure. |
 | Chart label | 11px / 14px | 500, Inter | Axes, legends, ticks. Floor for chart text. |
 | Error / helper | 12px / 16px | 400, Inter | Errors in danger token + icon; helpers in muted. |
-| Label floor | 11px minimum everywhere | — | `3xs` (10px) is REMOVED from the scale; all 100+ usages bump to 11px (`2xs` redefined to 11px) or 12px. `2xs` 10.4px is retired with it. |
+| Label floor | 11px minimum, meta only | — | `2xs` (11px) is reserved for pure meta: eyebrow/uppercase labels, badges/chips, timestamps, units, dense-row counts. Content-bearing text (paragraphs, instructions, field labels, button labels/subtext, list content, values) is 12px (`text-xs`) or larger (UX-8 audit, Batch 11b). Nothing renders below 11px. |
 
 - **Rules:** No excessive all-caps (eyebrow labels only, 11px, tracked, sparing). No more than two families in any view (Inter + Barlow display). No huge headings pushing content below the fold (display reserved for welcome/empty heroes, not every page title).
 

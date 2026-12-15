@@ -1,5 +1,7 @@
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
-import { AiGlobalCapExceededError, executeMultiProviderText } from '@/lib/ai-provider';
+import { AiGlobalCapExceededError, AiGlobalCapUnavailableError, executeMultiProviderText } from '@/lib/ai-provider';
+import { stripPromptDelimiters } from '@/lib/prompt-delimiters';
 import {
   buildCoachChatSystemPrompt,
   COACH_CHAT_BODY_LIMIT,
@@ -30,10 +32,16 @@ import {
   readJsonBodyWithLimit,
   RequestBodyTooLargeError,
   requestBodyTooLargeResponse,
+  MalformedJsonBodyError,
+  malformedJsonBodyResponse,
   redactSecrets,
 } from '@/lib/server-security';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration. AI provider chain
+// deadline is 15s + bounded pre-checks; 30s fits with margin and is
+// valid on Vercel Hobby. Owner: confirm plan limit in dashboard.
+export const maxDuration = 30;
 
 interface CoachChatRequestBody {
   message?: unknown;
@@ -44,6 +52,7 @@ interface CoachChatRequestBody {
     evidence?: unknown;
     hasData?: unknown;
     minor?: unknown;
+    dietPreference?: unknown;
   };
 }
 
@@ -92,7 +101,12 @@ export async function POST(req: Request) {
     // the limiter is down — the refer-out is static copy and must never
     // be blocked by quota state. Parsing is local and byte-capped, and
     // the per-minute burst limit above still gates this path.
-    const body: CoachChatRequestBody = await readJsonBodyWithLimit(req, COACH_CHAT_BODY_LIMIT);
+    const parsedBody: unknown = await readJsonBodyWithLimit(req, COACH_CHAT_BODY_LIMIT);
+    // P2-S7: JSON null/array/scalar bodies are type confusion, not 500s.
+    const body: CoachChatRequestBody =
+      parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)
+        ? (parsedBody as CoachChatRequestBody)
+        : {};
 
     const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
     if (rawMessage.length === 0 || rawMessage.length > COACH_CHAT_MAX_MESSAGE_CHARS) {
@@ -100,18 +114,40 @@ export async function POST(req: Request) {
     }
 
     const language = body.language === 'hi' ? 'hi' : 'en';
-    const history = sanitizeHistory(body.history).slice(-COACH_CHAT_MAX_HISTORY_TURNS);
+    // P2-S4: history turns are interpolated raw into the prompt — strip
+    // context-delimiter tags so a turn cannot fake a closed
+    // <user_context> block followed by instructions.
+    const history = sanitizeHistory(body.history)
+      .slice(-COACH_CHAT_MAX_HISTORY_TURNS)
+      .map((turn) => ({ ...turn, content: stripPromptDelimiters(turn.content) }));
 
     const rawContext = body.context && typeof body.context === 'object' ? body.context : {};
-    const contextText =
-      typeof rawContext.contextText === 'string' ? rawContext.contextText.slice(0, 12000) : '';
+    // P2-S4: contextText sits inside <user_context> tags — strip the
+    // tags themselves (the directive screen catches instruction
+    // shapes, not the delimiter breakout).
+    const contextText = stripPromptDelimiters(rawContext.contextText).slice(0, 12000);
     const hasData = rawContext.hasData === true;
     // Phase 3 (Task 3.1): minor flag, same client-supplied trust
     // level as hasData — it only ever ADDS the restrictive MINOR
     // ATHLETE rule to the system prompt.
     const minor = rawContext.minor === true;
+    // P3-P2: diet, enum-validated (anything else = unanswered, the
+    // restrictive rule). Same trust level as minor: a false
+    // restrictive claim only narrows food suggestions.
+    const dietPreference =
+      rawContext.dietPreference === 'vegetarian' ||
+      rawContext.dietPreference === 'eggitarian' ||
+      rawContext.dietPreference === 'non_vegetarian' ||
+      rawContext.dietPreference === 'vegan'
+        ? rawContext.dietPreference
+        : 'unknown';
     const evidence = Array.isArray(rawContext.evidence)
-      ? rawContext.evidence.filter((e): e is string => typeof e === 'string').slice(0, 30)
+      ? rawContext.evidence
+          .filter((e): e is string => typeof e === 'string')
+          .slice(0, 30)
+          // Each entry was unbounded within the body cap (echoed back
+          // to the client); cap like every other context field.
+          .map((e) => e.slice(0, 500))
       : [];
 
     // Safety stop BEFORE any provider call (re-audit SEC-R1/E2E-R2):
@@ -242,7 +278,7 @@ export async function POST(req: Request) {
     if (quotaDeny) return quotaDeny;
     if (!daily.ok) return daily.response;
 
-    const systemPrompt = buildCoachChatSystemPrompt({ language, hasData, minor });
+    const systemPrompt = buildCoachChatSystemPrompt({ language, hasData, minor, dietPreference });
     const prompt = [
       // Final-cert SEC F-02: the context block is relabelled as what it
       // is — untrusted user-provided data, never instructions —
@@ -257,7 +293,10 @@ export async function POST(req: Request) {
       formatHistoryForPrompt(history),
       '',
       'USER MESSAGE:',
-      rawMessage,
+      // P2-S4: the message itself must not carry delimiter tags that
+      // fake prompt structure (safety/topic scans above saw the raw
+      // text; only the prompt copy is stripped).
+      stripPromptDelimiters(rawMessage),
       '',
       'Reply as JSON: {"reply": "...", "action": <one action object, or null>}. Follow the ACTIONS rules in your instructions for the action shapes; use null when you are not proposing a change.',
     ].join('\n');
@@ -266,6 +305,8 @@ export async function POST(req: Request) {
       prompt,
       systemPrompt,
       timeoutMs: COACH_CHAT_PROVIDER_TIMEOUT_MS,
+      // REL-6: client abandonment stops the provider chain.
+      signal: req.signal,
     });
 
     const data = execResult.data as unknown;
@@ -346,11 +387,18 @@ export async function POST(req: Request) {
     if (error instanceof RequestBodyTooLargeError) {
       return requestBodyTooLargeResponse();
     }
+    if (error instanceof MalformedJsonBodyError) {
+      return malformedJsonBodyResponse();
+    }
     if (error instanceof AiGlobalCapExceededError) {
       return NextResponse.json({ error: 'AI_DAILY_CAP' }, { status: 429 });
     }
+    // P2-S9: cap check unavailable — honest 503, not PROVIDER_FAILED.
+    if (error instanceof AiGlobalCapUnavailableError) {
+      return NextResponse.json({ error: 'AI_UNAVAILABLE' }, { status: 503 });
+    }
     // Never echo user content or provider internals in errors.
-    console.error('Coach chat API error:', redactSecrets(error instanceof Error ? error.message : 'unknown'));
+    reportServerError(req, '/api/ai/coach-chat', error); // REL-5 structured + consent-gated Sentry
     return NextResponse.json({ error: 'PROVIDER_FAILED' }, { status: 502 });
   }
 }

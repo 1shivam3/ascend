@@ -1,13 +1,20 @@
+import { fetchWithTimeout, SUPABASE_SERVER_TIMEOUT_MS } from '@/lib/supabase/fetch-timeout';
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { checkRateLimit } from '@/lib/rate-limit';
-import { rateLimitResponse, redactSecrets, readTextBodyWithLimit, RequestBodyTooLargeError } from '@/lib/server-security';
-import { sanitizeFeedbackSubmission } from '@/lib/feedback-sanitize';
+import { checkGlobalRateLimit, checkRateLimit, RateLimitUnavailableError } from '@/lib/rate-limit';
+import { rateLimitResponse, rateLimitUnavailableResponse, redactSecrets, readTextBodyWithLimit, RequestBodyTooLargeError, malformedJsonBodyResponse } from '@/lib/server-security';
+import { classifyAiReport, sanitizeFeedbackSubmission } from '@/lib/feedback-sanitize';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration (short route;
+// valid on Vercel Hobby). Owner: confirm plan limit in dashboard.
+export const maxDuration = 15;
 export const dynamic = 'force-dynamic';
 
 interface FeedbackRequestBody {
+  /** P3-G3: 'ai-report' routes to the separate AI-report cap. */
+  kind?: string;
   category?: 'bug' | 'feature' | 'review' | 'general';
   rating?: number;
   title?: string;
@@ -41,6 +48,8 @@ function getSupabaseServerClient() {
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // REL-3 remainder (Batch 8): bounded Supabase requests.
+    global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
   });
 }
 
@@ -74,19 +83,53 @@ export async function POST(req: Request) {
     rawBody = '';
   }
 
-  // 1. Rate limiting: 10 feedback requests per 10 minutes per IP
-  const rateLimit = await checkRateLimit(req, {
-    windowMs: 10 * 60 * 1000,
-    maxRequests: 10,
-    keyPrefix: 'user-feedback',
-  });
+  // 1. Rate limiting: 10 feedback requests per 10 minutes per IP,
+  // plus a fleet-wide 200/day cap (SEC-5, Batch 11b). This route is
+  // an unauthenticated relay into the owner's inbox via Resend; the
+  // per-IP limit alone lets a distributed caller flood the inbox and
+  // burn the Resend quota. Both checks fail closed: if the
+  // distributed limiter is down/unconfigured we answer 503 rather
+  // than degrade to per-instance counting that multiplies the caps
+  // by instance count. (The anon-key DB fallback below is a separate
+  // delivery contract and is unchanged.)
+  // P2-S3 (Batch 13): only the per-IP burst limit runs here. The
+  // fleet-wide cap is claimed further down, AFTER the body parses
+  // and the sanitizer accepts it — previously 200 malformed/too-short
+  // requests from ~20 IPs exhausted feedback for 24h with zero emails
+  // sent. The body read above is byte-capped and the burst limit
+  // gates the parse, so abuse protection is equivalent.
+  try {
+    const rateLimit = await checkRateLimit(req, {
+      windowMs: 10 * 60 * 1000,
+      maxRequests: 10,
+      keyPrefix: 'user-feedback',
+      failClosed: true,
+    });
+    if (!rateLimit.success) {
+      return rateLimitResponse(rateLimit.resetMs);
+    }
+  } catch (err) {
+    if (err instanceof RateLimitUnavailableError) {
+      return rateLimitUnavailableResponse();
+    }
+    throw err;
+  }
 
-  if (!rateLimit.success) {
-    return rateLimitResponse(rateLimit.resetMs);
+  // P2-S7: malformed/empty JSON is a 400 (SEC-9 shape), not a 500
+  // FEEDBACK_FAILED. Non-object JSON (null/array/scalar) is the same
+  // client error — the sanitizer expects a record.
+  let body: FeedbackRequestBody;
+  try {
+    const parsed: unknown = JSON.parse(rawBody);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return malformedJsonBodyResponse();
+    }
+    body = parsed as FeedbackRequestBody;
+  } catch {
+    return malformedJsonBodyResponse();
   }
 
   try {
-    const body: FeedbackRequestBody = JSON.parse(rawBody);
 
     // Gauntlet R5 / SEC-13: resolve an OPTIONAL verified session.
     // A valid Bearer token anchors identity (email forced from the
@@ -130,6 +173,48 @@ export async function POST(req: Request) {
     }
     const { category, message, title, userEmail, userName, rating } = sanitized;
     const diag = sanitized.diagnostics;
+
+    // P2-S3: the submission is valid and will consume the protected
+    // resource (DB row + owner-inbox email) — claim the fleet-wide
+    // 200/day cap now (SEC-5, failClosed). Invalid requests above
+    // never reach this claim.
+    // P3-G3 (Batch 15): AI safety reports claim a SEPARATE 200/day
+    // cap, so feedback spam exhausting the feedback cap cannot
+    // silently swallow GenAI reports (and vice versa).
+    // Batch 17: classification is structured server-side
+    // (classifyAiReport — kind+category+allowlisted feature/reason
+    // title+message prefix must all agree), and a per-IP sub-cap
+    // bounds bucket draining by shape-mimicking spoofers: one IP
+    // can claim at most 20 of the 200 daily AI-report slots, so
+    // genuine reports from other IPs are not starved by one
+    // flooder. (Distributed mimicry remains possible on an
+    // unauthenticated endpoint — documented, not solved.)
+    const isAiReport = classifyAiReport({
+      kind: body.kind,
+      category,
+      title,
+      message,
+    });
+    if (isAiReport) {
+      const aiPerIp = await checkRateLimit(req, {
+        windowMs: 24 * 60 * 60 * 1000,
+        maxRequests: 20,
+        keyPrefix: 'ai-report-ip',
+        failClosed: true,
+      });
+      if (!aiPerIp.success) {
+        return rateLimitResponse(aiPerIp.resetMs);
+      }
+    }
+    const globalCap = await checkGlobalRateLimit({
+      windowMs: 24 * 60 * 60 * 1000,
+      maxRequests: 200,
+      keyPrefix: isAiReport ? 'ai-report-global' : 'user-feedback-global',
+      failClosed: true,
+    });
+    if (!globalCap.success) {
+      return rateLimitResponse(globalCap.resetMs);
+    }
 
     // 2. Step 1: Durable Database Persistence in Supabase (if configured)
     let dbRecordId: string | null = null;
@@ -239,6 +324,8 @@ export async function POST(req: Request) {
       try {
         const resendRes = await fetch('https://api.resend.com/emails', {
           method: 'POST',
+          // REL-14: bounded wait (deletion links expire in 15 min).
+          signal: AbortSignal.timeout(8000),
           headers: {
             'Authorization': `Bearer ${resendApiKey}`,
             'Content-Type': 'application/json',
@@ -298,7 +385,12 @@ export async function POST(req: Request) {
       referenceId: dbRecordId || emailId || `fb_${Date.now()}`,
     });
   } catch (error: any) {
-    console.error('Feedback API error:', redactSecrets(error?.message || ''));
+    // P2-S3: the global-cap claim now sits inside this try; a limiter
+    // outage there is still a fail-closed 503, not a 500.
+    if (error instanceof RateLimitUnavailableError) {
+      return rateLimitUnavailableResponse();
+    }
+    reportServerError(req, '/api/feedback', error); // REL-5
     return NextResponse.json(
       {
         error: 'FEEDBACK_FAILED',

@@ -1,9 +1,81 @@
+/**
+ * Two build modes (Batch 2b, AND-1/2):
+ * - Web (default, Vercel): full Next server — API routes, middleware,
+ *   security headers, canonical-domain redirect.
+ * - Native export (ASCEND_NATIVE_EXPORT=1, scripts/build-native.mjs):
+ *   static export into out/ for the bundled Capacitor shell. API
+ *   routes are moved out of the tree by the build script (they stay
+ *   on Vercel; the bundle calls them cross-origin via
+ *   NEXT_PUBLIC_API_BASE_URL). headers()/redirects() are server-only
+ *   and dropped here — static export ignores them with warnings.
+ *   trailingSlash gives out/privacy/index.html etc. so the Capacitor
+ *   local server resolves extensionless routes.
+ */
+const isNativeExport = process.env.ASCEND_NATIVE_EXPORT === '1';
+
+/**
+ * P2-S8: pin CSP connect-src/img-src to the single Supabase project
+ * host derived from NEXT_PUBLIC_SUPABASE_URL at config load. The old
+ * https://*.supabase.co wildcard let any XSS exfiltrate to an
+ * attacker-owned Supabase project. Fallback: only when the env var
+ * is absent/unparseable (local builds without env) the wildcard
+ * remains, documented here — production Vercel builds always carry
+ * NEXT_PUBLIC_SUPABASE_URL, so the pinned form is what ships. The
+ * native shell mirrors this in src/lib/native-csp.ts.
+ */
+function supabaseCspHosts() {
+  try {
+    const host = new URL((process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim()).hostname;
+    if (host) return { https: `https://${host}`, wss: `wss://${host}` };
+  } catch {
+    // fall through to wildcard fallback
+  }
+  return { https: 'https://*.supabase.co', wss: 'wss://*.supabase.co' };
+}
+const supabaseHosts = supabaseCspHosts();
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   compress: true,
-  headers: async () => [
+  // Build SHA baked in at build time (Batch 8, REL-1): stamps the
+  // service-worker cache name served by src/app/sw.js/route.ts so
+  // every deploy changes sw.js bytes. Empty locally -> 'dev' cache.
+  env: {
+    NEXT_PUBLIC_BUILD_SHA: process.env.VERCEL_GIT_COMMIT_SHA || '',
+  },
+  ...(isNativeExport
+    ? {
+        output: 'export',
+        trailingSlash: true,
+        images: { unoptimized: true },
+        // src/app/api is moved out of the tree for this build, so
+        // Next's whole-project type check would fail on tests that
+        // import route handlers. Types are gated separately by
+        // `npx tsc --noEmit` on the full tree (web build also
+        // type-checks); this only skips the duplicate check here.
+        typescript: { ignoreBuildErrors: true },
+      }
+    : {
+        // One canonical domain: the old Vercel alias redirects to
+        // production. Exact-host match only, so preview deployments
+        // (*.vercel.app preview URLs) are untouched. The dashboard
+        // half of this (domain settings) is in docs/RELEASE.md.
+        redirects: async () => [
+          {
+            source: '/:path*',
+            has: [{ type: 'host', value: 'ascend-ten-lovat.vercel.app' }],
+            destination: 'https://ascendtonext.vercel.app/:path*',
+            permanent: true,
+          },
+        ],
+      }),
+  // Security headers are web-server-only; dropped for native export.
+  ...(isNativeExport
+    ? {}
+    : {
+        headers: async () => [
     {
       source: '/:path*',
       headers: [
@@ -71,7 +143,7 @@ const nextConfig = {
             // required for WebAssembly.instantiateStreaming / compileStreaming
             // used by MediaPipe Pose Landmarker in workers and main thread.
             // Narrowly scoped to WebAssembly only — does NOT allow JS eval().
-            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com https://*.google-analytics.com https://www.clarity.ms https://*.clarity.ms https://js.sentry-cdn.com https://va.vercel-scripts.com",
+            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com https://*.google-analytics.com https://js.sentry-cdn.com https://va.vercel-scripts.com",
             // OPEN-ITEMS SEC F-06 (2026-11-01): the nonce/hash routes
             // were re-attempted for this batch and remain impossible
             // for the same reason — the prerendered pages carry 4–6
@@ -89,9 +161,9 @@ const nextConfig = {
             "script-src-attr 'none'",
             "object-src 'none'",
             "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data: blob: https://*.supabase.co https://images.openfoodfacts.org https://*.openfoodfacts.org https://lh3.googleusercontent.com https://*.google-analytics.com https://*.googletagmanager.com https://*.clarity.ms",
+            `img-src 'self' data: blob: ${supabaseHosts.https} https://images.openfoodfacts.org https://*.openfoodfacts.org https://lh3.googleusercontent.com https://*.google-analytics.com https://*.googletagmanager.com`,
             "font-src 'self' data:",
-            "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://world.openfoodfacts.org https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.clarity.ms https://*.ingest.us.sentry.io https://*.ingest.sentry.io",
+            `connect-src 'self' ${supabaseHosts.https} ${supabaseHosts.wss} https://world.openfoodfacts.org https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.ingest.us.sentry.io https://*.ingest.sentry.io`,
             "media-src 'self' blob:",
             "worker-src 'self' blob:",
             "frame-ancestors 'none'",
@@ -160,7 +232,29 @@ const nextConfig = {
         },
       ],
     },
-  ],
+    // Form Coach assets for the bundled native shell (PERF-1):
+    // wasm+model are not in the AAB; the app (origin
+    // https://localhost) fetches them from here on first use.
+    // Public static files, no credentials — echo only the two
+    // native origins.
+    {
+      source: '/mediapipe/:path*',
+      has: [{ type: 'header', key: 'origin', value: 'https://localhost' }],
+      headers: [
+        { key: 'Access-Control-Allow-Origin', value: 'https://localhost' },
+        { key: 'Vary', value: 'Origin' },
+      ],
+    },
+    {
+      source: '/mediapipe/:path*',
+      has: [{ type: 'header', key: 'origin', value: 'capacitor://localhost' }],
+      headers: [
+        { key: 'Access-Control-Allow-Origin', value: 'capacitor://localhost' },
+        { key: 'Vary', value: 'Origin' },
+      ],
+    },
+        ],
+      }),
   experimental: {
     cpus: 1,
     workerThreads: false,

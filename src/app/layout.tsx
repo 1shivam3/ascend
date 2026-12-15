@@ -5,8 +5,10 @@ import './globals.css';
 import { ToastProvider } from '@/components/ui/Toast';
 import { NavigationProvider } from '@/lib/navigation';
 import TelemetryProvider from '@/components/TelemetryProvider';
+import LegalUpdateBanner from '@/components/LegalUpdateBanner';
 import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 import SkipLink from '@/components/SkipLink';
+import { buildNativeCsp } from '@/lib/native-csp';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'optional' });
 // Devanagari fallback (Round 4, SIM-P2-02): Inter is Latin-only, so Hindi
@@ -15,12 +17,18 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'opt
 // font stack, so Latin text is untouched and only Devanagari glyphs use it.
 // preload: false — English-mode users never download it.
 const notoDevanagari = Noto_Sans_Devanagari({ subsets: ['devanagari'], variable: '--font-devanagari', display: 'swap', preload: false });
+// PERF-13: Barlow Condensed is the display face for above-the-fold
+// branding/headings. It was preload:false + display:swap, so first
+// paint swapped it in late (FOUT, possible CLS on headings). Preload
+// it (two latin weights, small woff2) so the swap lands before or
+// with first paint. Real-device CLS remains UNVERIFIED — measure in
+// Lighthouse before tuning further.
 const barlowCondensed = Barlow_Condensed({
   subsets: ['latin'],
   weight: ['600', '700'],
   variable: '--font-display',
   display: 'swap',
-  preload: false,
+  preload: true,
 });
 
 export const metadata: Metadata = {
@@ -98,11 +106,28 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // P2-S8: the bundled native shell (static export) gets no CSP
+  // header — headers() are server-only — so native builds carry the
+  // policy as a meta tag, first in <head> so it governs everything
+  // after it. Web builds are untouched (header CSP in next.config.js;
+  // a meta policy there would only duplicate/conflict). The env vars
+  // are read at prerender/build time, which is when the native
+  // export bakes them in.
+  const nativeCsp =
+    process.env.ASCEND_NATIVE_EXPORT === '1'
+      ? buildNativeCsp({
+          supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+          apiBaseUrl: process.env.NEXT_PUBLIC_API_BASE_URL,
+        })
+      : null;
   return (
     <html lang="en" className="dark" data-theme="dark">
       <head>
+        {nativeCsp ? (
+          <meta httpEquiv="Content-Security-Policy" content={nativeCsp} />
+        ) : null}
         {/* P2-4: the theme bootstrap used to be an inline script here
-            (the app's only dangerouslySetInnerHTML). It now lives in
+            (the app's only raw-HTML sink). It now lives in
             public/theme-init.js — same logic, same before-paint timing
             via beforeInteractive — so no app-authored inline script
             remains. See next.config.js for why script-src still lists
@@ -116,6 +141,7 @@ export default function RootLayout({
 
         {/* Environment-driven & consent-gated telemetry */}
         <TelemetryProvider />
+        <LegalUpdateBanner />
 
         <ToastProvider>
           <NavigationProvider>{children}</NavigationProvider>

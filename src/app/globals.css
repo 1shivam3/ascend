@@ -59,8 +59,9 @@
     Vermilion #E44427 is 4.07:1 (fails AA for labels); near-black #171916
     is 4.34:1 (also fails); pure black is 5.15:1. The audit corrects the
     `on` value, never the accent — see src/lib/accent-themes.ts. */
+  --accent-on-dim: #FFFFFF;        /* P2-U3: white on vermilion dim #C7351B = 5.31:1 (black `on` was 3.95:1) */
   --accent-subtle: #FDF1EE;
-  --accent-text: #C7351B;          /* accent as TEXT needs the dimmer vermilion: 4.66:1 vs 3.57:1 */
+  --accent-text: #B02E16;          /* accent as TEXT needs a deeper vermilion (Batch 14d): 5.67:1 on page, 4.71:1 on tertiary — raw accent is 3.57:1 on page */
   --sage: 133 128 118;
   --sage-hex: #858076;
   --sage-subtle: rgba(133, 128, 118, 0.15);
@@ -71,6 +72,8 @@
   --warning-bg: #FBF0D3;
   --danger: 180 35 24;
   --danger-bg: #FDE8E6;
+  --danger-on: #FFFFFF;            /* UX-3: white on light danger #B42318 = 6.57:1 */
+  --info: 29 78 216;               /* UX-11: #1D4ED8, 6.70:1 on white card */
   --scrim: rgba(23, 25, 22, 0.5);
   --inverse: #171916;
   --inverse-text: #F3F0E7;
@@ -124,6 +127,7 @@
   --accent-on: #171916;           /* UX redesign contrast audit: white on
     dark Vermilion #EB4E30 is 3.72:1 (fails AA for labels); near-black
     #171916 is 4.77:1. See src/lib/accent-themes.ts. */
+  --accent-on-dim: #FFFFFF;        /* P2-U3: white on vermilion dim #C7351B = 5.31:1 (#171916 `on` was 3.33:1) */
   --accent-subtle: rgba(228, 68, 39, 0.15);
   --accent-text: #FF7D66;
   --sage: 133 128 118;
@@ -136,6 +140,8 @@
   --warning-bg: #2B2210;
   --danger: 248 113 113;
   --danger-bg: #3A1714;
+  --danger-on: #3A1714;            /* UX-3: on dark danger #F87171 = 5.78:1 (white was 2.77:1) */
+  --info: 147 197 253;             /* UX-11: #93C5FD, 8.30:1 on dark card */
   --scrim: rgba(0, 0, 0, 0.75);
   --inverse: #F3F0E7;
   --inverse-text: #171916;
@@ -216,7 +222,7 @@
   }
 
   .btn-circle {
-    @apply w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-150;
+    @apply w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150;
     @apply bg-bg-card border border-border text-text-secondary hover:text-text-primary hover:border-accent/40 active:scale-95 shadow-sm;
   }
 
@@ -226,7 +232,7 @@
   .btn-primary {
     @apply bg-accent text-accent-on font-bold px-4 py-2.5 rounded-xl text-sm;
     @apply active:scale-[0.98] transition-all duration-150 shadow-sm shadow-accent/20;
-    @apply hover:brightness-105 flex items-center justify-center gap-2 cursor-pointer;
+    @apply hover:bg-accent-dim hover:text-accent-on-dim flex items-center justify-center gap-2 cursor-pointer;
     min-height: 48px;
   }
 
@@ -249,7 +255,7 @@
   .btn-ghost {
     @apply text-text-secondary font-medium px-3 py-2 rounded-xl text-sm;
     @apply hover:text-text-primary hover:bg-bg-secondary/70 active:bg-bg-secondary active:scale-[0.98] transition-all duration-150 flex items-center justify-center gap-1.5 cursor-pointer;
-    min-height: 40px;
+    min-height: 44px;
   }
 
   /* Uniform press feedback for tappable cards/tiles that aren't btn-* —
@@ -298,7 +304,7 @@
     @apply bg-danger/10 text-danger font-medium px-3 py-2 rounded-xl text-sm;
     @apply border border-danger/20;
     @apply active:scale-[0.98] transition-all duration-150 cursor-pointer;
-    min-height: 40px;
+    min-height: 44px;
   }
 
   /* Reference Display Heading — Barlow Condensed, display roles only
@@ -334,7 +340,7 @@
   }
 
   .label-nav {
-    @apply font-sans text-[11px] font-medium tracking-normal;
+    @apply font-sans text-2xs font-medium tracking-normal;
   }
 
   /* Sage Supporting Status & Metric Badges (#858076) */
@@ -396,14 +402,37 @@
     color: rgb(var(--accent));
   }
 
+  /* P3-R2: AppShell ships both label languages; <html lang> (stamped
+     pre-paint by theme-init.js, synced by ClientApp) picks the pair,
+     so a Hindi cold start never flashes English tab labels. */
+  .shell-label-hi {
+    display: none;
+  }
+  html[lang='hi'] .shell-label-hi {
+    display: inline;
+  }
+  html[lang='hi'] .shell-label-en {
+    display: none;
+  }
+
   .native-tab-indicator {
     @apply absolute top-0 w-6 h-[3px] rounded-full bg-accent;
   }
 
   /* Mobile-first centered container with safe bottom spacing */
   .page {
-    @apply min-h-[100dvh] px-4 sm:px-6 pt-3 max-w-[480px] mx-auto;
-    padding-bottom: calc(76px + env(safe-area-inset-bottom, 1rem));
+    @apply min-h-[100dvh] px-4 sm:px-6 max-w-[480px] mx-auto;
+    /* UX-14: edge-to-edge (targetSdk 36) — keep headers clear of the
+       status bar/notch. env() is 0 where the WebView does not draw
+       under system bars, so this is exactly pt-3 there. */
+    padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+    /* P2-U6: clearance tracks tab-bar height. The bar's rem parts
+       (pt-1.5, label, gaps) grow with in-app text size × Android
+       fontScale (textZoom), while the old fixed 76px did not — at
+       xlarge × ~1.3 system font the bar underlapped last rows.
+       2.75rem + 32px equals the old 76px at the default 16px root
+       (bar ≈64px + 12px gap) and scales from there. */
+    padding-bottom: calc(2.75rem + 32px + env(safe-area-inset-bottom, 1rem));
   }
 
   /* Today keeps the same clearance above the fixed tab bar, but the
@@ -415,7 +444,9 @@
      clearance holds on every device. No visible change where the
      safe area is 0 (padding stays exactly 96px). */
   .page-bottom-safe {
-    padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+    /* P2-U6: 6rem floor at default scale; grows with the bar
+       clearance above so large-text bars never cover last rows. */
+    padding-bottom: calc(max(6rem, 2.75rem + 52px) + env(safe-area-inset-bottom, 0px));
   }
 
   .tabular-nums {
@@ -428,18 +459,26 @@
      behind ghosts through the sheet and labels collide (Daily Macro
      Targets sheet, phone recording 2026-11-06). The backdrop now
      renders at full strength immediately; only the sheet moves. */
-  .modal-overlay {
+  .modal-overlay,
+  .sheet-skeleton-overlay {
     @apply fixed inset-0 bg-black/60 backdrop-blur-sm z-50;
     @apply flex items-end sm:items-center justify-center p-0 sm:p-4;
+    /* AND-11: a tall sheet must not slide under the status bar.
+       !important because the p-0/sm:p-4 utilities above live in the
+       utilities layer and would otherwise override this. */
+    padding-top: env(safe-area-inset-top, 0px) !important;
   }
 
   /* Centered variant: camera-style modals stay centered on all breakpoints */
   .modal-overlay-centered {
     @apply fixed inset-0 bg-black/60 backdrop-blur-sm z-50;
     @apply flex items-center justify-center p-4;
+    /* AND-11: keep the 1rem floor, grow past the status bar. */
+    padding-top: max(1rem, env(safe-area-inset-top, 0px)) !important;
   }
 
-  .modal-content {
+  .modal-content,
+  .sheet-skeleton-content {
     @apply bg-bg-card rounded-t-2xl sm:rounded-2xl w-full max-w-[520px] max-h-[90vh] sm:max-h-[85vh] overflow-y-auto;
     @apply border border-border shadow-2xl;
     @apply animate-slide-up-opaque;
@@ -524,7 +563,9 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 /* Modal backdrops: slightly stronger dim so sheets pop on dark */
 .dark .modal-overlay,
-:root[data-theme='dark'] .modal-overlay {
+:root[data-theme='dark'] .modal-overlay,
+.dark .sheet-skeleton-overlay,
+:root[data-theme='dark'] .sheet-skeleton-overlay {
   background: rgba(0, 0, 0, 0.72);
 }
 
@@ -546,24 +587,19 @@ input[type="number"]::-webkit-outer-spin-button {
   outline-offset: 2px;
 }
 
-/* ── Graphite filled-vermilion pairing (pre-play D-UX-4) ───────────── */
-/* Unlayered on purpose (same trick as :focus-visible above): the
-   bg-accent / text-accent-on utilities live in the utilities cascade
-   layer, and unlayered CSS wins over layered CSS. In Graphite,
-   filled-vermilion controls pair chalk text (#F3F0E7) with the
-   deepened vermilion (accent-dim #C7351B) — that pairing computes to
-   4.66:1, while chalk on the bright Graphite accent (#EB4E30) is only
-   3.25:1 and the near-black accent-on read as muddy dark-on-red on
-   dark cards. Applies to the primary CTA and every utility-paired
-   bg-accent + text-accent-on control. The light theme keeps its
-   proven pairing (near-black on vermilion, 5.15:1) untouched.
-   (Phase 4: the segmented control's active pill left this pairing —
-   see the .dark .segmented-item.active rule below.) */
-.dark .btn-primary,
-.dark .bg-accent.text-accent-on {
-  background-color: rgb(var(--accent-dim));
-  color: #F3F0E7;
-}
+/* ── Filled-accent pairing (UX-2, Batch 10) ─────────────────────── */
+/* There is deliberately NO .dark override for .btn-primary /
+   .bg-accent.text-accent-on any more. The previous unlayered rule
+   paired hardcoded chalk (#F3F0E7) with --accent-dim: correct for
+   vermilion (4.66:1) and cobalt (4.54:1) but failing AA for the
+   other four presets — forest 2.00:1, teal 2.18:1, rose 3.22:1,
+   plum 3.47:1. Filled-accent controls now use the preset tokens
+   (bg-accent + text-accent-on) in both themes; every preset's `on`
+   value is engineered ≥4.5:1 against its accent (dark: vermilion
+   4.77, cobalt 4.81, forest 8.55, plum 5.77, teal 7.77, rose 5.81),
+   and custom accents derive a passing `on` the same way.
+   tests/batch10-ux-contrast.test.ts recomputes all 6 presets ×
+   2 themes and pins the absence of the chalk override. */
 
 /* Phase 4 (Task 4.1): the segmented control's selected pill is NOT
    part of the D-UX-4 filled-accent pairing above. One segmented style

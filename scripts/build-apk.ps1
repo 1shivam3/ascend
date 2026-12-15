@@ -1,14 +1,42 @@
+# Build a debug APK for on-device testing (Windows PowerShell).
+# For the Play Store release bundle use scripts\build-aab.ps1.
+#
+# Prerequisites: Node + npm, JDK 21 (JAVA_HOME set), Android SDK
+# (ANDROID_HOME set, or %LOCALAPPDATA%\Android\Sdk).
+# No machine-specific paths are hardcoded here — set JAVA_HOME /
+# ANDROID_HOME in your environment instead.
+#
+# Usage: .\scripts\build-apk.ps1
 $ErrorActionPreference = "Stop"
 
-$env:JAVA_HOME = "F:\.jdks\jbr-21.0.11"
-$env:ANDROID_HOME = "F:\Android\Sdk"
-$env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;" + $env:PATH
+Set-Location (Join-Path $PSScriptRoot "..")
 
-$gradleBat = "F:\.gradle\wrapper\dists\gradle-8.10.2-all\7iv73wktx1xtkvlq19urqw1wm\gradle-8.10.2\bin\gradle.bat"
+if (-not $env:ANDROID_HOME) {
+    $defaultSdk = Join-Path $env:LOCALAPPDATA "Android\Sdk"
+    if (Test-Path $defaultSdk) {
+        $env:ANDROID_HOME = $defaultSdk
+    } else {
+        Write-Error "ANDROID_HOME is not set and no default SDK location found."
+    }
+}
 
-Write-Host "Building ASCEND Native Android APK with JDK 21..."
-Write-Host "Java: $env:JAVA_HOME"
-Write-Host "SDK:  $env:ANDROID_HOME"
+Write-Host "==> Building bundled web app (static export)"
+npm run build:native
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Set-Location "android"
-& $gradleBat assembleDebug --no-daemon
+Write-Host "==> Syncing Capacitor"
+npx cap sync android
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Host "==> Building debug APK"
+Push-Location android
+try {
+    .\gradlew.bat assembleDebug
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} finally {
+    Pop-Location
+}
+
+$apk = "android\app\build\outputs\apk\debug\app-debug.apk"
+Write-Host "==> Done: $apk"
+Get-Item $apk | Select-Object FullName, Length

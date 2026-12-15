@@ -1,11 +1,15 @@
+import { fetchWithTimeout, SUPABASE_SERVER_TIMEOUT_MS } from '@/lib/supabase/fetch-timeout';
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { checkRateLimit } from '@/lib/rate-limit';
-import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, redactSecrets } from '@/lib/server-security';
+import { createHash } from 'node:crypto';
+import { checkRateLimit, checkRateLimitForKey, checkGlobalRateLimit, RateLimitUnavailableError } from '@/lib/rate-limit';
+import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, redactSecrets, rateLimitUnavailableResponse } from '@/lib/server-security';
 import {
   createDeletionToken,
   verifyDeletionToken,
   consumeDeletionNonce,
+  isDeletionSecretConfigured,
   DeletionTokenPayload,
 } from '@/lib/deletion-token';
 import { findUserByEmail } from '@/lib/auth-admin-lookup';
@@ -16,6 +20,9 @@ import {
 } from '@/lib/deletion-mailer';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration (short route;
+// valid on Vercel Hobby). Owner: confirm plan limit in dashboard.
+export const maxDuration = 15;
 export const dynamic = 'force-dynamic';
 
 const SECURITY_HEADERS = {
@@ -23,6 +30,43 @@ const SECURITY_HEADERS = {
   Pragma: 'no-cache',
   'Referrer-Policy': 'no-referrer',
 };
+
+/**
+ * P2-S1 (Batch 13): deletion verification-email caps, claimed after
+ * email-format validation and BEFORE the Auth Admin lookup, for
+ * matched and unmatched addresses alike (so cap behavior cannot
+ * enumerate accounts):
+ *  - per-email-hash 3/day: a victim inbox can receive at most 3
+ *    deletion links per day no matter how many IPs ask;
+ *  - global 100/day: bounds Resend quota burn and, because the claim
+ *    precedes the lookup, bounds the up-to-2,000-account listUsers
+ *    scan to at most 100 scans/day fleet-wide. (Auth Admin has no
+ *    getUserByEmail and profiles carries no email column, so the
+ *    scan itself cannot be replaced with a point lookup; a cached
+ *    user list was rejected — a deleted-then-re-registered address
+ *    would mint a token for the stale user id.)
+ * Both failClosed, consistent with the per-IP limiter above and the
+ * SEC-5 feedback caps (Batch 11b): a limiter outage answers 503
+ * rather than multiplying caps by instance count. The per-email key
+ * is a sha256 of the normalized address — raw emails (PII) never land
+ * in the rate-limit table.
+ */
+const DELETION_EMAIL_PER_EMAIL_DAILY_CAP = 3;
+const DELETION_EMAIL_GLOBAL_DAILY_CAP = 100;
+const DELETION_EMAIL_WINDOW_MS = 24 * 60 * 60 * 1000;
+// Deliberately loose format gate (same spirit as the client's): it
+// exists so garbage input never claims a cap slot or triggers a
+// lookup scan, not to adjudicate deliverability.
+const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function isPlausibleEmail(email: string): boolean {
+  return email.length <= 254 && EMAIL_FORMAT_REGEX.test(email);
+}
+
+function deletionEmailCapKey(email: string): string {
+  const digest = createHash('sha256').update(email).digest('hex');
+  return `account-deletion-email:${digest}`;
+}
 
 /**
  * Determines whether the request is coming from a Production environment.
@@ -49,6 +93,8 @@ function getSupabaseServerClient() {
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // REL-3 remainder (Batch 8): bounded Supabase requests.
+    global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
   });
 }
 
@@ -59,6 +105,8 @@ function getSupabaseAdminClient() {
   if (!url || !serviceKey) return null;
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // REL-3 remainder (Batch 8): bounded Supabase requests.
+    global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
   });
 }
 
@@ -83,6 +131,11 @@ const TABLES_TO_DELETE: Array<{ table: string; idCol: string }> = [
   { table: 'notification_preferences', idCol: 'user_id' },
   { table: 'coach_blocks', idCol: 'user_id' },
   { table: 'weekly_reviews', idCol: 'user_id' },
+  // Batch 4 user_state singleton (macro goals, schedule, habits,
+  // check-ins, coach payload). FK cascade would cover it when the
+  // auth user is deleted, but explicit purge keeps the erasure
+  // report honest and covers partial-failure retries.
+  { table: 'user_state', idCol: 'user_id' },
   { table: 'profiles', idCol: 'id' },
 ];
 
@@ -106,11 +159,22 @@ export async function GET() {
 
 export async function POST(req: Request) {
   // 1. Rate limiting: 5 requests per 15 minutes per IP
-  const rateLimit = await checkRateLimit(req, {
+  let rateLimit;
+  try {
+    rateLimit = await checkRateLimit(req, {
     windowMs: 15 * 60 * 1000,
     maxRequests: 5,
     keyPrefix: 'account-deletion',
+    // SEC-16: limiter down must not multiply the cap
+    // across instances (deletion-link email bombing class).
+    failClosed: true,
   });
+  } catch (err) {
+    if (err instanceof RateLimitUnavailableError) {
+      return rateLimitUnavailableResponse();
+    }
+    throw err;
+  }
 
   if (!rateLimit.success) {
     const res = rateLimitResponse(rateLimit.resetMs);
@@ -135,6 +199,9 @@ export async function POST(req: Request) {
       }
       body = {};
     }
+    // P2-S7: JSON null/array/scalar body — body.action threw -> 500.
+    // Normalize to {} so it takes the ordinary unauthenticated path.
+    if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
     const action = body.action || (body.requestVerification ? 'request_verification' : 'delete');
     const requestEmail =
       typeof body.email === 'string' ? body.email.trim().toLowerCase() : null;
@@ -143,17 +210,76 @@ export async function POST(req: Request) {
     // FLOW A: Request Deletion Verification Token (External / App Uninstalled)
     // ------------------------------------------------------------------
     if (action === 'request_verification' || action === 'request-token') {
-      if (!requestEmail) {
+      if (!requestEmail || !isPlausibleEmail(requestEmail)) {
+        // Format-only refusal (reveals nothing about account
+        // existence); garbage input claims no cap slot and triggers
+        // no lookup scan (P2-S1/P2-S3 ordering).
         return NextResponse.json(
           {
             error: 'INVALID_REQUEST',
-            message: 'Email address is required to request a deletion verification link.',
+            message: 'A valid email address is required to request a deletion verification link.',
           },
           { status: 400, headers: SECURITY_HEADERS }
         );
       }
 
       const adminClient = getSupabaseAdminClient();
+
+      // P2-S1: configuration is checked BEFORE the lookup so a
+      // misconfigured deploy answers identically for matched and
+      // unmatched addresses. Previously a missing deletion secret
+      // threw only on the matched path (503) while unmatched
+      // returned the generic 200 — an enumeration oracle — and a
+      // missing admin client silently sent nothing in production.
+      // Non-production without an admin client keeps the old
+      // offline-dev behavior (generic 200 below, nothing sent).
+      if (!isDeletionSecretConfigured() || (!adminClient && isProductionEnv())) {
+        return NextResponse.json(
+          {
+            error: 'CONFIGURATION_ERROR',
+            message:
+              'Account deletion cannot be processed: server configuration is incomplete. Please contact support.',
+          },
+          { status: 503, headers: SECURITY_HEADERS }
+        );
+      }
+
+      // P2-S1: per-email + global daily caps, claimed before the
+      // lookup for matched and unmatched addresses alike. A 429 here
+      // reveals only that this address was already requested today
+      // (the claim does not depend on an account existing).
+      try {
+        const perEmailCap = await checkRateLimitForKey(deletionEmailCapKey(requestEmail), {
+          windowMs: DELETION_EMAIL_WINDOW_MS,
+          maxRequests: DELETION_EMAIL_PER_EMAIL_DAILY_CAP,
+          keyPrefix: 'account-deletion-email',
+          failClosed: true,
+        });
+        if (!perEmailCap.success) {
+          const res = rateLimitResponse(perEmailCap.resetMs);
+          Object.entries(SECURITY_HEADERS).forEach(([k, v]) => res.headers.set(k, v));
+          return res;
+        }
+        const globalCap = await checkGlobalRateLimit({
+          windowMs: DELETION_EMAIL_WINDOW_MS,
+          maxRequests: DELETION_EMAIL_GLOBAL_DAILY_CAP,
+          keyPrefix: 'account-deletion-global',
+          failClosed: true,
+        });
+        if (!globalCap.success) {
+          const res = rateLimitResponse(globalCap.resetMs);
+          Object.entries(SECURITY_HEADERS).forEach(([k, v]) => res.headers.set(k, v));
+          return res;
+        }
+      } catch (err) {
+        if (err instanceof RateLimitUnavailableError) {
+          const res = rateLimitUnavailableResponse();
+          Object.entries(SECURITY_HEADERS).forEach(([k, v]) => res.headers.set(k, v));
+          return res;
+        }
+        throw err;
+      }
+
       let matchedUserId: string | null = null;
       let matchedUserEmail: string | null = null;
 
@@ -161,7 +287,9 @@ export async function POST(req: Request) {
       // auth-admin-lookup.ts (capped at 20 pages × 100, ledger
       // fallback for partial deletions). The old inline loop walked
       // up to 100 pages (10,000 accounts) per unauthenticated
-      // request; the cap bounds that amplification.
+      // request; the cap bounds that amplification. P2-S1: the
+      // global cap claimed above additionally bounds how OFTEN this
+      // scan can run at all (≤100/day fleet-wide).
       if (adminClient) {
         const found = await findUserByEmail(adminClient, requestEmail);
         if (found) {
@@ -188,8 +316,9 @@ export async function POST(req: Request) {
         // generates a token and sends an email (slow); without this
         // delay the unmatched path returns visibly faster, a weak
         // enumeration oracle despite the identical response body.
-        // This narrows, not eliminates, the oracle; the 5/15 min rate
-        // limit remains the primary control.
+        // This narrows, not eliminates, the oracle; the 5/15 min
+        // per-IP limit and the P2-S1 per-email/global caps are the
+        // primary controls.
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
 
@@ -370,8 +499,21 @@ export async function POST(req: Request) {
       try {
         const { error } = await supabase.from(table).delete().eq(idCol, userId);
         if (error) {
-          deleteResults[table] = { deleted: false, error: error.message };
-          allTablesDeleted = false;
+          // A table that does not exist yet (migration not applied,
+          // e.g. user_state pre-Batch-4-migration) holds no user
+          // data — that is erasure-complete, not a partial failure.
+          const msg = error.message?.toLowerCase() || '';
+          const missingTable =
+            (error as any).code === '42P01' ||
+            (error as any).code === 'PGRST205' ||
+            msg.includes('does not exist') ||
+            msg.includes('schema cache');
+          if (missingTable) {
+            deleteResults[table] = { deleted: true, error: null };
+          } else {
+            deleteResults[table] = { deleted: false, error: error.message };
+            allTablesDeleted = false;
+          }
         } else {
           deleteResults[table] = { deleted: true, error: null };
         }
@@ -490,19 +632,27 @@ export async function POST(req: Request) {
     // ------------------------------------------------------------------
     // 5. Build response with accurate success semantics (Requirement 5)
     // ------------------------------------------------------------------
+    // SEC-6: failure detail to server logs only (redacted).
+    if (authPurgeError) {
+      console.error('Account deletion auth purge error:', redactSecrets(authPurgeError));
+    }
+    for (const [table, result] of Object.entries(deleteResults)) {
+      if (!result.deleted) {
+        console.error(`Account deletion table ${table} error:`, redactSecrets(result.error || 'unknown error'));
+      }
+    }
     return NextResponse.json(
       {
         cloudDeleted: fullyDeleted,
         authPurged: authUserDeleted,
-        authPurgeError: authPurgeError ? redactSecrets(authPurgeError) : null,
+        // SEC-6 (supersedes QA4-032's redacted echo): per-table and
+        // auth-purge DB detail stays in server logs; the client gets
+        // only deleted/failed status per table.
+        authPurgeError: authPurgeError ? 'failed' : null,
         tableResults: Object.fromEntries(
           Object.entries(deleteResults).map(([table, result]) => [
             table,
-            // QA4-032: per-table DB errors went out RAW while
-            // authPurgeError beside them was redacted — redact both.
-            result.deleted
-              ? 'deleted'
-              : `failed: ${redactSecrets(result.error || 'unknown error')}`,
+            result.deleted ? 'deleted' : 'failed',
           ])
         ),
         userId,
@@ -525,6 +675,7 @@ export async function POST(req: Request) {
       { status: fullyDeleted ? 200 : 207, headers: SECURITY_HEADERS }
     );
   } catch (err: any) {
+    reportServerError(req, '/api/auth/delete-account', err); // REL-5
     const safeError = redactSecrets(err?.message || 'Internal deletion failure');
     // Re-audit SEC-R4: a missing deletion secret is a configuration
     // problem, not a deletion failure — answer with the same 503
@@ -541,11 +692,13 @@ export async function POST(req: Request) {
         { status: 503, headers: SECURITY_HEADERS }
       );
     }
+    // SEC-6: generic client message; safeError detail was already
+    // logged via reportServerError above.
     return NextResponse.json(
       {
         cloudDeleted: false,
         error: 'DELETION_FAILED',
-        message: safeError,
+        message: 'Account deletion failed. Please try again or contact support.',
       },
       { status: 500, headers: SECURITY_HEADERS }
     );

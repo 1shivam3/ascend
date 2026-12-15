@@ -1,10 +1,14 @@
+import { fetchWithTimeout, SUPABASE_SERVER_TIMEOUT_MS } from '@/lib/supabase/fetch-timeout';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse, redactSecrets } from '@/lib/server-security';
 import { DEFAULT_NOTIFICATION_PREFERENCES, NotificationPreferences } from '@/lib/types';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration (short route;
+// valid on Vercel Hobby). Owner: confirm plan limit in dashboard.
+export const maxDuration = 15;
 export const dynamic = 'force-dynamic';
 
 function getSupabaseServerClient() {
@@ -16,6 +20,8 @@ function getSupabaseServerClient() {
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // REL-3 remainder (Batch 8): bounded Supabase requests.
+    global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
   });
 }
 
@@ -32,15 +38,28 @@ const VALID_REPORT_DAYS = [
 const TIME_REGEX = /^([01]?\d|2[0-3]):[0-5]\d$/;
 
 /**
+ * P2-S2 (Batch 13): deep copy of the shared defaults. The old shallow
+ * spread shared every nested object (waterReminders, quietHours, …)
+ * with the module-level DEFAULT_NOTIFICATION_PREFERENCES, so one
+ * signed-in user's POST mutated the defaults every later guest GET
+ * and validation on that instance inherited — cross-user preference
+ * pollution until instance recycle. structuredClone is available on
+ * the Node runtime this route pins.
+ */
+function cloneDefaultPreferences(): NotificationPreferences {
+  return structuredClone(DEFAULT_NOTIFICATION_PREFERENCES);
+}
+
+/**
  * Validates and sanitizes a raw preferences payload against the NotificationPreferences
  * schema, falling back to defaults for any invalid or missing fields.
  */
 function validatePreferences(raw: any): NotificationPreferences {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+    return cloneDefaultPreferences();
   }
 
-  const prefs: NotificationPreferences = { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  const prefs: NotificationPreferences = cloneDefaultPreferences();
 
   if (typeof raw.enabled === 'boolean') prefs.enabled = raw.enabled;
 
@@ -147,6 +166,7 @@ export async function POST(req: Request) {
       body = await readJsonBodyWithLimit(req, 64 * 1024);
     } catch (err) {
       if (err instanceof RequestBodyTooLargeError) return requestBodyTooLargeResponse();
+      if (err instanceof MalformedJsonBodyError) return malformedJsonBodyResponse();
       body = {};
     }
     const supabase = getSupabaseServerClient();
@@ -196,16 +216,19 @@ export async function POST(req: Request) {
       { onConflict: 'user_id' }
     );
     if (error) {
+      // SEC-6: detail in server logs only, generic client message.
+      console.error('Notification preferences save error:', redactSecrets(error.message));
       return NextResponse.json(
-        { error: 'DATABASE_ERROR', message: redactSecrets(error.message) },
+        { error: 'DATABASE_ERROR', message: 'Could not save notification preferences.' },
         { status: 500 }
       );
     }
 
     return NextResponse.json({ success: true, preferences });
   } catch (err: any) {
+    console.error('Notification preferences error:', redactSecrets(err?.message || 'Failed'));
     return NextResponse.json(
-      { error: 'PREFERENCES_ERROR', message: redactSecrets(err?.message || 'Failed') },
+      { error: 'PREFERENCES_ERROR', message: 'Could not save notification preferences.' },
       { status: 500 }
     );
   }
@@ -223,10 +246,12 @@ export async function GET(req: Request) {
     return rateLimitResponse(rateLimit.resetMs);
   }
 
+  // P2-S2: every defaults return is a deep copy, never the shared
+  // module object itself.
   try {
     const supabase = getSupabaseServerClient();
     if (!supabase) {
-      return NextResponse.json({ preferences: DEFAULT_NOTIFICATION_PREFERENCES });
+      return NextResponse.json({ preferences: cloneDefaultPreferences() });
     }
 
     let userId: string | null = null;
@@ -240,7 +265,7 @@ export async function GET(req: Request) {
     }
 
     if (!userId) {
-      return NextResponse.json({ preferences: DEFAULT_NOTIFICATION_PREFERENCES });
+      return NextResponse.json({ preferences: cloneDefaultPreferences() });
     }
 
     const { data, error } = await supabase
@@ -250,11 +275,11 @@ export async function GET(req: Request) {
       .single();
 
     if (error || !data) {
-      return NextResponse.json({ preferences: DEFAULT_NOTIFICATION_PREFERENCES });
+      return NextResponse.json({ preferences: cloneDefaultPreferences() });
     }
 
     return NextResponse.json({ preferences: data.preferences });
   } catch {
-    return NextResponse.json({ preferences: DEFAULT_NOTIFICATION_PREFERENCES });
+    return NextResponse.json({ preferences: cloneDefaultPreferences() });
   }
 }
