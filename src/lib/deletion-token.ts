@@ -63,14 +63,35 @@ const inMemoryNonces = new Map<string, { status: NonceStatus; timestamp: number 
  * so switching secrets invalidates at most one outstanding token
  * generation window.
  */
+/**
+ * P2-S11: minimum secret length. A short/human-chosen HMAC secret is
+ * brute-forceable offline from one captured token, and forgery means
+ * deleting any account. Present-but-short is treated exactly like
+ * absent (fail closed with a config error on the required path);
+ * absent in local dev/tests keeps the existing behavior.
+ */
+export const MIN_DELETION_SECRET_LENGTH = 32;
+
 function getSigningSecret(): string {
   const secret = process.env.SUPABASE_DELETION_SECRET?.trim();
-  if (!secret) {
+  if (!secret || secret.length < MIN_DELETION_SECRET_LENGTH) {
     throw new Error(
-      'Deletion token signing secret is not configured (set SUPABASE_DELETION_SECRET). Refusing to sign with a fallback.'
+      'Deletion token signing secret is not configured (set SUPABASE_DELETION_SECRET to at least 32 characters). Refusing to sign with a fallback.'
     );
   }
   return secret;
+}
+
+/**
+ * P2-S1 (Batch 13): non-throwing configured check so the
+ * request-verification flow can refuse uniformly BEFORE the
+ * email→user lookup. Previously a missing secret only threw on the
+ * matched path (503) while an unmatched email returned the generic
+ * 200 — an account-enumeration oracle on a misconfigured deploy.
+ */
+export function isDeletionSecretConfigured(): boolean {
+  const secret = process.env.SUPABASE_DELETION_SECRET?.trim();
+  return Boolean(secret && secret.length >= MIN_DELETION_SECRET_LENGTH);
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   createSpeechRecognizer,
   isSpeechRecognitionSupported,
   isNativePlatform,
+  VoiceSessionGuard,
   VoiceWorkoutResult,
 } from '@/lib/voice-logger';
 import {
@@ -24,16 +25,19 @@ import {
   Flag,
 } from 'lucide-react';
 import ReportAIModal from '@/components/ReportAIModal';
+import AiNoticeBanner from '@/components/AiNoticeBanner';
 import { useToast } from './ui/Toast';
 import PermissionHelp from './ui/PermissionHelp';
 import { useTranslation } from '@/lib/i18n';
+import { apiFetch } from '@/lib/api-client';
 
 interface VoiceWorkoutLoggerModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentExerciseName?: string;
   defaultUnit?: 'kg' | 'lbs';
-  onApplySet: (result: VoiceWorkoutResult) => void;
+  /** Returns false when the apply was rejected (nothing written). */
+  onApplySet: (result: VoiceWorkoutResult) => boolean;
 }
 
 export default function VoiceWorkoutLoggerModal({
@@ -68,6 +72,14 @@ export default function VoiceWorkoutLoggerModal({
   const countdownTimerRef = useRef<NodeJS.Timeout | null>(null);
   const silenceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const latestTranscriptRef = useRef<string>('');
+  // FUNC-16: generation + transcript dedupe. Incremented on close and
+  // on every new listening session; async work that resumes under a
+  // stale generation must not touch state or auto-apply.
+  const guardRef = useRef(new VoiceSessionGuard());
+  // Recognizer callbacks capture stale closures, so open-ness is also
+  // tracked in a ref they can trust.
+  const isOpenRef = useRef(isOpen);
+  isOpenRef.current = isOpen;
 
   const supported = isSpeechRecognitionSupported();
 
@@ -82,6 +94,7 @@ export default function VoiceWorkoutLoggerModal({
   }, []);
 
   const resetState = useCallback(() => {
+    guardRef.current.resetProcessed();
     setTranscript('');
     latestTranscriptRef.current = '';
     setParsedResult(null);
@@ -95,7 +108,8 @@ export default function VoiceWorkoutLoggerModal({
 
   // Handle countdown for hands-free auto-apply
   useEffect(() => {
-    if (autoApplyCountdown === null) return;
+    // FUNC-16: never count down (or apply) while closed.
+    if (!isOpen || autoApplyCountdown === null) return;
 
     if (autoApplyCountdown <= 0) {
       if (parsedResult) {
@@ -112,11 +126,17 @@ export default function VoiceWorkoutLoggerModal({
       if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoApplyCountdown, parsedResult]);
+  }, [autoApplyCountdown, parsedResult, isOpen]);
 
   const handleProcessTranscript = async (rawText: string) => {
     const cleanText = rawText.trim();
     if (!cleanText) return;
+    // FUNC-16: a recognizer callback racing a close must not process,
+    // and the silence timer + onEnd must not both process one utterance.
+    if (!isOpenRef.current) return;
+    if (!guardRef.current.tryProcess(cleanText)) return;
+    const gen = guardRef.current.current();
+    const isStale = () => !guardRef.current.isCurrent(gen) || !isOpenRef.current;
 
     // 1. High-speed local regex & phonetic parser
     const localResult = parseHinglishWorkoutVoice(cleanText, currentExerciseName, defaultUnit);
@@ -134,13 +154,15 @@ export default function VoiceWorkoutLoggerModal({
       setIsAiParsing(true);
       setParseError(null);
       try {
-        const res = await fetch('/api/ai/parse-voice', {
+        // F-02 (audit): session token when signed in → higher
+        // per-account daily AI quota; guests send nothing.
+        const authHeaders = await getAiAuthHeaders();
+        if (isStale()) return;
+        const res = await apiFetch('/api/ai/parse-voice', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            // F-02 (audit): session token when signed in → higher
-            // per-account daily AI quota; guests send nothing.
-            ...(await getAiAuthHeaders()),
+            ...authHeaders,
           },
           body: JSON.stringify({
             transcript: cleanText,
@@ -149,16 +171,32 @@ export default function VoiceWorkoutLoggerModal({
           }),
         });
 
+        // FUNC-16: closed or superseded while awaiting → discard.
+        if (isStale()) return;
         const data = await res.json();
-        if (data?.success && data?.result && data.result.reps > 0) {
-          const r = data.result;
+        if (isStale()) return;
+        const r = data?.result;
+        if (
+          data?.success &&
+          r &&
+          Number.isFinite(r.weight) &&
+          r.weight >= 0 &&
+          Number.isInteger(r.reps) &&
+          r.reps >= 1 &&
+          r.reps <= 100
+        ) {
           const ex = r.exerciseName || currentExerciseName;
+          // FUNC-15: honor the unit the AI heard spoken; fall back to
+          // the profile default only when it returned none/invalid.
+          const unit: 'kg' | 'lbs' =
+            r.unit === 'kg' || r.unit === 'lbs' ? r.unit : defaultUnit;
           const rpeLabel = r.rpe ? ` • RPE ${r.rpe}` : '';
-          const summary = `${ex ? ex + ': ' : ''}${r.weight}${defaultUnit} × ${r.reps} reps${rpeLabel}`;
+          const summary = `${ex ? ex + ': ' : ''}${r.weight}${unit} × ${r.reps} reps${rpeLabel}`;
 
           const aiResult: VoiceWorkoutResult = {
             exerciseName: ex,
             weight: r.weight,
+            unit,
             reps: r.reps,
             rpe: r.rpe,
             setIndex: r.setIndex,
@@ -172,14 +210,17 @@ export default function VoiceWorkoutLoggerModal({
           setParseError(t('voice.parseNoDetect'));
         }
       } catch {
-        setParseError(t('voice.parseError'));
+        if (!isStale()) setParseError(t('voice.parseError'));
       } finally {
-        setIsAiParsing(false);
+        // A stale session must not clear a newer session's spinner.
+        if (guardRef.current.isCurrent(gen)) setIsAiParsing(false);
       }
     }
   };
 
   const startListening = useCallback(() => {
+    // FUNC-16: a new listening session supersedes any in-flight work.
+    guardRef.current.begin();
     resetState();
     if (!supported) return;
 
@@ -191,6 +232,7 @@ export default function VoiceWorkoutLoggerModal({
       const recognizer = createSpeechRecognizer({
         lang: speechLang,
         onResult: (text: string) => {
+          if (!isOpenRef.current) return;
           setTranscript(text);
           latestTranscriptRef.current = text;
           setParseError(null);
@@ -221,6 +263,7 @@ export default function VoiceWorkoutLoggerModal({
           }
         },
         onEnd: () => {
+          if (!isOpenRef.current) return;
           setIsListening(false);
           // If ended naturally and we have a transcript that hasn't been finalized yet
           if (latestTranscriptRef.current) {
@@ -244,6 +287,9 @@ export default function VoiceWorkoutLoggerModal({
   // Start listening automatically on modal open
   useEffect(() => {
     if (!isOpen) {
+      // FUNC-16: closing invalidates in-flight AI work and any
+      // pending auto-apply, even if the fetch resolves afterwards.
+      guardRef.current.invalidate();
       stopListening();
       resetState();
       return;
@@ -261,8 +307,15 @@ export default function VoiceWorkoutLoggerModal({
 
   const handleApply = () => {
     if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
-    if (!parsedResult) return;
-    onApplySet(parsedResult);
+    // FUNC-16: never write from a closed modal.
+    if (!isOpenRef.current || !parsedResult) return;
+    const applied = onApplySet(parsedResult);
+    if (!applied) {
+      // Rejected (nothing written; parent already toasted why).
+      // Stay open so the user can retry/edit; stop the countdown.
+      setAutoApplyCountdown(null);
+      return;
+    }
     toast.success(t('voice.loggedMsg', { summary: parsedResult.summary }), t('voice.setCompleted'));
     onClose();
   };
@@ -284,20 +337,20 @@ export default function VoiceWorkoutLoggerModal({
     setParsedResult({
       ...parsedResult,
       weight: newWeight,
-      summary: `${exLabel}${newWeight}${defaultUnit} × ${parsedResult.reps} reps${rpeLabel}`,
+      summary: `${exLabel}${newWeight}${parsedResult.unit} × ${parsedResult.reps} reps${rpeLabel}`,
     });
   };
 
   const adjustReps = (delta: number) => {
     cancelCountdown();
     if (!parsedResult) return;
-    const newReps = Math.max(1, parsedResult.reps + delta);
+    const newReps = Math.min(100, Math.max(1, parsedResult.reps + delta));
     const exLabel = parsedResult.exerciseName ? `${parsedResult.exerciseName}: ` : '';
     const rpeLabel = parsedResult.rpe ? ` • RPE ${parsedResult.rpe}` : '';
     setParsedResult({
       ...parsedResult,
       reps: newReps,
-      summary: `${exLabel}${parsedResult.weight}${defaultUnit} × ${newReps} reps${rpeLabel}`,
+      summary: `${exLabel}${parsedResult.weight}${parsedResult.unit} × ${newReps} reps${rpeLabel}`,
     });
   };
 
@@ -308,13 +361,15 @@ export default function VoiceWorkoutLoggerModal({
     setParsedResult({
       ...parsedResult,
       rpe: rpeVal,
-      summary: `${exLabel}${parsedResult.weight}${defaultUnit} × ${parsedResult.reps} reps • RPE ${rpeVal}`,
+      summary: `${exLabel}${parsedResult.weight}${parsedResult.unit} × ${parsedResult.reps} reps • RPE ${rpeVal}`,
     });
   };
 
   if (!isOpen) return null;
 
-  const weightStep = defaultUnit === 'lbs' ? 5 : 2.5;
+    // FUNC-15: steppers/display follow the spoken unit.
+  const displayUnit = parsedResult?.unit ?? defaultUnit;
+  const weightStep = displayUnit === 'lbs' ? 5 : 2.5;
 
   return (
     <div ref={modalRef} {...dialogProps} className="modal-overlay" onClick={onClose}>
@@ -332,7 +387,7 @@ export default function VoiceWorkoutLoggerModal({
               <h3 className="font-bold text-sm text-text-primary leading-tight">
                 {t('voice.title')}
               </h3>
-              <p className="text-2xs text-text-muted font-mono break-words">
+              <p className="text-xs text-text-muted font-mono break-words">
                 {currentExerciseName || t('voice.activeWorkout')}
               </p>
             </div>
@@ -346,7 +401,7 @@ export default function VoiceWorkoutLoggerModal({
                 const nextLang = speechLang === 'en-IN' ? 'hi-IN' : 'en-IN';
                 setSpeechLang(nextLang);
               }}
-              className="py-1 px-2 rounded-lg bg-bg-secondary border border-border/80 text-2xs font-mono font-bold text-text-secondary hover:text-accent-text hover:border-accent/40 flex items-center gap-1 transition-colors"
+              className="py-1 px-2 rounded-lg bg-bg-secondary border border-border/80 text-xs font-mono font-bold text-text-secondary hover:text-accent-text hover:border-accent/40 flex items-center gap-1 transition-colors"
               title={t('voice.toggleLang')}
             >
               <Globe className="w-2.5 h-2.5 text-accent" />
@@ -357,20 +412,24 @@ export default function VoiceWorkoutLoggerModal({
               type="button"
               onClick={onClose}
               className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary transition-colors"
-              aria-label="Close voice logger"
+              aria-label={t('voice.closeLogger')}
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
+        {/* P3-G2: first-use disclosure — audio to speech service,
+            transcript to AI chain (P3-G1 truth) */}
+        <AiNoticeBanner feature="voice-logger" />
+
         {!supported ? (
           <div className="py-4 space-y-2 text-text-muted">
-            <MicOff className="w-9 h-9 mx-auto text-rose-400" />
+            <MicOff className="w-9 h-9 mx-auto text-rose-800 dark:text-rose-300" />
             <p className="text-xs font-mono font-semibold text-text-primary">
               {t('voice.notAvailable')}
             </p>
-            <p className="text-2xs font-mono text-text-secondary">
+            <p className="text-xs font-mono text-text-secondary">
               {t('voice.unsupported')}
             </p>
           </div>
@@ -384,11 +443,11 @@ export default function VoiceWorkoutLoggerModal({
           </div>
         ) : voiceError ? (
           <div className="py-4 space-y-2.5 text-text-muted">
-            <MicOff className="w-9 h-9 mx-auto text-rose-400" />
+            <MicOff className="w-9 h-9 mx-auto text-rose-800 dark:text-rose-300" />
             <p className="text-xs font-mono font-semibold text-text-primary">
               {t('voice.notOnDevice')}
             </p>
-            <p className="text-2xs font-mono text-text-secondary leading-relaxed">
+            <p className="text-xs font-mono text-text-secondary leading-relaxed">
               {t('voice.noService')}
             </p>
           </div>
@@ -433,11 +492,11 @@ export default function VoiceWorkoutLoggerModal({
                   &quot;{transcript}&quot;
                 </p>
               ) : isListening ? (
-                <p className="text-2xs font-mono text-text-muted">
+                <p className="text-xs font-mono text-text-muted">
                   {t('voice.sayExample')}
                 </p>
               ) : (
-                <p className="text-2xs font-mono text-text-muted">
+                <p className="text-xs font-mono text-text-muted">
                   {t('voice.ready')}
                 </p>
               )}
@@ -453,7 +512,7 @@ export default function VoiceWorkoutLoggerModal({
 
             {/* Parse Error Notification */}
             {parseError && !parsedResult && !isAiParsing && (
-              <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 text-2xs font-mono text-left">
+              <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-400 text-xs font-mono text-left">
                 {parseError}
               </div>
             )}
@@ -462,14 +521,14 @@ export default function VoiceWorkoutLoggerModal({
             {parsedResult && (
               <div className="p-3 rounded-xl bg-emerald-500/10 border-2 border-emerald-500/40 space-y-2.5 text-left animate-fade-in">
                 <div className="flex items-center justify-between">
-                  <span className="text-2xs font-mono font-black uppercase text-emerald-400 bg-emerald-500/20 px-2 py-0.5 rounded tracking-wide">
+                  <span className="text-2xs font-mono font-black uppercase text-emerald-800 dark:text-emerald-400 bg-emerald-500/20 px-2 py-0.5 rounded tracking-wide">
                     {t('voice.recognized')}
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowReportAI(true)}
                     aria-label={t('common.reportAiContent')}
-                    title="Report AI content"
+                    title={t('common.reportAiContent')}
                     data-testid="report-ai-voice-parse"
                     className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
                   >
@@ -488,7 +547,7 @@ export default function VoiceWorkoutLoggerModal({
 
                 {/* Target Exercise */}
                 {parsedResult.exerciseName && (
-                  <p className="text-2xs text-text-secondary font-mono break-words">
+                  <p className="text-xs text-text-secondary font-mono break-words">
                     {t('voice.target')} <strong className="text-text-primary">{parsedResult.exerciseName}</strong>
                   </p>
                 )}
@@ -500,7 +559,7 @@ export default function VoiceWorkoutLoggerModal({
                     <div>
                       <span className="text-2xs text-text-muted block uppercase">{t('voice.weight')}</span>
                       <span className="text-sm font-black text-text-primary">
-                        {parsedResult.weight} {defaultUnit}
+                        {parsedResult.weight} {parsedResult.unit}
                       </span>
                     </div>
                     <div className="flex items-center gap-1">
@@ -508,7 +567,7 @@ export default function VoiceWorkoutLoggerModal({
                         type="button"
                         onClick={() => adjustWeight(-weightStep)}
                         className="w-10 h-10 min-w-[44px] min-h-[44px] rounded-lg bg-bg-secondary hover:bg-border text-text-primary flex items-center justify-center active:scale-90"
-                        title={`Decrease ${weightStep}${defaultUnit}`}
+                        title={`Decrease ${weightStep}${displayUnit}`}
                       >
                         <Minus className="w-3 h-3" />
                       </button>
@@ -516,7 +575,7 @@ export default function VoiceWorkoutLoggerModal({
                         type="button"
                         onClick={() => adjustWeight(weightStep)}
                         className="w-10 h-10 min-w-[44px] min-h-[44px] rounded-lg bg-bg-secondary hover:bg-border text-text-primary flex items-center justify-center active:scale-90"
-                        title={`Increase ${weightStep}${defaultUnit}`}
+                        title={`Increase ${weightStep}${displayUnit}`}
                       >
                         <Plus className="w-3 h-3" />
                       </button>
@@ -536,7 +595,7 @@ export default function VoiceWorkoutLoggerModal({
                         type="button"
                         onClick={() => adjustReps(-1)}
                         className="w-10 h-10 min-w-[44px] min-h-[44px] rounded-lg bg-bg-secondary hover:bg-border text-text-primary flex items-center justify-center active:scale-90"
-                        title="Decrease 1 rep"
+                        title={t('voice.decreaseRep')}
                       >
                         <Minus className="w-3 h-3" />
                       </button>
@@ -544,7 +603,7 @@ export default function VoiceWorkoutLoggerModal({
                         type="button"
                         onClick={() => adjustReps(1)}
                         className="w-10 h-10 min-w-[44px] min-h-[44px] rounded-lg bg-bg-secondary hover:bg-border text-text-primary flex items-center justify-center active:scale-90"
-                        title="Increase 1 rep"
+                        title={t('voice.increaseRep')}
                       >
                         <Plus className="w-3 h-3" />
                       </button>
@@ -569,7 +628,7 @@ export default function VoiceWorkoutLoggerModal({
                         key={val}
                         type="button"
                         onClick={() => setRpe(val)}
-                        className={`flex-1 py-2 min-h-[44px] rounded text-2xs font-mono font-bold transition-all ${
+                        className={`flex-1 py-2 min-h-[44px] rounded text-xs font-mono font-bold transition-all ${
                           parsedResult.rpe === val
                             ? 'bg-accent text-accent-on shadow-xs'
                             : 'bg-bg-card hover:bg-bg-secondary border border-border/70 text-text-secondary'

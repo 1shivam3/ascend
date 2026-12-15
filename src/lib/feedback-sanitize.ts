@@ -143,3 +143,54 @@ export function sanitizeFeedbackSubmission(
     diagnostics,
   };
 }
+
+/**
+ * Batch 17 (ai-report bucket spoofing LOW): the separate AI-report
+ * global cap was claimable by anyone sending kind + an
+ * [AI-REPORT] title, so spam could drain the safety-report
+ * bucket and genuine reports then failed. Classification is now
+ * server-side and structured: kind, category, the exact title
+ * shape with an allowlisted source feature + reason, and the
+ * message prefix the real client sends must ALL agree. Honest
+ * limit: this endpoint is unauthenticated, so a determined
+ * spoofer can still mimic the genuine shape — the route's
+ * per-IP AI-report sub-cap is what bounds draining; this stops
+ * casual/accidental bucket claims (e.g. a feedback form title
+ * starting with [AI-REPORT]).
+ */
+export const AI_REPORT_FEATURES = [
+  'AI Coach',
+  'AI Coach Chat',
+  'AI Coach — Post-Workout Take',
+  'AI Meal Parse (Quick Log)',
+  'AI Nutrition Label Scan',
+  'Meal Scan (Macro Lens)',
+  'Voice Workout Logger',
+] as const;
+
+export const AI_REPORT_REASONS = [
+  'unsafe_exercise',
+  'medical_claim',
+  'offensive_content',
+  'inaccurate_data',
+  'other',
+] as const;
+
+export function classifyAiReport(input: {
+  kind?: unknown;
+  category?: unknown;
+  title?: unknown;
+  message?: unknown;
+}): boolean {
+  if (input.kind !== 'ai-report') return false;
+  if (input.category !== 'general') return false;
+  if (typeof input.title !== 'string' || typeof input.message !== 'string') {
+    return false;
+  }
+  const titleMatch = input.title.match(/^\[AI-REPORT\] (.+) — ([a-z_]+)$/);
+  if (!titleMatch) return false;
+  const [, feature, reason] = titleMatch;
+  if (!(AI_REPORT_FEATURES as readonly string[]).includes(feature)) return false;
+  if (!(AI_REPORT_REASONS as readonly string[]).includes(reason)) return false;
+  return input.message.startsWith(`AI content report (${feature})`);
+}

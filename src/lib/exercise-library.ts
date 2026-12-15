@@ -969,6 +969,19 @@ export function registerCustomExerciseMuscles(
   }
 }
 
+/**
+ * P3-N6: replace the whole registry (backup restore semantics).
+ * The additive register above left overrides for exercises the
+ * restored state no longer carries classifying in-session until
+ * reload, even though the store slice was replaced.
+ */
+export function replaceCustomExerciseMuscles(
+  map: Record<string, MuscleGroup> | undefined | null
+): void {
+  customMuscleOverrides.clear();
+  registerCustomExerciseMuscles(map);
+}
+
 
 /**
  * Resolves any exercise name (including custom or partial names) to its

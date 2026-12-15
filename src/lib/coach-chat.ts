@@ -20,6 +20,9 @@ import type { FormSessionSummary } from '../features/form-coach/models/form-sess
 import { getRepStatus } from '../features/form-coach/models/form-session.types';
 import { kgToLbs } from './units';
 import { formatDate, parseLocalDate, formatVolume } from './formatters';
+import type { SuggestionDiet } from './nutrition-coach';
+
+export type { SuggestionDiet };
 
 // ── Caps (defined in code, enforced server-side) ──────────────────────────
 /** Max reply length the server will ever return (chars). */
@@ -534,12 +537,19 @@ export interface CoachChatPrSummary {
 }
 
 export interface CoachChatUserData {
-  userName: string | null;
-  /** Phase 3 (Task 3.1): the user's age when known — rendered into
-   * the context so the model can see a minor's age as data, and the
-   * client derives the system prompt's MINOR ATHLETE rule flag from
-   * the same profile field. Optional: older builders omit it. */
+  /** LEG-1 (pre-Play audit): the user's NAME is never sent to AI
+   * providers — there is deliberately no name field here. Age is
+   * carried only to derive the minor flag: the context renders
+   * "Minor athlete: yes" for 13–17 and nothing otherwise, never the
+   * exact age. The system prompt's MINOR ATHLETE rule flag derives
+   * from the same profile field client-side. */
   ageYears?: number | null;
+  /** P3-P2 (Batch 15): the user's diet as suggestion surfaces may
+   * assume it (resolveDietForSuggestions) — 'unknown' when never
+   * answered, so the coach never suggests meat/egg/fish/dairy to a
+   * user who may not eat them. Rendered in the context USER line and
+   * enforced by system-prompt rule 12b. */
+  dietPreference?: SuggestionDiet | null;
   /** T3 (bug program Phase 4): the client's local today (yyyy-mm-dd).
    * The context always anchors "today" explicitly — before, the date
    * only reached the model when a session happened to resolve for
@@ -861,9 +871,13 @@ export function buildCoachChatContext(
   const sections: string[] = [];
 
   const userLine = [
-    `Name: ${data.userName ?? 'not set'}`,
-    ...(data.ageYears != null ? [`Age: ${data.ageYears}`] : []),
+    // LEG-1: no name, no exact age — minor status only, when true.
+    ...(data.ageYears != null && data.ageYears < 18 ? ['Minor athlete: yes'] : []),
     `Bodyweight: ${data.bodyweightKg != null ? fmtKg(data.bodyweightKg, data.unit) : 'not logged'}`,
+    // P3-P2: diet is grounding data — the coach must know it before
+    // suggesting any food. 'unknown' renders as not set, never as
+    // the seeded non_vegetarian the user never chose.
+    `Diet: ${data.dietPreference && data.dietPreference !== 'unknown' ? data.dietPreference : 'not set'}`,
     `Goal: ${data.goal ?? 'not set'}`,
     `Experience: ${data.experience ?? 'not set'}`,
     `Days/week: ${data.daysPerWeek ?? 'not set'}`,
@@ -1074,7 +1088,23 @@ export function buildCoachChatSystemPrompt(opts: {
    * trust level as hasData: a false claim only earns the user MORE
    * restrictive coaching, never less). */
   minor?: boolean;
+  /** P3-P2 (Batch 15): diet as suggestion surfaces may assume it.
+   * Same client-supplied trust level as minor — a false restrictive
+   * claim only narrows food suggestions, never widens them beyond
+   * what the user stated. Absent/'unknown' = never answered: the
+   * rule bans meat/fish/egg/dairy suggestions until they say. */
+  dietPreference?: SuggestionDiet | null;
 }): string {
+  const dietRule =
+    opts.dietPreference === 'vegetarian'
+      ? '12b. DIET: this user is vegetarian. NEVER suggest meat, chicken, fish, seafood, or eggs — not as a protein source, not as an example. Dairy (paneer, curd, milk, whey) and plant protein (dal, soya, tofu, chana, sattu) are fine.'
+      : opts.dietPreference === 'eggitarian'
+        ? '12b. DIET: this user is eggitarian (vegetarian plus eggs). NEVER suggest meat, chicken, fish, or seafood. Eggs, dairy, and plant protein are fine.'
+        : opts.dietPreference === 'vegan'
+          ? '12b. DIET: this user is vegan. NEVER suggest meat, chicken, fish, seafood, eggs, dairy, whey, or honey. Plant protein only (dal, soya, tofu, chana, sattu, nuts).'
+          : opts.dietPreference === 'non_vegetarian'
+            ? '12b. DIET: this user is non-vegetarian — no diet restriction on food suggestions.'
+            : '12b. DIET: this user has not set a diet preference. NEVER suggest meat, chicken, fish, seafood, eggs, or dairy until they tell you their diet — use plant protein (dal, soya, tofu, chana, sattu) or ask what they eat.';
   const langLine =
     opts.language === 'hi'
       ? 'Reply in Hindi (Devanagari). Keep the reply in Hindi even when exercise and food names stay in English.'
@@ -1100,6 +1130,7 @@ export function buildCoachChatSystemPrompt(opts: {
     '    - {"type":"propose_program","goal":"muscle"|"strength"|"fat_loss"|"endurance"|"general","daysPerWeek":2\u20136,"sessionMinutes":30|45|60|75|90,"equipment":"full_gym"|"dumbbells"|"home_minimal"|"bodyweight","experience":"beginner"|"intermediate"|"advanced","limitations":[optional ids, only from: shoulder, knee, low_back, elbow, wrist, hip, ankle, neck, other]}. The app builds the actual program from these parameters with its own engine \u2014 you never write the program\u2019s sets, reps, or loads yourself.',
     '11. INTAKE: the context already carries the user\u2019s profile, current macro goals, and active block \u2014 prefill from it and ask only what you cannot know. Ask at most ONE question per reply, and at most about 3 questions in total before proposing. A reply that asks a question carries NO action. Propose propose_program only when the intake is complete \u2014 goal, days, session length, equipment, and experience each known from the user or defaulted from their context (their usual days/week, session length, and equipment) \u2014 and name the assumed values in the reply ("4 days \u00b7 ~60 min \u00b7 full gym \u2014 your usual; say the word if you want different"). If the user says "just build it", propose immediately with those defaults. Ordinary questions carry no action: "action" stays null.',
     '12. FORMATTING: write in short paragraphs \u2014 one idea each, never a wall of text. Put steps or options in "- " bullet lists. Wrap key numbers and decisions in **bold**. A short "## " heading is welcome when a reply has two distinct parts. Most replies need none of this: plain short paragraphs are the default, formatting is for structure, not decoration.',
+    dietRule,
     ...(opts.minor
       ? [
           '13. MINOR ATHLETE: this user is under 18 and still growing. NEVER suggest a calorie deficit or a calorie surplus, and never set weight-loss or weight-gain targets \u2014 their calorie target stays at maintenance. If they ask to cut or bulk, explain briefly that targets stay at maintenance until 18 so growth is never traded for a number, and steer to training quality, protein, sleep, and consistency. A set_macro_goals action for this user may only keep "calories" at their current target from the context \u2014 never propose a different calorie number.',

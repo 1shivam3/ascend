@@ -19,13 +19,14 @@
  * display-only. When stored macroGoals exist, they still win exactly.
  */
 
-import { calculateRecommendedMacroGoals, type ActivityLevel } from './macros';
+import { calculateRecommendedMacroGoals, dietForProteinTarget, type ActivityLevel } from './macros';
 import { getDayKindTargets } from './nutrition-coach';
 import { hasRealBodyStats } from './body-stats';
-import { enforceMinorMacroGoals, hasKnownAge } from './minor-targets';
+import { enforceStoredMacroGoals, hasKnownAge } from './minor-targets';
 import {
   resolvePrimaryGoal,
   type AthleteGoal,
+  type DietPreference,
   type Gender,
   type MacroGoals,
   type MealDayKind,
@@ -37,11 +38,15 @@ export interface EffectiveGoalsProfile {
   gender?: Gender | null;
   heightCm?: number | null;
   age?: number | null;
+  dateOfBirth?: string | null;
   activityLevel?: ActivityLevel;
   /** Task 1.1 provenance (see lib/body-stats.ts): 'default' stats
    * block derivation; absent counts as real (legacy profiles). */
   bodyweightSource?: 'user' | 'default';
   heightSource?: 'user' | 'default';
+  /** P3-P3: diet provenance for the protein feasibility cap. */
+  dietPreference?: DietPreference | null;
+  dietPreferenceSource?: 'user' | 'default' | null;
 }
 
 /**
@@ -54,7 +59,16 @@ export function effectiveMacroGoals(
   macroGoals: MacroGoals | null | undefined,
   profile: EffectiveGoalsProfile | null | undefined,
 ): MacroGoals | null {
-  if (macroGoals) return macroGoals;
+  if (macroGoals) {
+    // P4-K1S (Batch 17): stored goals win for a known-age adult,
+    // but a minor/unknown-age profile never DISPLAYS a deficit —
+    // stored goals that arrived via age edit / restore / pull are
+    // clamped to maintenance here (blocked/null without real
+    // stats) even if a write path let them through. The store
+    // enforces the same rule on arrival; this is the display
+    // backstop so the guarantee holds on every surface.
+    return enforceStoredMacroGoals(macroGoals, profile, profile?.activityLevel);
+  }
   if (!profile || !profile.bodyweightKg) return null;
   // Phase-1 Task 1.1: never DERIVE a target from placeholder body
   // stats. When weight/height are onboarding defaults the user never
@@ -69,6 +83,7 @@ export function effectiveMacroGoals(
     profile.heightCm ?? undefined,
     profile.age ?? undefined,
     profile.activityLevel,
+    dietForProteinTarget(profile),
   );
 }
 
@@ -129,6 +144,7 @@ export function fallbackMacroGoals(
     profile?.heightCm ?? undefined,
     profile?.age ?? undefined,
     profile?.activityLevel,
+    dietForProteinTarget(profile),
   );
   // The canonical derivation always computes carbs/fat; the type
   // marks them optional (stored goals may omit them), so narrow here
@@ -187,9 +203,12 @@ export function dayScaledGoals(
   // still SAW a ×0.7 target (festival: +400). That gap is now closed:
   // when a profile is supplied, the scaled result goes through the
   // SAME minor enforcement (same maintenance figure, same ±10 kcal
-  // band, protein preserved) as the store write path. Adults,
-  // unknown ages, and callers without a profile pass through
-  // untouched — byte-identical to before.
+  // band, protein preserved) as the store write path. P4-K1S
+  // (Batch 17): unknown-age profiles get the same treatment — no
+  // DOB means the app cannot show the user is an adult, so a ×0.7
+  // fasting display is a deficit display; without real stats the
+  // scaled goals enter the blocked state (null). Known-age adults
+  // and callers without a profile pass through untouched.
   if (!profile) return merged;
-  return enforceMinorMacroGoals(merged, profile, profile.activityLevel) ?? merged;
+  return enforceStoredMacroGoals(merged, profile, profile.activityLevel);
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import { safeRandomId } from '@/lib/formatters';
 import { useTranslation } from '@/lib/i18n';
@@ -127,8 +127,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [showToast, t]
   );
 
+  // PERF-11: stable context value (callbacks already useCallback).
+  const toastValue = useMemo(
+    () => ({ showToast, success, error, info }),
+    [showToast, success, error, info],
+  );
+
   return (
-    <ToastContext.Provider value={{ showToast, success, error, info }}>
+    <ToastContext.Provider value={toastValue}>
       {children}
       {/* Toast Notification Container (Mobile Optimized, Fixed Bottom).
           Live-fix L9: toasts used to sit top-3, overlapping page headings
@@ -141,6 +147,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         className="fixed left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-sm flex flex-col gap-2 pointer-events-none transition-all"
         style={{ bottom: 'calc(6rem + env(safe-area-inset-bottom, 0px))' }}
         aria-live="polite"
+        // P3-I3: modals inert their background; this live region sits
+        // above modals (z-100) and must keep announcing, and its
+        // Undo/close buttons must stay tappable, while one is open.
+        data-inert-exempt="true"
       >
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onClose={() => removeToast(toast.id)} />
@@ -223,7 +233,7 @@ export function ToastItem({
         type="button"
         onClick={onClose}
         aria-label={t('common.close')}
-        className="pointer-events-auto text-text-muted hover:text-text-primary p-2 -m-1 rounded transition-colors flex-shrink-0"
+        className="tap-44 pointer-events-auto text-text-muted hover:text-text-primary p-2 -m-1 rounded transition-colors flex-shrink-0"
       >
         <X className="w-3.5 h-3.5" />
       </button>

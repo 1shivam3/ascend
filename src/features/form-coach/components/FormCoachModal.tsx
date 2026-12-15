@@ -364,12 +364,16 @@ export default function FormCoachModal({
 
           {/* Floating Live Telemetry Badges during analysis */}
           <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none">
-            <span className="px-2.5 py-1 rounded-full text-2xs font-mono font-bold bg-black/70 backdrop-blur-md text-accent border border-accent/30 flex items-center gap-1.5">
-              <Activity className="w-3 h-3 text-accent" />
+            {/* Batch 14d: always-dark HUD chip — text-accent now resolves
+                to the AA text shade (deep in light mode, would sink on
+                black/70), so this chip keeps the raw vermilion, which
+                is 5.15:1 on black in both themes. */}
+            <span className="px-2.5 py-1 rounded-full text-2xs font-mono font-bold bg-black/70 backdrop-blur-md text-accent-vermilion border border-accent/30 flex items-center gap-1.5">
+              <Activity className="w-3 h-3 text-accent-vermilion" />
               <span>{hudBadgeCount}</span>
             </span>
             {currentKneeAngleDeg !== null && (
-              <span className="px-2.5 py-1 rounded-full text-2xs font-mono font-bold bg-black/70 backdrop-blur-md text-sky-400 border border-sky-400/30">
+              <span className="px-2.5 py-1 rounded-full text-2xs font-mono font-bold bg-black/70 backdrop-blur-md text-sky-800 dark:text-sky-400 border border-sky-400/30">
                 {Math.round(currentKneeAngleDeg)}° Knee
               </span>
             )}
@@ -390,13 +394,13 @@ export default function FormCoachModal({
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-text-primary">{t('tools.formCoachTitle')}</h2>
-                  <p className="text-2xs text-text-secondary">On-device video movement & rep analysis</p>
+                  <p className="text-xs text-text-secondary">On-device video movement & rep analysis</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleSafeClose}
-                className="w-8 h-8 rounded-full bg-surface-elevated hover:bg-surface flex items-center justify-center text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-full bg-surface-elevated hover:bg-surface flex items-center justify-center text-text-muted hover:text-text-primary transition-colors cursor-pointer"
                 aria-label={t('common.close')}
               >
                 <X className="w-4 h-4" />
@@ -416,11 +420,11 @@ export default function FormCoachModal({
                         ? EXERCISE_NAMES[presetExerciseId]
                         : t('formCoach.autoCardTitle')}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded text-2xs font-mono uppercase bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                    <span className="px-1.5 py-0.5 rounded text-2xs font-mono uppercase bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border border-emerald-500/30">
                       {presetExerciseId ? 'Active' : t('formCoach.autoCardBadge')}
                     </span>
                   </div>
-                  <p className="text-2xs text-text-muted">
+                  <p className="text-xs text-text-muted">
                     {presetExerciseId
                       ? t(EXERCISE_SCOPE_KEYS[presetExerciseId])
                       : t('formCoach.autoScope')}
@@ -445,6 +449,7 @@ export default function FormCoachModal({
                 ref={fileInputRef}
                 type="file"
                 accept="video/mp4,video/quicktime,video/webm,video/*"
+                aria-label={t('formCoach.chooseVideo')}
                 onChange={handleInputChange}
                 className="hidden"
               />
@@ -475,7 +480,7 @@ export default function FormCoachModal({
                 privacy line no longer names the tech (WebAssembly):
                 it says what the user cares about — the video is
                 analyzed on their phone and never uploaded. */}
-            <div className="p-3.5 rounded-xl bg-surface-elevated border border-border-subtle space-y-2.5 text-2xs text-text-secondary">
+            <div className="p-3.5 rounded-xl bg-surface-elevated border border-border-subtle space-y-2.5 text-xs text-text-secondary">
               <div className="flex items-start gap-2.5">
                 <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-text-secondary" />
                 <p className="leading-relaxed">
@@ -555,12 +560,12 @@ export default function FormCoachModal({
                   {t('formCoach.tracking')}
                 </span>
                 {hudTrackingLost ? (
-                  <span className="text-xs font-semibold text-amber-400 flex items-center justify-center gap-1 mt-1">
+                  <span className="text-xs font-semibold text-amber-800 dark:text-amber-400 flex items-center justify-center gap-1 mt-1">
                     <AlertCircle className="w-3.5 h-3.5" />
                     {t('formCoach.phaseTrackingLost')}
                   </span>
                 ) : (
-                  <span className="text-xs font-semibold text-emerald-400 flex items-center justify-center gap-1 mt-1">
+                  <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400 flex items-center justify-center gap-1 mt-1">
                     <CheckCircle className="w-3.5 h-3.5" />
                     {t('formCoach.trackingActive')}
                   </span>
@@ -573,14 +578,14 @@ export default function FormCoachModal({
               <button
                 type="button"
                 onClick={reset}
-                className="flex-1 py-2.5 px-4 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium transition-colors cursor-pointer"
+                className="flex-1 py-2.5 min-h-[44px] px-4 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={completeAnalysis}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-accent text-accent-on text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer shadow-md shadow-accent/20"
+                className="flex-1 py-2.5 min-h-[44px] px-4 rounded-xl bg-accent text-accent-on text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer shadow-md shadow-accent/20"
               >
                 View Report Now
               </button>
@@ -612,7 +617,7 @@ export default function FormCoachModal({
         {state === 'no-tracking' && (
           <div className="p-6 space-y-4">
             <div className="text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mx-auto">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-800 dark:text-amber-400 mx-auto">
                 <VideoOff className="w-6 h-6" />
               </div>
               <div className="space-y-1">
@@ -634,14 +639,14 @@ export default function FormCoachModal({
               <button
                 type="button"
                 onClick={handleSafeClose}
-                className="py-2.5 px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
+                className="py-2.5 min-h-[44px] px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
               >
                 Close
               </button>
               <button
                 type="button"
                 onClick={reset}
-                className="py-2.5 px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                className="py-2.5 min-h-[44px] px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Try Another Video</span>
@@ -654,7 +659,7 @@ export default function FormCoachModal({
         {state === 'unsupported' && unsupportedInfo && (
           <div className="p-6 space-y-4">
             <div className="text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mx-auto">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-800 dark:text-amber-400 mx-auto">
                 <AlertCircle className="w-6 h-6" />
               </div>
               <div className="space-y-1">
@@ -686,7 +691,7 @@ export default function FormCoachModal({
                   <button
                     type="button"
                     onClick={() => rerunAs(unsupportedInfo.detectedExerciseId)}
-                    className="py-2.5 px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold cursor-pointer"
+                    className="py-2.5 min-h-[44px] px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold cursor-pointer"
                   >
                     {t('formCoach.analyseAs', {
                       exercise: EXERCISE_NAMES[unsupportedInfo.detectedExerciseId],
@@ -695,7 +700,7 @@ export default function FormCoachModal({
                   <button
                     type="button"
                     onClick={acceptPreset}
-                    className="py-2.5 px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
+                    className="py-2.5 min-h-[44px] px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
                   >
                     {t('formCoach.analyseAnyway', {
                       exercise: EXERCISE_NAMES[unsupportedInfo.presetExerciseId],
@@ -709,7 +714,7 @@ export default function FormCoachModal({
                       key={id}
                       type="button"
                       onClick={() => rerunAs(id)}
-                      className="py-2 px-3.5 rounded-xl bg-accent text-accent-on text-xs font-semibold cursor-pointer"
+                      className="py-2 px-3.5 rounded-xl bg-accent text-accent-on text-xs font-semibold min-h-[44px] cursor-pointer"
                     >
                       {t('formCoach.analyseAs', { exercise: EXERCISE_NAMES[id] })}
                     </button>
@@ -720,14 +725,14 @@ export default function FormCoachModal({
                 <button
                   type="button"
                   onClick={handleSafeClose}
-                  className="py-2.5 px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
+                  className="py-2.5 min-h-[44px] px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
                 >
                   Close
                 </button>
                 <button
                   type="button"
                   onClick={reset}
-                  className="py-2.5 px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="py-2.5 min-h-[44px] px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Try Another Video</span>
@@ -740,7 +745,7 @@ export default function FormCoachModal({
         {/* ── State 6: Error State ─────────────────────────────────────────── */}
         {state === 'error' && (
           <div className="p-6 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-800 dark:text-rose-300 mx-auto">
               <AlertCircle className="w-6 h-6" />
             </div>
             <div className="space-y-1">
@@ -754,14 +759,14 @@ export default function FormCoachModal({
               <button
                 type="button"
                 onClick={handleSafeClose}
-                className="py-2.5 px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
+                className="py-2.5 min-h-[44px] px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={reset}
-                className="py-2.5 px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                className="py-2.5 min-h-[44px] px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Try Another Video</span>

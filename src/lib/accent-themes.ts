@@ -25,6 +25,14 @@ export interface AccentVariant {
   dim: string;
   text: string;
   on: string;
+  /** P2-U3 (Batch 13c): label colour on the DIM (hover/active) fill.
+   *  `on` is engineered against `accent` only — on `dim` it failed
+   *  AA for 5 preset/theme combos (vermilion light 3.95, vermilion
+   *  dark 3.33, cobalt dark 3.42, plum dark 3.85, rose dark 4.26).
+   *  Hover/active CTAs pair bg-accent-dim with text-accent-on-dim;
+   *  every value here is >=4.5:1 against its dim (pinned in
+   *  tests/batch13c-perf-ux.test.ts). */
+  onDim: string;
   subtle: string;
   glow: string;
 }
@@ -42,42 +50,59 @@ export const PAGE_BACKGROUND: Record<AppearanceMode, string> = {
   dark: '#121411',
 };
 
+/**
+ * Batch 14d: worst-case surface accent TEXT sits on per mode — the
+ * darkest light surface (tertiary #DFDCD2) and the lightest dark
+ * surface (elevated #2E322D). Preset text values and custom-accent
+ * derivation are pinned/stepped against these, so AA holds on page,
+ * card and sunken surfaces alike, not just the page background.
+ */
+export const ACCENT_TEXT_WORST_SURFACE: Record<AppearanceMode, string> = {
+  light: '#DFDCD2',
+  dark: '#2E322D',
+};
+
 export const ACCENT_PRESETS: AccentPreset[] = [
   {
     id: 'vermilion',
     name: 'ASCEND Vermilion',
-    light: { accent: '#E44427', dim: '#C7351B', text: '#C7351B', on: '#000000', subtle: '#FDF1EE', glow: 'rgba(228,68,39,0.16)' },
-    dark: { accent: '#EB4E30', dim: '#C7351B', text: '#FF7D66', on: '#171916', subtle: 'rgba(228,68,39,0.15)', glow: 'rgba(235,78,48,0.28)' },
+    // Batch 14d: light text darkened #C7351B -> #B02E16 — the old
+    // shade passed on page/card (4.66/5.31) but failed AA on the
+    // sunken surfaces accent text also sits on (secondary 4.22,
+    // tertiary 3.87). #B02E16: page 5.67, card 6.46, secondary 5.13,
+    // tertiary 4.71 — AA on every light surface, same hue.
+    light: { accent: '#E44427', dim: '#C7351B', text: '#B02E16', on: '#000000', onDim: '#FFFFFF', subtle: '#FDF1EE', glow: 'rgba(228,68,39,0.16)' },
+    dark: { accent: '#EB4E30', dim: '#C7351B', text: '#FF7D66', on: '#171916', onDim: '#FFFFFF', subtle: 'rgba(228,68,39,0.15)', glow: 'rgba(235,78,48,0.28)' },
   },
   {
     id: 'cobalt',
     name: 'Cobalt',
-    light: { accent: '#2563EB', dim: '#1D4ED8', text: '#1D4ED8', on: '#FFFFFF', subtle: '#EFF4FF', glow: 'rgba(37,99,235,0.16)' },
-    dark: { accent: '#3B82F6', dim: '#2563EB', text: '#93C5FD', on: '#171916', subtle: 'rgba(59,130,246,0.15)', glow: 'rgba(59,130,246,0.28)' },
+    light: { accent: '#2563EB', dim: '#1D4ED8', text: '#1D4ED8', on: '#FFFFFF', onDim: '#FFFFFF', subtle: '#EFF4FF', glow: 'rgba(37,99,235,0.16)' },
+    dark: { accent: '#3B82F6', dim: '#2563EB', text: '#93C5FD', on: '#171916', onDim: '#FFFFFF', subtle: 'rgba(59,130,246,0.15)', glow: 'rgba(59,130,246,0.28)' },
   },
   {
     id: 'forest',
     name: 'Forest',
-    light: { accent: '#15803D', dim: '#166534', text: '#166534', on: '#FFFFFF', subtle: '#F0FDF4', glow: 'rgba(21,128,61,0.16)' },
-    dark: { accent: '#4ADE80', dim: '#22C55E', text: '#86EFAC', on: '#052E16', subtle: 'rgba(74,222,128,0.15)', glow: 'rgba(74,222,128,0.28)' },
+    light: { accent: '#15803D', dim: '#166534', text: '#166534', on: '#FFFFFF', onDim: '#FFFFFF', subtle: '#F0FDF4', glow: 'rgba(21,128,61,0.16)' },
+    dark: { accent: '#4ADE80', dim: '#22C55E', text: '#86EFAC', on: '#052E16', onDim: '#052E16', subtle: 'rgba(74,222,128,0.15)', glow: 'rgba(74,222,128,0.28)' },
   },
   {
     id: 'plum',
     name: 'Plum',
-    light: { accent: '#9333EA', dim: '#7E22CE', text: '#7E22CE', on: '#FFFFFF', subtle: '#FAF5FF', glow: 'rgba(147,51,234,0.16)' },
-    dark: { accent: '#C084FC', dim: '#A855F7', text: '#D8B4FE', on: '#2E1065', subtle: 'rgba(192,132,252,0.15)', glow: 'rgba(192,132,252,0.28)' },
+    light: { accent: '#9333EA', dim: '#7E22CE', text: '#7E22CE', on: '#FFFFFF', onDim: '#FFFFFF', subtle: '#FAF5FF', glow: 'rgba(147,51,234,0.16)' },
+    dark: { accent: '#C084FC', dim: '#A855F7', text: '#D8B4FE', on: '#2E1065', onDim: '#000000', subtle: 'rgba(192,132,252,0.15)', glow: 'rgba(192,132,252,0.28)' },
   },
   {
     id: 'teal',
     name: 'Teal',
-    light: { accent: '#0F766E', dim: '#115E59', text: '#115E59', on: '#FFFFFF', subtle: '#F0FDFA', glow: 'rgba(15,118,110,0.16)' },
-    dark: { accent: '#2DD4BF', dim: '#14B8A6', text: '#5EEAD4', on: '#042F2E', subtle: 'rgba(45,212,191,0.15)', glow: 'rgba(45,212,191,0.28)' },
+    light: { accent: '#0F766E', dim: '#115E59', text: '#115E59', on: '#FFFFFF', onDim: '#FFFFFF', subtle: '#F0FDFA', glow: 'rgba(15,118,110,0.16)' },
+    dark: { accent: '#2DD4BF', dim: '#14B8A6', text: '#5EEAD4', on: '#042F2E', onDim: '#042F2E', subtle: 'rgba(45,212,191,0.15)', glow: 'rgba(45,212,191,0.28)' },
   },
   {
     id: 'rose',
     name: 'Rose',
-    light: { accent: '#E11D48', dim: '#BE123C', text: '#BE123C', on: '#FFFFFF', subtle: '#FFF1F2', glow: 'rgba(225,29,72,0.16)' },
-    dark: { accent: '#FB7185', dim: '#F43F5E', text: '#FDA4AF', on: '#4C0519', subtle: 'rgba(251,113,133,0.15)', glow: 'rgba(251,113,133,0.28)' },
+    light: { accent: '#E11D48', dim: '#BE123C', text: '#BE123C', on: '#FFFFFF', onDim: '#FFFFFF', subtle: '#FFF1F2', glow: 'rgba(225,29,72,0.16)' },
+    dark: { accent: '#FB7185', dim: '#F43F5E', text: '#FDA4AF', on: '#4C0519', onDim: '#000000', subtle: 'rgba(251,113,133,0.15)', glow: 'rgba(251,113,133,0.28)' },
   },
 ];
 
@@ -243,9 +268,11 @@ export function deriveCustomAccent(
     }
   }
 
-  // Text: step away from the background until ≥4.5:1.
+  // Text: step away from the background until ≥4.5:1 against the
+  // WORST-CASE surface (Batch 14d), not just the page background —
+  // stepping further only improves the page/card ratios.
   const direction: -1 | 1 = mode === 'light' ? -1 : 1;
-  const text = stepToRatio(accent, bg, 4.5, direction);
+  const text = stepToRatio(accent, ACCENT_TEXT_WORST_SURFACE[mode], 4.5, direction);
 
   // On: white, then near-black (#171916), then pure black — the first
   // that meets ≥4.5:1 against the accent. The spec's two-choice ladder
@@ -270,6 +297,16 @@ export function deriveCustomAccent(
   const dim = accentHsl
     ? hslToHex(accentHsl.h, accentHsl.s, Math.max(0, accentHsl.l - 0.07))
     : accent;
+  // P2-U3: onDim — same ladder as `on`, measured against `dim`.
+  // White-or-pure-black always has a >=4.5 winner (white passes at
+  // luminance <=0.183, black at >=0.175 — the ranges overlap), so
+  // custom accents get an AA hover/active label for any hex.
+  const onDim =
+    (contrastRatio('#FFFFFF', dim) ?? 0) >= 4.5
+      ? '#FFFFFF'
+      : (contrastRatio('#171916', dim) ?? 0) >= 4.5
+        ? '#171916'
+        : '#000000';
   const rgb = hexToRgb(accent);
   const subtle =
     rgb && mode === 'light'
@@ -303,7 +340,7 @@ export function deriveCustomAccent(
     }
   }
 
-  const variant: AccentVariant = { accent, dim, text: chipText, on, subtle, glow };
+  const variant: AccentVariant = { accent, dim, text: chipText, on, onDim, subtle, glow };
   const correctedNote =
     accent.toUpperCase() !== hex.toUpperCase() || chipText.toUpperCase() !== hex.toUpperCase()
       ? `Adjusted for readability — text uses ${chipText}, not ${hex}.`
@@ -389,6 +426,7 @@ export function accentVariantToCssVars(v: AccentVariant): Record<string, string>
     '--accent-hex': v.accent,
     '--accent-text': v.text,
     '--accent-on': v.on,
+    '--accent-on-dim': v.onDim,
     '--accent-subtle': v.subtle,
   };
 }
@@ -404,5 +442,35 @@ export function applyAccentVars(vars: Record<string, string>): void {
   const el = document.documentElement;
   for (const [key, value] of Object.entries(vars)) {
     el.style.setProperty(key, value);
+  }
+}
+
+/**
+ * P2-P5: pre-hydration accent stamp. Accent vars used to apply only
+ * after persist hydration (ClientApp effect), so non-vermilion
+ * users saw a vermilion flash on the AppShell tab bar. theme-init.js
+ * runs before paint but is a static file — duplicating the preset
+ * table + custom-accent derivation there would drift. Instead the
+ * resolver caches BOTH modes' resolved vars here whenever the
+ * accent is applied, and theme-init stamps the set matching the
+ * resolved appearance mode. First load after install/upgrade has
+ * no cache and keeps the old one-time flash; every later load is
+ * stamped. theme-init allowlists keys/values before stamping.
+ */
+export const ACCENT_VARS_CACHE_KEY = 'ascend_accent_vars';
+
+export function cacheAccentVarsForBoot(
+  theme: AccentThemeId,
+  customHex: string | null,
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const payload = {
+      light: accentVariantToCssVars(resolveAccentVariant(theme, customHex, 'light')),
+      dark: accentVariantToCssVars(resolveAccentVariant(theme, customHex, 'dark')),
+    };
+    window.localStorage.setItem(ACCENT_VARS_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // Storage blocked/full — boot stamp is best-effort cosmetics.
   }
 }

@@ -11,10 +11,13 @@
  * the guest quota, exactly as before.
  */
 
-import { getSupabase } from './supabase/client';
+// PERF-4: dynamic import — a static import here pulled
+// @supabase/supabase-js into the initial bundle via coach-engine,
+// paid by every guest. The client loads on first AI call instead.
 
 export async function getAiAuthHeaders(): Promise<Record<string, string>> {
   try {
+    const { getSupabase } = await import('./supabase/client');
     const supabase = getSupabase();
     if (!supabase) return {};
     const {

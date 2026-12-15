@@ -82,7 +82,7 @@ export default function FitnessGoalsScreen({
         </div>
 
         {/* 5 Multi-Select Cards in exact order */}
-        <div className="space-y-3" role="group" aria-label="Fitness goals">
+        <div className="space-y-3" role="group" aria-label={t('onboarding.fitnessGoalsGroup')}>
           {GOAL_OPTIONS.map((item) => {
             const isSelected = selectedGoals.includes(item.id);
             const Icon = item.icon;
@@ -114,7 +114,7 @@ export default function FitnessGoalsScreen({
                     <h2 className="text-sm font-bold text-text-primary leading-snug">
                       {item.title}
                     </h2>
-                    <p className="text-2xs text-text-muted leading-snug mt-0.5">
+                    <p className="text-xs text-text-muted leading-snug mt-0.5">
                       {item.subtitle}
                     </p>
                   </div>
@@ -142,7 +142,7 @@ export default function FitnessGoalsScreen({
         <button
           type="button"
           onClick={onContinue}
-          className="w-full py-4 px-6 rounded-xl bg-accent hover:bg-accent-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all shadow-md cursor-pointer text-center"
+          className="w-full py-4 px-6 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all shadow-md cursor-pointer text-center"
         >
           {t('common.continue')}
         </button>
@@ -151,9 +151,9 @@ export default function FitnessGoalsScreen({
           <button
             type="button"
             onClick={onSkip}
-            className="text-xs text-text-muted hover:text-text-primary transition-colors cursor-pointer py-1"
+            className="text-xs text-text-muted hover:text-text-primary transition-colors cursor-pointer min-h-[44px] inline-flex items-center px-2"
           >
-            Skip for now
+            {t('common.skipForNow')}
           </button>
         </div>
       </div>

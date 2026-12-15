@@ -8,8 +8,7 @@
  * that everywhere with the same shape:
  *   1. One plain line: what the permission is for.
  *   2. Native: an "Open Settings" button deep-linking to this app's
- *      system App-info page (or a caller-provided settings action —
- *      Health Connect has its own settings screen).
+ *      system App-info page (or a caller-provided settings action).
  *      Web/PWA: the manual path as text instead — no dead button.
  *   3. "Try again" when re-requesting can still do something
  *      (caller supplies onRetry; omit it where it can't).
@@ -22,30 +21,25 @@ import { AlertCircle, RotateCcw, Settings } from 'lucide-react';
 import { useTranslation, type StringKey } from '@/lib/i18n';
 import { isNativeApp, openAppSettings } from '@/lib/app-settings';
 
-export type PermissionKind = 'notifications' | 'microphone' | 'camera' | 'health';
+export type PermissionKind = 'notifications' | 'microphone' | 'camera';
 
 const WHY_KEY: Record<PermissionKind, StringKey> = {
   notifications: 'perm.notificationsWhy',
   microphone: 'perm.microphoneWhy',
   camera: 'perm.cameraWhy',
-  health: 'perm.healthWhy',
 };
 
 const WEB_PATH_KEY: Record<PermissionKind, StringKey> = {
   notifications: 'perm.notificationsWebPath',
   microphone: 'perm.microphoneWebPath',
   camera: 'perm.cameraWebPath',
-  health: 'perm.healthWebPath',
 };
 
 export interface PermissionHelpProps {
   permission: PermissionKind;
   /** Re-request / retry action, when one can still help. */
   onRetry?: () => void;
-  /**
-   * Override for the settings action (e.g. Health Connect opens its
-   * own settings screen, not App-info). Defaults to App-info.
-   */
+  /** Override for the settings action. Defaults to App-info. */
   onOpenSettings?: () => void | Promise<void>;
   /** Test/embedding override; defaults to the real platform check. */
   isNative?: boolean;
@@ -75,9 +69,9 @@ export default function PermissionHelp({
       data-testid={`permission-help-${permission}`}
       className={`p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2 ${className}`}
     >
-      <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+      <AlertCircle className="w-4 h-4 text-amber-800 dark:text-amber-400 shrink-0 mt-0.5" />
       <div className="flex-1 min-w-0 space-y-2">
-        <div className="text-2xs text-amber-200 leading-relaxed">
+        <div className="text-xs text-amber-200 leading-relaxed">
           <span className="font-bold block">{t('perm.title')}</span>
           <span>{t(WHY_KEY[permission])}</span>{' '}
           {!native && <span>{t(WEB_PATH_KEY[permission])}</span>}
@@ -88,7 +82,7 @@ export default function PermissionHelp({
               <button
                 type="button"
                 onClick={handleOpenSettings}
-                className="btn-primary shrink-0 text-2xs px-3 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5"
+                className="btn-primary shrink-0 text-xs px-3 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5"
               >
                 <Settings className="w-3.5 h-3.5" />
                 {t('perm.openSettings')}
@@ -98,7 +92,7 @@ export default function PermissionHelp({
               <button
                 type="button"
                 onClick={onRetry}
-                className="shrink-0 text-2xs px-3 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5 rounded-lg bg-bg-secondary border border-border text-text-primary hover:bg-bg-secondary/80 transition-colors"
+                className="shrink-0 text-xs px-3 py-1.5 font-bold min-h-[44px] cursor-pointer inline-flex items-center gap-1.5 rounded-lg bg-bg-secondary border border-border text-text-primary hover:bg-bg-secondary/80 transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 {t('perm.tryAgain')}
