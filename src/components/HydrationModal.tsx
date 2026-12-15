@@ -164,7 +164,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
             onClick={() => setSelectedDay('today')}
             className={`flex-1 py-1.5 rounded-xl font-bold transition-all text-center flex items-center justify-center gap-1.5 ${
               selectedDay === 'today'
-                ? 'bg-sky-500 text-white shadow-xs'
+                ? 'bg-sky-500 text-black shadow-xs'
                 : 'text-text-muted hover:text-text-primary'
             }`}
           >
@@ -176,7 +176,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
             onClick={() => setSelectedDay('yesterday')}
             className={`flex-1 py-1.5 rounded-xl font-bold transition-all text-center flex items-center justify-center gap-1.5 ${
               selectedDay === 'yesterday'
-                ? 'bg-sky-500 text-white shadow-xs'
+                ? 'bg-sky-500 text-black shadow-xs'
                 : 'text-text-muted hover:text-text-primary'
             }`}
           >
@@ -188,7 +188,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
         {/* Target & Current Progress Display */}
         <div className="card p-4 bg-gradient-to-br from-bg-card to-sky-500/5 border border-sky-500/20 space-y-3">
           <div className="flex items-baseline justify-between">
-            <span className="section-title text-[0.625rem] text-sky-600 block mb-0">
+            <span className="section-title text-2xs text-sky-600 block mb-0">
               {selectedDay === 'today' ? t('hydration.todayTarget') : t('hydration.yesterdayTarget')}
             </span>
             <span className="text-xs font-semibold text-text-muted">
@@ -218,7 +218,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                 style={{ width: `${pct}%` }}
               />
             </div>
-            <div className="flex justify-between items-center text-[0.625rem] text-text-muted font-mono font-medium">
+            <div className="flex justify-between items-center text-2xs text-text-muted font-mono font-medium">
               <span>0 ml</span>
               <span>{t('hydration.saturated', { pct })}</span>
               <span>{formatWater(currentTargetMl)}</span>
@@ -228,7 +228,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
 
         {/* 1-Tap Quick Log Strip */}
         <div className="space-y-1.5">
-          <span className="text-[0.625rem] uppercase font-bold text-text-muted tracking-wider block px-1">
+          <span className="text-2xs uppercase font-bold text-text-muted tracking-wider block px-1">
             {t('hydration.quickLog')}
           </span>
           <div className="grid grid-cols-4 gap-2">
@@ -242,7 +242,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                 <span className="text-xs group-hover:text-sky-600 block leading-tight">
                   +{amt}
                 </span>
-                <span className="text-[0.625rem] text-text-muted font-normal">ml</span>
+                <span className="text-2xs text-text-muted font-normal">ml</span>
               </button>
             ))}
           </div>
@@ -295,7 +295,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
 
           {showConfig && (
             <div className="mt-3 p-3 rounded-xl bg-bg-secondary space-y-3 text-xs animate-fade-in">
-              <div className="flex items-center justify-between">
+              <label className="flex items-center justify-between min-h-[44px] cursor-pointer">
                 <div>
                   <span className="font-semibold text-text-primary block">{t('hydration.hotEnv')}</span>
                   <span className="text-[0.6875rem] text-text-muted">{t('hydration.hotEnvHint')}</span>
@@ -304,11 +304,12 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                   type="checkbox"
                   checked={isHotEnvironment}
                   onChange={(e) => setIsHotEnvironment(e.target.checked)}
-                  className="rounded border-border text-accent focus:ring-accent w-4 h-4"
+                  aria-label={t('hydration.hotEnv')}
+                  className="rounded border-border text-accent focus:ring-accent w-5 h-5 shrink-0"
                 />
-              </div>
+              </label>
 
-              <div className="flex items-center justify-between">
+              <label className="flex items-center justify-between min-h-[44px] cursor-pointer">
                 <div>
                   <span className="font-semibold text-text-primary block">{t('hydration.manualTarget')}</span>
                   <span className="text-[0.6875rem] text-text-muted">{t('hydration.manualTargetHint')}</span>
@@ -317,9 +318,10 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                   type="checkbox"
                   checked={isCustom}
                   onChange={(e) => setIsCustom(e.target.checked)}
-                  className="rounded border-border text-accent focus:ring-accent w-4 h-4"
+                  aria-label={t('hydration.manualTarget')}
+                  className="rounded border-border text-accent focus:ring-accent w-5 h-5 shrink-0"
                 />
-              </div>
+              </label>
 
               {isCustom && (
                 <div className="space-y-1">
@@ -327,6 +329,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                     {t('hydration.dailyTargetMl')}
                   </label>
                   <input
+                    aria-label={t('hydration.dailyTargetMl')}
                     type="number"
                     min="1000"
                     max="8000"
@@ -353,7 +356,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
         {/* Log Batches */}
         {waterBatches.length > 0 && (
           <div className="border-t border-border pt-3 space-y-2">
-            <span className="text-[0.625rem] uppercase font-bold text-text-muted tracking-wider block">
+            <span className="text-2xs uppercase font-bold text-text-muted tracking-wider block">
               {selectedDay === 'today' ? t('hydration.todayEntries') : t('hydration.yesterdayEntries')} ({waterBatches.length})
             </span>
             <div className="max-h-28 overflow-y-auto space-y-1 text-xs pr-1">

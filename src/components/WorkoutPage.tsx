@@ -3029,16 +3029,16 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               <Dumbbell className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-sm font-bold text-text-primary">Your journey starts here.</p>
+              <p className="text-sm font-bold text-text-primary">{t('train.historyEmptyTitle')}</p>
               <p className="text-xs text-text-muted mt-1 max-w-xs mx-auto">
-                Completed training sessions, logged sets, and volume metrics will appear here.
+                {t('train.historyEmptyBody')}
               </p>
             </div>
           </div>
         ) : filteredWorkouts.length === 0 && historyFilter.trim() !== '' ? (
           <div className="card text-center py-6 px-4 space-y-1 text-text-muted text-xs">
-            <p className="font-semibold text-text-primary">No workouts found</p>
-            <p>No logged sessions matched &ldquo;{historyFilter}&rdquo;.</p>
+            <p className="font-semibold text-text-primary">{t('train.historyNoMatchTitle')}</p>
+            <p>{t('train.historyNoMatchBody', { filter: historyFilter })}</p>
           </div>
         ) : (
           <div className="flex flex-col gap-3">
@@ -3205,7 +3205,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                                   onAction: () => useStore.getState().insertWorkoutAt(snapshot, workoutIndex),
                                 });
                               }}
-                              className="min-h-[44px] px-3 py-2 bg-danger text-white rounded text-xs font-semibold hover:bg-danger/90 transition-colors"
+                              className="min-h-[44px] px-3 py-2 bg-danger text-danger-on rounded text-xs font-semibold hover:bg-danger/90 transition-colors"
                             >
                               Yes, Delete
                             </button>

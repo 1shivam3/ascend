@@ -241,9 +241,17 @@ describe('useModalA11y hook', () => {
   function mount(isOpen: boolean, onClose = vi.fn()) {
     const ref = { current: container };
     const result = useModalA11y(ref as never, isOpen, onClose);
-    // Run the captured effects in order: [onClose-ref sync, main effect].
+    // Run the captured effects in order: [onClose-ref sync, main
+    // effect, keyboard-scroll (UX-10)]. Cleanup runs every effect's
+    // cleanup, like React unmount.
     const cleanups = mockState.effects.map((fn) => fn());
-    return { result, onClose, cleanup: cleanups[cleanups.length - 1] as () => void };
+    return {
+      result,
+      onClose,
+      cleanup: () => {
+        for (const c of cleanups) if (typeof c === 'function') (c as () => void)();
+      },
+    };
   }
 
   it('provides dialog props', () => {

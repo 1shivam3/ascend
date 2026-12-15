@@ -67,8 +67,8 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | PERF-3 | HIGH | 9 | FIXED-VERIFIED | Debounced persist (src/lib/debounced-persist.ts): trailing 400 ms, max-wait 2 s, stringify+write deferred; flush on pagehide/beforeunload/visibility-hidden + addWorkout/import; cancel on purge/import-blob/logout; purge-marker abort for pre-purge pending writes (B1b class); getItem reads disk + cancels pending (follower takeover). 8 new tests; quota/purge/FUNC-12 tests updated to flush boundary. |
 | PERF-4 | HIGH | 9 | FIXED-VERIFIED | useSupabaseSync lazy shell: engine+supabase-js dynamic-imported only with session evidence (sb-*-auth-token / OAuth callback) or explicit auth action; ai-client-auth dynamic; page init gated; Settings idle-preload gated. Measured: initial JS 2,070,411→1,683,574 B raw (−387 KB), gzip 597,999→496,407 B; supabase-js chunk 244,045 B + sync engine chunk lazy-only (gotrue/GoTrueClient/pendingMergeChoiceFor absent from initial set). |
 | PERF-6 | HIGH | 9 | FIXED-VERIFIED | ElapsedTimer leaf owns 1 s tick; root elapsed state/interval removed; sessionStats duration derived from sessionStartTime, refreshed on finish-modal open; finish recomputes (J2.3). Rest-timer tick still at root (useRestTimer owns chime/scheduling) — remainder noted. |
-| UX-1 | HIGH | 10 | OPEN | |
-| UX-2 | HIGH | 10 | OPEN | |
+| UX-1 | HIGH | 10 | FIXED-NEEDS-DEVICE | Capacitor backButton listener -> handlers -> closeTopmostModal (all useModalA11y modals) -> stack/home/double-back exit; onboarding step handler; decideBackAction + stack tests |
+| UX-2 | HIGH | 10 | FIXED-VERIFIED | chalk-on-dim override removed; preset accent/on tokens all ≥4.5 (dark 4.77-8.55); batch10 contrast tests |
 | AND-10 | MEDIUM | 11 | FIXED-VERIFIED | SW registration skipped on native (ServiceWorkerRegister Capacitor guard); native export contains no sw.js. |
 | AND-11 | MEDIUM | 11 | OPEN | |
 | AND-12 | MEDIUM | 11 | OPEN | |
@@ -149,15 +149,15 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | SEC-4 | MEDIUM | 11 | FIXED-VERIFIED | No remote code in native shell: server.url removed, webDir=out, no allowNavigation (OAuth via system browser). |
 | SEC-5 | MEDIUM | 11 | OPEN | |
 | SEC-6 | MEDIUM | 11 | OPEN | |
-| UX-10 | MEDIUM | 11 | OPEN | |
-| UX-11 | MEDIUM | 11 | OPEN | |
-| UX-3 | MEDIUM | 11 | OPEN | |
-| UX-4 | MEDIUM | 11 | OPEN | |
-| UX-5 | MEDIUM | 11 | OPEN | |
-| UX-6 | MEDIUM | 11 | OPEN | |
-| UX-7 | MEDIUM | 11 | OPEN | |
-| UX-8 | MEDIUM | 11 | OPEN | |
-| UX-9 | MEDIUM | 11 | OPEN | |
+| UX-10 | MEDIUM | 11 | FIXED-NEEDS-DEVICE | useKeyboardScrollIntoView inherited via useModalA11y by every modal/sheet |
+| UX-11 | MEDIUM | 11 | FIXED-VERIFIED | --info per-theme tokens (6.70/5.88 light, 8.30/10.27 dark), tailwind wired |
+| UX-3 | MEDIUM | 11 | FIXED-VERIFIED | black labels on emerald/sky/WhatsApp/sage (5.35-8.28:1); --danger-on token both themes |
+| UX-4 | MEDIUM | 11 | FIXED-VERIFIED | Chip min-h-44, btn-ghost/danger 44, btn-circle 44, heatmap filter chips 44 |
+| UX-5 | MEDIUM | 11 | OPEN | confirmed sites fixed (Hydration checkboxes label+44px row, Barcode macros, Creatine, DataVault file inputs, FriendChallenges); 65-site sweep remainder for Batch 11 |
+| UX-6 | MEDIUM | 11 | FIXED-VERIFIED | WorkoutDetailsView tokenized (hero-on-photo hexes kept), strings i18n en+hi |
+| UX-7 | MEDIUM | 11 | FIXED-VERIFIED | Train history empty states i18n en+hi |
+| UX-8 | MEDIUM | 11 | OPEN | 10px eliminated (86 sites -> text-2xs 11px, grep 0); 1058 text-2xs promotion audit remains Batch 11 |
+| UX-9 | MEDIUM | 11 | FIXED-VERIFIED | heatmap cells min-h-44, future-day opacity /60, month arrows 44px |
 | AND-14 | LOW | 12 | OPEN | |
 | AND-15 | LOW | 12 | OPEN | |
 | AND-16 | LOW | 12 | OPEN | |
@@ -219,7 +219,7 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | SEC-9 | LOW | 12 | FIXED-VERIFIED (early) | MalformedJsonBodyError typed 400 in all readJsonBodyWithLimit routes; test-pinned. |
 | UX-12 | LOW | 12 | OPEN | |
 | UX-13 | LOW | 12 | OPEN | |
-| UX-14 | LOW | 12 | OPEN | |
+| UX-14 | LOW | 12 | FIXED-NEEDS-DEVICE | .page padding-top consumes safe-area-inset-top (early, Batch 10) |
 | UX-15 | LOW | 12 | OPEN | |
 | UX-16 | LOW | 12 | OPEN | |
 | UX-17 | LOW | 12 | OPEN | |

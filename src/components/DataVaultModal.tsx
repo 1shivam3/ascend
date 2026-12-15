@@ -458,7 +458,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
                 >
                   <Download className="w-5 h-5 text-accent" />
                   <span className="text-xs font-semibold text-text-primary">{t('vault.downloadBackup')}</span>
-                  <span className="text-[0.625rem] text-text-muted font-mono">{t('vault.saveJson')}</span>
+                  <span className="text-2xs text-text-muted font-mono">{t('vault.saveJson')}</span>
                 </button>
 
                 <button
@@ -468,12 +468,13 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
                 >
                   <Upload className="w-5 h-5 text-emerald-400" />
                   <span className="text-xs font-semibold text-text-primary">{t('vault.restoreBackup')}</span>
-                  <span className="text-[0.625rem] text-text-muted font-mono">{t('vault.uploadJson')}</span>
+                  <span className="text-2xs text-text-muted font-mono">{t('vault.uploadJson')}</span>
                 </button>
               </div>
 
               <input
                 ref={fileInputRef}
+                aria-label={t('vault.restoreBackup')}
                 type="file"
                 accept=".json,application/json"
                 onChange={handleFileChange}
@@ -521,6 +522,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
               </button>
               <input
                 ref={csvFileInputRef}
+                aria-label={t('vault.uploadCsv')}
                 type="file"
                 accept=".csv,text/csv,text/plain"
                 onChange={handleCSVFileChange}

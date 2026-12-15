@@ -224,7 +224,7 @@ export default function WorkoutHeatmap({
               type="button"
               onClick={prevMonth}
               aria-label={t('homeMatrix.prevMonth')}
-              className="p-1 rounded-lg hover:bg-bg-secondary text-text-muted hover:text-text-primary transition-colors"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg hover:bg-bg-secondary text-text-muted hover:text-text-primary transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -232,7 +232,7 @@ export default function WorkoutHeatmap({
               type="button"
               onClick={nextMonth}
               aria-label={t('homeMatrix.nextMonth')}
-              className="p-1 rounded-lg hover:bg-bg-secondary text-text-muted hover:text-text-primary transition-colors"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg hover:bg-bg-secondary text-text-muted hover:text-text-primary transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -245,7 +245,7 @@ export default function WorkoutHeatmap({
         <button
           type="button"
           onClick={() => setActiveFilter('all')}
-          className={`px-2.5 py-1 rounded-lg font-bold transition-all shrink-0 ${
+          className={`px-2.5 py-1 min-h-[44px] inline-flex items-center rounded-lg font-bold transition-all shrink-0 ${
             activeFilter === 'all'
               ? 'bg-accent text-accent-on shadow-xs'
               : 'bg-bg-secondary text-text-secondary hover:text-text-primary'
@@ -256,7 +256,7 @@ export default function WorkoutHeatmap({
         <button
           type="button"
           onClick={() => setActiveFilter('gym')}
-          className={`px-2.5 py-1 rounded-lg font-bold transition-all shrink-0 flex items-center gap-1 ${
+          className={`px-2.5 py-1 min-h-[44px] rounded-lg font-bold transition-all shrink-0 flex items-center gap-1 ${
             activeFilter === 'gym'
               ? 'bg-[#FF6A1A] text-black shadow-xs'
               : 'bg-bg-secondary text-text-secondary hover:text-text-primary'
@@ -268,7 +268,7 @@ export default function WorkoutHeatmap({
         <button
           type="button"
           onClick={() => setActiveFilter('water')}
-          className={`px-2.5 py-1 rounded-lg font-bold transition-all shrink-0 flex items-center gap-1 ${
+          className={`px-2.5 py-1 min-h-[44px] rounded-lg font-bold transition-all shrink-0 flex items-center gap-1 ${
             activeFilter === 'water'
               ? 'bg-sky-600 text-black shadow-xs'
               : 'bg-bg-secondary text-text-secondary hover:text-text-primary'
@@ -280,7 +280,7 @@ export default function WorkoutHeatmap({
         <button
           type="button"
           onClick={() => setActiveFilter('creatine')}
-          className={`px-2.5 py-1 rounded-lg font-bold transition-all shrink-0 flex items-center gap-1 ${
+          className={`px-2.5 py-1 min-h-[44px] rounded-lg font-bold transition-all shrink-0 flex items-center gap-1 ${
             activeFilter === 'creatine'
               ? 'bg-[#F5B301] text-black shadow-xs'
               : 'bg-bg-secondary text-text-secondary hover:text-text-primary'
@@ -292,7 +292,7 @@ export default function WorkoutHeatmap({
         <button
           type="button"
           onClick={() => setActiveFilter('protein')}
-          className={`px-2.5 py-1 rounded-lg font-bold transition-all shrink-0 flex items-center gap-1 ${
+          className={`px-2.5 py-1 min-h-[44px] rounded-lg font-bold transition-all shrink-0 flex items-center gap-1 ${
             activeFilter === 'protein'
               ? 'bg-[#22C55E] text-black shadow-xs'
               : 'bg-bg-secondary text-text-secondary hover:text-text-primary'
@@ -306,7 +306,7 @@ export default function WorkoutHeatmap({
       {/* ── View Mode: Calendar Grid ────────────────────────────────────────── */}
       {viewMode === 'calendar' ? (
         <div className="space-y-1.5">
-          <div className="grid grid-cols-7 gap-1 text-center font-mono text-[0.625rem] text-text-muted font-bold">
+          <div className="grid grid-cols-7 gap-1 text-center font-mono text-2xs text-text-muted font-bold">
             {weekdayNames(language, 'short').map((d) => (
               <span key={d}>{d}</span>
             ))}
@@ -346,19 +346,19 @@ export default function WorkoutHeatmap({
                   type="button"
                   aria-label={t('heat.cellSummary', { date: dateStr, done: totalHabitsDone })}
                   onClick={() => setSelectedDate(isSelected ? null : dateStr)}
-                  className={`aspect-square rounded-xl flex flex-col items-center justify-between p-1 text-xs font-mono transition-all duration-150 relative select-none border ${
+                  className={`aspect-square min-h-[44px] rounded-xl flex flex-col items-center justify-between p-1 text-xs font-mono transition-all duration-150 relative select-none border ${
                     activeFilter !== 'all'
                       ? isHabitDone
                         ? 'bg-emerald-500 text-black font-bold border-transparent'
                         : isFuture
-                        ? 'bg-bg-secondary/40 text-text-muted/40 border-transparent'
+                        ? 'bg-bg-secondary/40 text-text-muted/60 border-transparent'
                         : 'bg-bg-secondary text-text-secondary border-border/50'
                       : totalHabitsDone >= 3
                       ? 'bg-emerald-500/15 border-emerald-500/40 text-text-primary font-bold'
                       : totalHabitsDone >= 1
                       ? 'bg-bg-secondary text-text-primary border-border/70'
                       : isFuture
-                      ? 'bg-bg-secondary/30 text-text-muted/40 border-transparent'
+                      ? 'bg-bg-secondary/30 text-text-muted/60 border-transparent'
                       : 'bg-bg-secondary/70 text-slate-700 dark:text-slate-200 border-border/60 hover:border-border-hover'
                   } ${
                     isToday
@@ -441,7 +441,7 @@ export default function WorkoutHeatmap({
                 {formatDateShort(selectedDate, language === 'hi' ? 'hi-IN' : 'en-US', { weekday: true })}
               </span>
               {selectedDate === todayStr && (
-                <span className="px-1.5 py-0.5 rounded text-[0.625rem] bg-accent/15 text-accent-text font-bold">
+                <span className="px-1.5 py-0.5 rounded text-2xs bg-accent/15 text-accent-text font-bold">
                   {t('sched.today')}
                 </span>
               )}
@@ -474,7 +474,7 @@ export default function WorkoutHeatmap({
                   : { text: t('heat.rest'), cls: 'text-text-muted' };
 
                 return (
-                  <span className={`font-bold text-[0.625rem] px-1.5 py-0.5 rounded ${status.cls}`}>
+                  <span className={`font-bold text-2xs px-1.5 py-0.5 rounded ${status.cls}`}>
                     {status.text}
                   </span>
                 );
@@ -487,7 +487,7 @@ export default function WorkoutHeatmap({
                 <Droplet className="w-3.5 h-3.5 text-sky-500" />
                 <span className="font-semibold text-text-primary">{t('heat.hydration')}</span>
               </div>
-              <span className="font-bold text-[0.625rem] text-sky-600">
+              <span className="font-bold text-2xs text-sky-600">
                 {formatWater(selectedWater)}
               </span>
             </div>
@@ -499,7 +499,7 @@ export default function WorkoutHeatmap({
                 <span className="font-semibold text-text-primary">{t('heat.creatine')}</span>
               </div>
               <span
-                className={`font-bold text-[0.625rem] px-1.5 py-0.5 rounded ${
+                className={`font-bold text-2xs px-1.5 py-0.5 rounded ${
                   selectedCreatine?.taken
                     ? 'bg-amber-500/10 text-amber-600'
                     : 'text-text-muted'
@@ -515,7 +515,7 @@ export default function WorkoutHeatmap({
                 <UtensilsCrossed className="w-3.5 h-3.5 text-orange-500" />
                 <span className="font-semibold text-text-primary">{t('heat.protein')}</span>
               </div>
-              <span className="font-bold text-[0.625rem] text-orange-600">
+              <span className="font-bold text-2xs text-orange-600">
                 {selectedProtein}g / {proteinTargetG}g
               </span>
             </div>

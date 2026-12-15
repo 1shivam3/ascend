@@ -5,6 +5,8 @@ import { useToast } from '@/components/ui/Toast';
 import { useTranslation } from '@/lib/i18n';
 import { useStore } from '@/lib/store';
 import { consumeBootSessionFlag, decideBootTab, hasBootSessionFlag } from '@/lib/boot-home';
+import { closeTopmostModal } from '@/lib/use-modal-a11y';
+import { Capacitor } from '@capacitor/core';
 
 export type TabId = 'home' | 'workout' | 'progress' | 'meals' | 'prs' | 'profile' | 'settings';
 export type ProgressTabId = 'overview' | 'strength' | 'prs' | 'bodyweight' | 'training';
@@ -52,6 +54,26 @@ export function buildTabUrl(tab: TabId, progressTab?: ProgressTabId): string {
   } catch {
     return tab === 'home' ? '/' : `/?tab=${tab}`;
   }
+}
+
+/**
+ * UX-1: pure back-press routing decision, shared by the popstate
+ * handler, in-app goBack(), and the Capacitor hardware-back listener.
+ * `handled` = a registered handler or the topmost modal consumed it.
+ * At root Home, a second press within 2s exits; the first prompts.
+ */
+export type BackAction = 'handled' | 'pop-stack' | 'go-home' | 'exit' | 'prompt-exit';
+export function decideBackAction(input: {
+  handled: boolean;
+  stackLength: number;
+  activeTab: TabId;
+  now: number;
+  lastBackPressAt: number;
+}): BackAction {
+  if (input.handled) return 'handled';
+  if (input.stackLength > 1) return 'pop-stack';
+  if (input.activeTab !== 'home') return 'go-home';
+  return input.now - input.lastBackPressAt < 2000 ? 'exit' : 'prompt-exit';
 }
 
 const VALID_TABS: readonly string[] = ['home', 'workout', 'progress', 'meals', 'prs', 'profile', 'settings'];
@@ -361,8 +383,9 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
 
   // In-app Go Back action
   const goBack = useCallback(() => {
-    // 1. Run custom registered handlers (modals, sub-views, drawers)
-    if (runBackHandlers()) {
+    // 1. Run custom registered handlers (modals, sub-views, drawers),
+    // then the topmost modal/sheet (UX-1 central coverage).
+    if (runBackHandlers() || closeTopmostModal()) {
       return;
     }
 
@@ -432,7 +455,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
 
       try {
         // 1. Check if an active modal / sheet / subview consumes the back action
-        if (runBackHandlers()) {
+        if (runBackHandlers() || closeTopmostModal()) {
           // Re-push current state to compensate for the browser pop
           try {
             const currentUrl = buildTabUrl(activeTabRef.current);
@@ -497,6 +520,72 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
       window.removeEventListener('popstate', handlePopState);
     };
   }, [runBackHandlers, toast]);
+
+  // UX-1: Android hardware back. Capacitor intercepts the button when
+  // a backButton listener exists; without one, a fresh launch to Home
+  // (single history entry) exited the app even with a modal open, and
+  // the double-back prompt was unreachable. Route through the same
+  // chain as popstate: registered handlers -> topmost modal -> tab
+  // stack -> home -> double-back exit. FIXED-NEEDS-DEVICE.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let removed = false;
+    let handle: { remove: () => Promise<void> } | undefined;
+    void import('@capacitor/app').then(({ App }) => {
+      if (removed) return;
+      void App.addListener('backButton', () => {
+        const action = decideBackAction({
+          handled: runBackHandlers() || closeTopmostModal(),
+          stackLength: historyStackRef.current.length,
+          activeTab: activeTabRef.current,
+          now: Date.now(),
+          lastBackPressAt: lastBackPressRef.current,
+        });
+        if (action === 'handled') return;
+        if (action === 'pop-stack') {
+          const nextStack = historyStackRef.current.slice(0, -1);
+          const prevTab = nextStack[nextStack.length - 1] || 'home';
+          setHistoryStack(nextStack);
+          setActiveTab(prevTab);
+          try {
+            window.history.replaceState(
+              { tab: prevTab, stackDepth: nextStack.length },
+              '',
+              buildTabUrl(prevTab),
+            );
+            persistActiveTab(prevTab);
+          } catch {}
+          return;
+        }
+        if (action === 'go-home') {
+          setHistoryStack(['home']);
+          setActiveTab('home');
+          try {
+            window.history.replaceState(
+              { tab: 'home', root: true, stackDepth: 1 },
+              '',
+              buildTabUrl('home'),
+            );
+            persistActiveTab('home');
+          } catch {}
+          return;
+        }
+        if (action === 'exit') {
+          void App.exitApp();
+          return;
+        }
+        lastBackPressRef.current = Date.now();
+        toast.info(t('toast.pressBackAgain'), t('toast.titleApp'));
+      }).then((h) => {
+        handle = h;
+        if (removed) void h.remove();
+      });
+    });
+    return () => {
+      removed = true;
+      void handle?.remove();
+    };
+  }, [runBackHandlers, toast, t]);
 
   // Returning from the background (app switcher / screen off) never moves
   // the user: they resume exactly on the tab they left, however long they

@@ -120,7 +120,7 @@ export default function PlateCalculatorModal({
                       : 'bg-bg-elevated border-border text-text-secondary hover:text-text-primary'
                   }`}
                 >
-                  <span className="text-[0.625rem] text-text-muted">{t('plates.bestSet')}</span>
+                  <span className="text-2xs text-text-muted">{t('plates.bestSet')}</span>
                   <span className="font-bold">{bestSetWeight} {unit}</span>
                 </button>
               )}
@@ -134,7 +134,7 @@ export default function PlateCalculatorModal({
                       : 'bg-bg-elevated border-border text-text-secondary hover:text-text-primary'
                   }`}
                 >
-                  <span className="text-[0.625rem] text-text-muted">{t('plates.target1rm')}</span>
+                  <span className="text-2xs text-text-muted">{t('plates.target1rm')}</span>
                   <span className="font-bold">{milestoneWeight} {unit}</span>
                 </button>
               )}

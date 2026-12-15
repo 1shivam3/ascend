@@ -777,7 +777,7 @@ export default function LogPastWorkoutModal({
                     {/* Sets Table */}
                     <div className="space-y-2">
                       {/* Table Column Labels */}
-                      <div className="grid grid-cols-12 gap-2 text-[0.625rem] font-mono font-semibold uppercase text-text-muted px-1">
+                      <div className="grid grid-cols-12 gap-2 text-2xs font-mono font-semibold uppercase text-text-muted px-1">
                         <span className="col-span-1 text-center">#</span>
                         <span className="col-span-5 text-center">{isBW ? t('lp.added', { unit: userUnit }) : t('lp.load', { unit: userUnit })}</span>
                         <span className="col-span-3 text-center">{t('lp.reps')}</span>
@@ -891,7 +891,7 @@ export default function LogPastWorkoutModal({
                               key={delta}
                               type="button"
                               onClick={() => handleAdjustWeight(exIdx, ex.sets.length - 1, delta)}
-                              className="px-2 py-0.5 rounded-lg bg-bg-secondary hover:bg-bg-tertiary border border-border/60 text-text-secondary hover:text-text-primary text-[0.625rem] font-mono font-bold active:scale-95 transition-all cursor-pointer"
+                              className="px-2 py-0.5 rounded-lg bg-bg-secondary hover:bg-bg-tertiary border border-border/60 text-text-secondary hover:text-text-primary text-2xs font-mono font-bold active:scale-95 transition-all cursor-pointer"
                             >
                               {delta > 0 ? `+${delta}` : delta}
                             </button>

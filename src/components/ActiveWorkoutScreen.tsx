@@ -2206,7 +2206,7 @@ export default function ActiveWorkoutScreen({
             onClick={() => setIsFinishModalOpen(true)}
             className={
               allSetsDone
-                ? 'px-2.5 py-1.5 min-h-[44px] rounded-lg bg-emerald-500 hover:bg-emerald-600 border border-transparent text-white font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-md shadow-emerald-500/20'
+                ? 'px-2.5 py-1.5 min-h-[44px] rounded-lg bg-emerald-500 hover:bg-emerald-600 border border-transparent text-black font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-md shadow-emerald-500/20'
                 : 'px-2.5 py-1.5 min-h-[44px] rounded-lg bg-bg-secondary hover:bg-emerald-500/15 border border-border/80 hover:border-emerald-500/40 text-text-secondary hover:text-emerald-400 font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer'
             }
             title={t('workout.finishWorkout')}
@@ -3222,7 +3222,7 @@ export default function ActiveWorkoutScreen({
                       onClick={() => handleToggleSetComplete(sIdx)}
                       className={`w-11 h-11 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shrink-0 transition-all active:scale-95 ${
                         isActiveSetCompleted(set)
-                          ? 'bg-emerald-500 text-white shadow-sm'
+                          ? 'bg-emerald-500 text-black shadow-sm'
                           : 'border-2 border-border/80 hover:border-text-secondary text-transparent'
                       }`}
                       aria-label={isActiveSetCompleted(set) ? t('workout.completedSet') : t('workout.markSetComplete')}
@@ -3340,7 +3340,7 @@ export default function ActiveWorkoutScreen({
               onClick={() => handleCompleteActiveSet(activeSetIdx)}
               className={`w-[65%] py-3.5 rounded-xl text-sm sm:text-base font-bold tracking-wide flex items-center justify-center gap-2 shadow-lg transition-all active:scale-[0.98] cursor-pointer ${
                 isActiveSetCompleted(currentExercise.sets[activeSetIdx])
-                  ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-emerald-500/25'
+                  ? 'bg-emerald-500 hover:bg-emerald-600 text-black shadow-emerald-500/25'
                   : 'bg-accent hover:bg-accent-dim text-accent-on shadow-accent/25'
               }`}
             >
@@ -3528,7 +3528,7 @@ export default function ActiveWorkoutScreen({
                           isCurrent
                             ? 'bg-accent text-accent-on'
                             : isDone
-                            ? 'bg-emerald-500 text-white'
+                            ? 'bg-emerald-500 text-black'
                             : 'bg-bg-secondary text-text-muted border border-border'
                         }`}
                       >

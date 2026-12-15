@@ -232,7 +232,7 @@ export default function ReportAIModal({
               </button>
               <button
                 type="submit"
-                className="btn-primary py-2 px-4 text-xs font-bold flex items-center gap-1.5 bg-danger hover:bg-danger/90 border-transparent text-white"
+                className="btn-primary py-2 px-4 text-xs font-bold flex items-center gap-1.5 bg-danger hover:bg-danger/90 border-transparent text-danger-on"
               >
                 <Flag className="w-3.5 h-3.5" />
                 <span>{t('report.submit')}</span>

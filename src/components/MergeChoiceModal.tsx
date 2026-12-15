@@ -42,7 +42,7 @@ export default function MergeChoiceModal() {
   const open = Boolean(user && pendingMergeChoice);
   // Non-dismissible by design (see the header comment): the close
   // handler is a no-op so Escape/backdrop cannot strand the pause.
-  const { dialogProps } = useModalA11y(modalRef, open, () => {});
+  const { dialogProps } = useModalA11y(modalRef, open, () => {}, { closeOnBack: false });
 
   if (!open) return null;
 

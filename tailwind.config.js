@@ -97,7 +97,11 @@ module.exports = {
         warning: 'rgb(var(--warning) / <alpha-value>)',
         danger: 'rgb(var(--danger) / <alpha-value>)',
         error: 'rgb(var(--danger) / <alpha-value>)',
-        info: '#3b82f6',
+        // UX-11: per-theme --info (was fixed #3b82f6: 3.68:1 light /
+        // 4.07:1 dark as small text — failed AA in both themes).
+        info: 'rgb(var(--info) / <alpha-value>)',
+        // UX-3: label colour on solid bg-danger fills, per theme.
+        'danger-on': 'var(--danger-on)',
       },
       fontFamily: {
         sans: ['var(--font-sans)', 'Inter', 'var(--font-devanagari)', 'system-ui', '-apple-system', 'sans-serif'],

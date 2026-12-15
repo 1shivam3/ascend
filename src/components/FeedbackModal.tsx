@@ -245,7 +245,7 @@ export default function FeedbackModal({
           <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 max-h-[80vh] overflow-y-auto">
             {/* Category Selector */}
             <div className="space-y-1.5">
-              <label id="fb-category-label" className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted">
+              <label id="fb-category-label" className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted">
                 {t('fb.sharing')}
               </label>
               <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby="fb-category-label">
@@ -334,7 +334,7 @@ export default function FeedbackModal({
 
             {/* Title / Summary */}
             <div className="space-y-1">
-              <label htmlFor="fb-title" className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted">
+              <label htmlFor="fb-title" className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted">
                 {t('fb.titleLabel')}
               </label>
               <input
@@ -357,7 +357,7 @@ export default function FeedbackModal({
             {/* Message / Description */}
             <div className="space-y-1">
               <div className="flex items-center justify-between">
-                <label htmlFor="fb-message" className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted">
+                <label htmlFor="fb-message" className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted">
                   {t('fb.description')} <span className="text-accent">*</span>
                 </label>
                 <span className="text-2xs font-mono text-text-muted">
@@ -378,7 +378,7 @@ export default function FeedbackModal({
 
             {/* Contact Email (Optional) */}
             <div className="space-y-1">
-              <label htmlFor="fb-email" className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted">
+              <label htmlFor="fb-email" className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted">
                 {t('fb.emailLabel')}
               </label>
               <input

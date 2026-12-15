@@ -100,7 +100,7 @@ export default function Onboarding() {
   // effect reads toast through this ref instead.
   const toastRef = useRef(toast);
   toastRef.current = toast;
-  const { navigate } = useAppNavigation();
+  const { navigate, registerBackHandler } = useAppNavigation();
   const [currentScreen, setCurrentScreen] = useState<OnboardingScreenId>('splash');
 
   // §25: persist the resume point as the flow advances (scope
@@ -113,6 +113,34 @@ export default function Onboarding() {
     } catch {}
   }, [currentScreen]);
   const [authOrigin, setAuthOrigin] = useState<'welcome' | 'create_account'>('welcome');
+
+  // UX-1: hardware/browser back walks the onboarding steps backwards
+  // (same targets as each screen's onBack). Splash/welcome return
+  // false so the root double-back-exit behaviour applies there.
+  useEffect(() => {
+    return registerBackHandler(() => {
+      switch (currentScreen) {
+        case 'create_account':
+        case 'login':
+          setCurrentScreen('welcome');
+          return true;
+        case 'goals':
+          setCurrentScreen(authOrigin === 'create_account' ? 'create_account' : 'welcome');
+          return true;
+        case 'details':
+          setCurrentScreen('goals');
+          return true;
+        case 'plan_offer':
+          setCurrentScreen('details');
+          return true;
+        case 'summary':
+          setCurrentScreen('plan_offer');
+          return true;
+        default:
+          return false;
+      }
+    }, 100);
+  }, [currentScreen, authOrigin, registerBackHandler]);
 
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [isRestoringAccount, setIsRestoringAccount] = useState(false);

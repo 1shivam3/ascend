@@ -1659,7 +1659,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                                 <div className="space-y-1">
                                   <div className="flex items-center justify-between">
                                     <label htmlFor={`scan-edit-grams-${idx}`} className="text-[0.6875rem] font-mono uppercase tracking-wider text-text-muted">{t('scan.portionWeight')}</label>
-                                    <span className="text-[0.625rem] text-accent-text font-mono font-medium">{t('scan.autoScales')}</span>
+                                    <span className="text-2xs text-accent-text font-mono font-medium">{t('scan.autoScales')}</span>
                                   </div>
                                   <div className="flex items-center gap-1.5">
                                     <button

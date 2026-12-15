@@ -7,8 +7,8 @@
  * 112.5%/125%.
  *
  * INVARIANT (gauntlet UX-15): font sizes must stay rem-based. The
- * arbitrary px utilities (text-[0.625rem] and friends) do NOT follow the
- * root size — they were converted to rem equivalents (text-[0.625rem]
+ * arbitrary px utilities (text-2xs and friends) do NOT follow the
+ * root size — they were converted to rem equivalents (text-2xs
  * etc.) so the setting now covers them too. Do not reintroduce
  * text-[Npx] for text; px remains fine for non-type dimensions.
  */

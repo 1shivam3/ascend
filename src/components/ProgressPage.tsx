@@ -1762,7 +1762,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                       <div key={photo.id} className="relative group rounded-xl overflow-hidden border border-border bg-bg-elevated">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={photo.dataUrl} alt={`Progress photo from ${photo.date}`} className="w-full aspect-[3/4] object-cover" />
-                        <div className="absolute bottom-0 inset-x-0 px-2 py-1 bg-black/55 text-[0.625rem] font-mono text-white flex items-center justify-between">
+                        <div className="absolute bottom-0 inset-x-0 px-2 py-1 bg-black/55 text-2xs font-mono text-white flex items-center justify-between">
                           <span>{formatProgressDate(photo.date)}{photo.label ? ` · ${photo.label}` : ''}</span>
                           <button
                             type="button"
@@ -1836,7 +1836,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                       <div
                         className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs font-mono transition-all ${
                           bar.isCompleted
-                            ? 'bg-[#858076] text-white shadow-xs'
+                            ? 'bg-[#858076] text-black shadow-xs'
                             : 'bg-bg-secondary border border-border/80 text-text-muted'
                         }`}
                       >

@@ -499,7 +499,7 @@ function LiftCard({
               </strong>
             </span>
             {isBaselineLift && (
-              <span className="text-[0.625rem] font-semibold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 font-sans">
+              <span className="text-2xs font-semibold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 font-sans">
                 {t('prs.baseline')}
               </span>
             )}
@@ -511,7 +511,7 @@ function LiftCard({
             {display1RM}{' '}
             <span className="text-xs font-normal text-text-muted">{userUnit}</span>
           </span>
-          <span className="text-[0.625rem] text-text-muted font-mono uppercase block mt-0.5">
+          <span className="text-2xs text-text-muted font-mono uppercase block mt-0.5">
             Estimated 1RM (best single lift)
           </span>
         </div>
@@ -1126,7 +1126,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
               chevron. This one popped the whole app tab stack,
               duplicating it with the wrong target. */}
           <div>
-            <div className="text-[0.625rem] font-mono font-bold tracking-widest text-accent-text uppercase">{t('prs.personalBests')}</div>
+            <div className="text-2xs font-mono font-bold tracking-widest text-accent-text uppercase">{t('prs.personalBests')}</div>
             <h1 className="display-title uppercase">
               {t('prs.title')}
             </h1>
@@ -1261,7 +1261,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                 }`}
               >
                 <span>{tab.label}</span>
-                <span className={`text-[0.625rem] font-mono ${prTypeFilter === tab.id ? 'opacity-80' : 'opacity-50'}`}>
+                <span className={`text-2xs font-mono ${prTypeFilter === tab.id ? 'opacity-80' : 'opacity-50'}`}>
                   ({tab.count})
                 </span>
               </button>

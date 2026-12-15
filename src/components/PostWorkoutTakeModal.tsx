@@ -305,7 +305,7 @@ export default function PostWorkoutTakeModal({
                       <span className="font-black text-amber-400 text-xs block">
                         {displayWeight} {userUnit} × {pr.reps}
                       </span>
-                      <span className="text-[0.625rem] text-text-muted uppercase font-sans font-semibold">
+                      <span className="text-2xs text-text-muted uppercase font-sans font-semibold">
                         {isRepPR ? t('take.repPr') : t('take.oneRmPr')}
                       </span>
                     </div>

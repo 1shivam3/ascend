@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type RefObject } from 'react';
+import { useKeyboardScrollIntoView } from './keyboard-scroll';
 
 /**
  * Shared modal accessibility system (QA4-003).
@@ -144,6 +145,13 @@ export function handleModalKeyDown(
 
 export interface UseModalA11yOptions {
   closeOnEscape?: boolean;
+  /**
+   * UX-1: Android hardware back closes the topmost modal via
+   * closeTopmostModal(). Set false for dialogs that must not be
+   * dismissed by back (e.g. a forced choice with a no-op onClose) —
+   * back then falls through to navigation instead of being trapped.
+   */
+  closeOnBack?: boolean;
   /** Explicit accessible name; wins over any derived heading id. */
   label?: string;
   /** Explicit aria-labelledby id; wins over any derived heading id. */
@@ -194,7 +202,27 @@ export function resolveDialogLabelledBy(
  * stack at once and parent traps would pull Tab focus out of a child
  * dialog sitting outside the parent's container element.
  */
-const modalStack: object[] = [];
+type ModalStackEntry = { close: () => void; closeOnBack: boolean };
+const modalStack: ModalStackEntry[] = [];
+
+/**
+ * UX-1: close the topmost open modal/sheet for the Android hardware
+ * back button. Every useModalA11y consumer registers here, so modals
+ * without their own registerBackHandler (28 at audit time) are covered
+ * centrally. Returns false when no modal is open or the topmost modal
+ * opted out via closeOnBack:false, letting navigation handle the press.
+ */
+export function closeTopmostModal(): boolean {
+  const top = modalStack[modalStack.length - 1];
+  if (!top || !top.closeOnBack) return false;
+  top.close();
+  return true;
+}
+
+/** Test/diagnostic helper: number of currently-open modals. */
+export function openModalCount(): number {
+  return modalStack.length;
+}
 
 export function useModalA11y<T extends HTMLElement>(
   containerRef: RefObject<T | null>,
@@ -259,7 +287,10 @@ export function useModalA11y<T extends HTMLElement>(
       }
     }
 
-    const stackEntry = {};
+    const stackEntry: ModalStackEntry = {
+      close: () => onCloseRef.current(),
+      closeOnBack: options?.closeOnBack !== false,
+    };
     modalStack.push(stackEntry);
     const handleKeyDown = (e: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== stackEntry) return;
@@ -299,6 +330,11 @@ export function useModalA11y<T extends HTMLElement>(
     // containerRef is stable; closeOnEscape is a primitive option.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, closeOnEscape]);
+
+  // UX-10: every modal/sheet inherits keyboard-overlap protection
+  // (previously only ScanMealModal wired it). Declared after the main
+  // effect so existing hook-order-sensitive tests keep their indices.
+  useKeyboardScrollIntoView(containerRef, isOpen);
 
   // Gauntlet A11Y-02: explicit label / labelledBy ride in dialogProps.
   // The heading-derived name is applied imperatively in the effect

@@ -287,6 +287,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
           <input
             type="text"
             value={nameDraft}
+            aria-label={t('friends.yourName')}
             onChange={(e) => setNameDraft(e.target.value)}
             placeholder={t('friends.yourName')}
             maxLength={40}
@@ -306,6 +307,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
         <input
           type="text"
           value={joinDraft}
+          aria-label={t('friends.pasteChallengeCode')}
           onChange={(e) => setJoinDraft(e.target.value)}
           placeholder={t('friends.pasteChallengeCode')}
           className="flex-1 min-w-0 bg-bg-secondary border border-border rounded-xl px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent outline-none"
@@ -428,6 +430,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
                 <input
                   type="text"
                   value={scoreDrafts[def.id] || ''}
+                  aria-label={t('friends.pasteScoreCode')}
                   onChange={(e) => setScoreDrafts((s) => ({ ...s, [def.id]: e.target.value }))}
                   placeholder={t('friends.pasteScoreCode')}
                   className="flex-1 min-w-0 bg-bg-primary border border-border rounded-xl px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent outline-none"

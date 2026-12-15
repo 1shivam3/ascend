@@ -568,7 +568,7 @@ export default function CoachChatSection() {
             <div key={i} className="space-y-1">
               {threadDays[i]?.showSeparator && (
                 <div className="flex justify-center py-1">
-                  <span className="text-[0.625rem] font-bold text-text-muted bg-bg-secondary border border-border/60 rounded-full px-2 py-0.5">
+                  <span className="text-2xs font-bold text-text-muted bg-bg-secondary border border-border/60 rounded-full px-2 py-0.5">
                     {threadDays[i].isToday
                       ? t('common.today')
                       : threadDays[i].isYesterday

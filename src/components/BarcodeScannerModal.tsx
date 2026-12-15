@@ -900,6 +900,7 @@ export default function BarcodeScannerModal({
                       <input
                         type="text"
                         value={manualName}
+                        aria-label={t('scan2.foodName')}
                         onChange={(e) => handleManualNameChange(e.target.value)}
                         placeholder={t('scan2.foodNamePlaceholder')}
                         className="w-full bg-bg-card border border-border rounded-xl px-3 py-2 text-sm text-text-primary font-bold outline-none focus:border-accent"
@@ -930,6 +931,7 @@ export default function BarcodeScannerModal({
                       <input
                         type="text"
                         value={manualBrand}
+                        aria-label={t('scan2.brand')}
                         onChange={(e) => setManualBrand(e.target.value)}
                         placeholder={t('scan2.brandPlaceholder')}
                         className="w-full bg-bg-card border border-border rounded-xl px-3 py-1.5 text-xs text-text-primary outline-none focus:border-accent"
@@ -952,6 +954,7 @@ export default function BarcodeScannerModal({
                             inputMode="decimal"
                             placeholder="0"
                             value={manualCalories}
+                            aria-label={t('meals.calories')}
                             onChange={(e) => { dirtyMacroFieldsRef.current.add('calories'); setManualCalories(e.target.value); }}
                             className="w-full text-center font-mono font-bold text-xs text-accent-text bg-transparent outline-none tabular-nums p-0"
                           />
@@ -963,6 +966,7 @@ export default function BarcodeScannerModal({
                             inputMode="decimal"
                             placeholder="0"
                             value={manualProtein}
+                            aria-label={t('meals.protein')}
                             onChange={(e) => { dirtyMacroFieldsRef.current.add('protein'); setManualProtein(e.target.value); }}
                             className="w-full text-center font-mono font-bold text-xs text-emerald-500 bg-transparent outline-none tabular-nums p-0"
                           />
@@ -974,6 +978,7 @@ export default function BarcodeScannerModal({
                             inputMode="decimal"
                             placeholder="0"
                             value={manualCarbs}
+                            aria-label={t('meals.carbs')}
                             onChange={(e) => { dirtyMacroFieldsRef.current.add('carbs'); setManualCarbs(e.target.value); }}
                             className="w-full text-center font-mono font-bold text-xs text-text-primary bg-transparent outline-none tabular-nums p-0"
                           />
@@ -985,6 +990,7 @@ export default function BarcodeScannerModal({
                             inputMode="decimal"
                             placeholder="0"
                             value={manualFat}
+                            aria-label={t('meals.fat')}
                             onChange={(e) => { dirtyMacroFieldsRef.current.add('fat'); setManualFat(e.target.value); }}
                             className="w-full text-center font-mono font-bold text-xs text-text-primary bg-transparent outline-none tabular-nums p-0"
                           />

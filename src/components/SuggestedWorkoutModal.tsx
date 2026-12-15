@@ -722,7 +722,7 @@ export default function SuggestedWorkoutModal({
                   <Calendar className="w-4 h-4" />
                 </div>
                 <div>
-                  <span className="text-[0.625rem] font-mono font-bold text-accent-text uppercase tracking-wider block">
+                  <span className="text-2xs font-mono font-bold text-accent-text uppercase tracking-wider block">
                     {t('sg.todayRoutine')}
                   </span>
                   <h3 className="text-xs sm:text-sm font-bold text-text-primary">
@@ -813,7 +813,7 @@ export default function SuggestedWorkoutModal({
                         <span className={`text-xs block font-bold leading-tight ${isSelected ? 'text-accent-text' : 'text-text-primary'}`}>
                           {t(bp.labelKey)}
                         </span>
-                        <span className="text-[0.625rem] text-text-muted block leading-tight mt-0.5">
+                        <span className="text-2xs text-text-muted block leading-tight mt-0.5">
                           {t(bp.descKey)}
                         </span>
                       </div>
@@ -828,7 +828,7 @@ export default function SuggestedWorkoutModal({
           {/* ── MODE 2: SPLIT SELECTION ── */}
           {activeTab === 'split' && (
             <div className="space-y-3">
-              <span className="text-[0.625rem] font-mono uppercase font-bold text-text-muted tracking-wider block">
+              <span className="text-2xs font-mono uppercase font-bold text-text-muted tracking-wider block">
                 {t('sg.chooseSplit')}
               </span>
 
@@ -913,7 +913,7 @@ export default function SuggestedWorkoutModal({
 
           {/* Intensity Selector */}
           <div className="space-y-1.5 pt-1">
-            <span className="text-[0.625rem] font-mono uppercase font-bold text-text-muted tracking-wider block">
+            <span className="text-2xs font-mono uppercase font-bold text-text-muted tracking-wider block">
               {t('sg.intensity')}
             </span>
             <div className="grid grid-cols-3 gap-2">
@@ -1048,7 +1048,7 @@ export default function SuggestedWorkoutModal({
                   className="p-2.5 rounded-xl bg-bg-secondary/60 border border-border space-y-2"
                 >
                   <div className="flex items-start gap-2">
-                    <span className="w-5 h-5 rounded-full bg-bg-elevated flex items-center justify-center text-[0.625rem] font-mono font-bold text-text-muted shrink-0">
+                    <span className="w-5 h-5 rounded-full bg-bg-elevated flex items-center justify-center text-2xs font-mono font-bold text-text-muted shrink-0">
                       {idx + 1}
                     </span>
                     <span className="text-xs font-bold text-text-primary flex-1 min-w-0 leading-snug break-words">
@@ -1067,7 +1067,7 @@ export default function SuggestedWorkoutModal({
                   {/* Steppers for Sets & Reps */}
                   <div className="flex items-center gap-1.5 flex-wrap font-mono text-xs pl-7">
                     <div className="flex items-center gap-1 bg-bg-card px-1.5 py-0.5 rounded-lg border border-border">
-                      <span className="text-text-muted text-[0.625rem] pl-1">{t('sg.sets')}</span>
+                      <span className="text-text-muted text-2xs pl-1">{t('sg.sets')}</span>
                       <button
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetSets', Math.max(1, ex.targetSets - 1))}
@@ -1088,7 +1088,7 @@ export default function SuggestedWorkoutModal({
                     </div>
 
                     <div className="flex items-center gap-1 bg-bg-card px-1.5 py-0.5 rounded-lg border border-border">
-                      <span className="text-text-muted text-[0.625rem] pl-1">{t('sg.reps')}</span>
+                      <span className="text-text-muted text-2xs pl-1">{t('sg.reps')}</span>
                       <button
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetReps', Math.max(1, ex.targetReps - 1))}

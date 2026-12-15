@@ -71,6 +71,8 @@
   --warning-bg: #FBF0D3;
   --danger: 180 35 24;
   --danger-bg: #FDE8E6;
+  --danger-on: #FFFFFF;            /* UX-3: white on light danger #B42318 = 6.57:1 */
+  --info: 29 78 216;               /* UX-11: #1D4ED8, 6.70:1 on white card */
   --scrim: rgba(23, 25, 22, 0.5);
   --inverse: #171916;
   --inverse-text: #F3F0E7;
@@ -136,6 +138,8 @@
   --warning-bg: #2B2210;
   --danger: 248 113 113;
   --danger-bg: #3A1714;
+  --danger-on: #3A1714;            /* UX-3: on dark danger #F87171 = 5.78:1 (white was 2.77:1) */
+  --info: 147 197 253;             /* UX-11: #93C5FD, 8.30:1 on dark card */
   --scrim: rgba(0, 0, 0, 0.75);
   --inverse: #F3F0E7;
   --inverse-text: #171916;
@@ -216,7 +220,7 @@
   }
 
   .btn-circle {
-    @apply w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-150;
+    @apply w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150;
     @apply bg-bg-card border border-border text-text-secondary hover:text-text-primary hover:border-accent/40 active:scale-95 shadow-sm;
   }
 
@@ -249,7 +253,7 @@
   .btn-ghost {
     @apply text-text-secondary font-medium px-3 py-2 rounded-xl text-sm;
     @apply hover:text-text-primary hover:bg-bg-secondary/70 active:bg-bg-secondary active:scale-[0.98] transition-all duration-150 flex items-center justify-center gap-1.5 cursor-pointer;
-    min-height: 40px;
+    min-height: 44px;
   }
 
   /* Uniform press feedback for tappable cards/tiles that aren't btn-* —
@@ -298,7 +302,7 @@
     @apply bg-danger/10 text-danger font-medium px-3 py-2 rounded-xl text-sm;
     @apply border border-danger/20;
     @apply active:scale-[0.98] transition-all duration-150 cursor-pointer;
-    min-height: 40px;
+    min-height: 44px;
   }
 
   /* Reference Display Heading — Barlow Condensed, display roles only
@@ -402,7 +406,11 @@
 
   /* Mobile-first centered container with safe bottom spacing */
   .page {
-    @apply min-h-[100dvh] px-4 sm:px-6 pt-3 max-w-[480px] mx-auto;
+    @apply min-h-[100dvh] px-4 sm:px-6 max-w-[480px] mx-auto;
+    /* UX-14: edge-to-edge (targetSdk 36) — keep headers clear of the
+       status bar/notch. env() is 0 where the WebView does not draw
+       under system bars, so this is exactly pt-3 there. */
+    padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
     padding-bottom: calc(76px + env(safe-area-inset-bottom, 1rem));
   }
 
@@ -546,24 +554,19 @@ input[type="number"]::-webkit-outer-spin-button {
   outline-offset: 2px;
 }
 
-/* ── Graphite filled-vermilion pairing (pre-play D-UX-4) ───────────── */
-/* Unlayered on purpose (same trick as :focus-visible above): the
-   bg-accent / text-accent-on utilities live in the utilities cascade
-   layer, and unlayered CSS wins over layered CSS. In Graphite,
-   filled-vermilion controls pair chalk text (#F3F0E7) with the
-   deepened vermilion (accent-dim #C7351B) — that pairing computes to
-   4.66:1, while chalk on the bright Graphite accent (#EB4E30) is only
-   3.25:1 and the near-black accent-on read as muddy dark-on-red on
-   dark cards. Applies to the primary CTA and every utility-paired
-   bg-accent + text-accent-on control. The light theme keeps its
-   proven pairing (near-black on vermilion, 5.15:1) untouched.
-   (Phase 4: the segmented control's active pill left this pairing —
-   see the .dark .segmented-item.active rule below.) */
-.dark .btn-primary,
-.dark .bg-accent.text-accent-on {
-  background-color: rgb(var(--accent-dim));
-  color: #F3F0E7;
-}
+/* ── Filled-accent pairing (UX-2, Batch 10) ─────────────────────── */
+/* There is deliberately NO .dark override for .btn-primary /
+   .bg-accent.text-accent-on any more. The previous unlayered rule
+   paired hardcoded chalk (#F3F0E7) with --accent-dim: correct for
+   vermilion (4.66:1) and cobalt (4.54:1) but failing AA for the
+   other four presets — forest 2.00:1, teal 2.18:1, rose 3.22:1,
+   plum 3.47:1. Filled-accent controls now use the preset tokens
+   (bg-accent + text-accent-on) in both themes; every preset's `on`
+   value is engineered ≥4.5:1 against its accent (dark: vermilion
+   4.77, cobalt 4.81, forest 8.55, plum 5.77, teal 7.77, rose 5.81),
+   and custom accents derive a passing `on` the same way.
+   tests/batch10-ux-contrast.test.ts recomputes all 6 presets ×
+   2 themes and pins the absence of the chalk override. */
 
 /* Phase 4 (Task 4.1): the segmented control's selected pill is NOT
    part of the D-UX-4 filled-accent pairing above. One segmented style

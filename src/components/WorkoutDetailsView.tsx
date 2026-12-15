@@ -90,24 +90,23 @@ export default function WorkoutDetailsView({
   }, [displayPlan]);
 
   const defaultDescription =
-    plan.description ||
-    'Build strength and muscle with compound movements and focused accessory work.';
+    plan.description || t('train.defaultPlanDescription');
 
   return (
-    <div className="fixed inset-0 z-[60] bg-[#171916] text-[#F3F0E7] flex flex-col justify-between max-w-md mx-auto overflow-y-auto animate-fade-in pb-28">
+    <div className="fixed inset-0 z-[60] bg-bg-primary text-text-primary flex flex-col justify-between max-w-md mx-auto overflow-y-auto animate-fade-in pb-28">
       {/* ── Top Navigation Bar ────────────────────────────────────────────── */}
-      <div className="sticky top-0 z-20 bg-[#171916]/90 backdrop-blur-md px-4 py-3 flex items-center justify-between border-b border-[#2C302B]/60">
+      <div className="sticky top-0 z-20 bg-bg-primary/90 backdrop-blur-md px-4 py-3 flex items-center justify-between border-b border-border/60">
         <button
           type="button"
           onClick={onBack}
-          aria-label="Back to workouts"
-          className="w-11 h-11 rounded-full bg-[#212420] border border-[#2C302B] flex items-center justify-center text-[#F3F0E7] hover:bg-[#2A2E29] active:scale-95 transition-all cursor-pointer"
+          aria-label={t('train.backToWorkouts')}
+          className="w-11 h-11 rounded-full bg-bg-card border border-border flex items-center justify-center text-text-primary hover:bg-bg-elevated active:scale-95 transition-all cursor-pointer"
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
 
-        <span className="text-xs font-semibold tracking-wider uppercase text-[#A5A096]">
-          Workout Details
+        <span className="text-xs font-semibold tracking-wider uppercase text-text-muted">
+          {t('train.detailsTitle')}
         </span>
 
         <div className="flex items-center gap-2">
@@ -115,30 +114,30 @@ export default function WorkoutDetailsView({
             <button
               type="button"
               onClick={() => onShare(plan)}
-              aria-label="Share workout plan"
-              className="w-11 h-11 rounded-full bg-[#212420] border border-[#2C302B] flex items-center justify-center text-[#F3F0E7] hover:bg-[#2A2E29] active:scale-95 transition-all cursor-pointer"
+              aria-label={t('train.sharePlan')}
+              className="w-11 h-11 rounded-full bg-bg-card border border-border flex items-center justify-center text-text-primary hover:bg-bg-elevated active:scale-95 transition-all cursor-pointer"
             >
-              <Share2 className="w-4 h-4 text-[#A5A096]" />
+              <Share2 className="w-4 h-4 text-text-muted" />
             </button>
           )}
           {onEdit && (
             <button
               type="button"
               onClick={() => onEdit(plan)}
-              aria-label="Edit workout plan"
-              className="w-11 h-11 rounded-full bg-[#212420] border border-[#2C302B] flex items-center justify-center text-[#F3F0E7] hover:bg-[#2A2E29] active:scale-95 transition-all cursor-pointer"
+              aria-label={t('train.editPlan')}
+              className="w-11 h-11 rounded-full bg-bg-card border border-border flex items-center justify-center text-text-primary hover:bg-bg-elevated active:scale-95 transition-all cursor-pointer"
             >
-              <Edit2 className="w-4 h-4 text-[#A5A096]" />
+              <Edit2 className="w-4 h-4 text-text-muted" />
             </button>
           )}
           {onDelete && (
             <button
               type="button"
               onClick={() => onDelete(plan)}
-              aria-label="Delete workout plan"
-              className="w-11 h-11 rounded-full bg-[#212420] border border-[#2C302B] flex items-center justify-center text-[#F3F0E7] hover:bg-[#2A2E29] active:scale-95 transition-all cursor-pointer"
+              aria-label={t('train.deletePlan')}
+              className="w-11 h-11 rounded-full bg-bg-card border border-border flex items-center justify-center text-text-primary hover:bg-bg-elevated active:scale-95 transition-all cursor-pointer"
             >
-              <Trash2 className="w-4 h-4 text-[#A5A096]" />
+              <Trash2 className="w-4 h-4 text-text-muted" />
             </button>
           )}
         </div>
@@ -149,11 +148,11 @@ export default function WorkoutDetailsView({
           bottom padding on the outer scroller alone did not hold). */}
       <div className="px-4 pt-4 pb-40 space-y-5 flex-1">
         {/* ── Hero Photograph (Reference Screen 11) ───────────────────────── */}
-        <div className="relative w-full h-44 rounded-2xl overflow-hidden bg-[#212420] border border-[#2C302B] shadow-md">
+        <div className="relative w-full h-44 rounded-2xl overflow-hidden bg-bg-card border border-border shadow-md">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/images/splash-athlete.jpg"
-            alt="Workout hero photograph"
+            alt={t('train.detailsTitle')}
             width={768}
             height={1376}
             loading="lazy"
@@ -164,18 +163,18 @@ export default function WorkoutDetailsView({
           <div className="absolute bottom-3 left-3 flex items-center gap-2">
             <span className="px-2.5 py-1 rounded-full bg-[#171916]/80 backdrop-blur-sm border border-[#2C302B] text-2xs font-semibold text-[#F3F0E7] flex items-center gap-1">
               <Clock className="w-3 h-3 text-accent" />
-              {estimatedDuration} min
+              {t('train.minutesShort', { count: estimatedDuration })}
             </span>
             <span className="px-2.5 py-1 rounded-full bg-[#171916]/80 backdrop-blur-sm border border-[#2C302B] text-2xs font-semibold text-[#F3F0E7] flex items-center gap-1">
               <Flame className="w-3 h-3 text-accent" />
-              {exerciseCount} exercises
+              {t('train.exercisesCount', { count: exerciseCount })}
             </span>
           </div>
         </div>
 
         {/* ── Title, Metadata & Description ───────────────────────────────── */}
         <div className="space-y-2">
-          <h1 className="text-2xl font-bold text-[#F3F0E7] tracking-tight leading-snug">
+          <h1 className="text-2xl font-bold text-text-primary tracking-tight leading-snug">
             {plan.name.replace(/^Builtin\s+/i, '')}
           </h1>
 
@@ -183,7 +182,7 @@ export default function WorkoutDetailsView({
             {bodyParts.map((tag, i) => (
               <span
                 key={i}
-                className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#212420] text-[#A5A096] border border-[#2C302B]"
+                className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-bg-card text-text-muted border border-border"
               >
                 {tag}
               </span>
@@ -193,7 +192,7 @@ export default function WorkoutDetailsView({
                 verbatim a second time. */}
           </div>
 
-          <p className="text-sm text-[#A5A096] leading-relaxed pt-1">
+          <p className="text-sm text-text-muted leading-relaxed pt-1">
             {defaultDescription}
           </p>
         </div>
@@ -201,16 +200,16 @@ export default function WorkoutDetailsView({
         {/* ── Exercises Section ────────────────────────────────────────────── */}
         <div className="space-y-3 pt-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-[#F3F0E7] tracking-tight">
+            <h2 className="text-base font-bold text-text-primary tracking-tight">
               {t('train.exercises')}
             </h2>
           </div>
 
           {/* Crowded-gym pre-swap toggle */}
-          <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#212420] border border-[#2C302B]">
+          <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-bg-card border border-border">
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-[#F3F0E7]">{t('packed.toggle')}</p>
-              <p className="text-xs text-[#A5A096] mt-0.5 leading-relaxed">
+              <p className="text-sm font-semibold text-text-primary">{t('packed.toggle')}</p>
+              <p className="text-xs text-text-muted mt-0.5 leading-relaxed">
                 {gymPacked && packedResult
                   ? t('packed.swappedCount', { count: packedResult.swappedCount })
                   : t('packed.previewHint')}
@@ -234,16 +233,16 @@ export default function WorkoutDetailsView({
               const rowInner = (
                 <>
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-lg bg-[#2A2E29] border border-[#2C302B] flex items-center justify-center shrink-0 text-[#A5A096]">
+                    <div className="w-10 h-10 rounded-lg bg-bg-elevated border border-border flex items-center justify-center shrink-0 text-text-muted">
                       <Dumbbell className="w-4 h-4 text-accent" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="font-semibold text-sm text-[#F3F0E7] break-words">
+                      <h3 className="font-semibold text-sm text-text-primary break-words">
                         {ex.name}
                       </h3>
-                      <div className="flex items-center gap-2 flex-wrap text-xs text-[#A5A096] mt-0.5">
+                      <div className="flex items-center gap-2 flex-wrap text-xs text-text-muted mt-0.5">
                         <span>
-                          {targetSets} sets · {targetReps} reps
+                          {t('train.setsReps', { sets: targetSets, reps: targetReps })}
                           {targetW ? ` @ ${targetW} ${ex.targetUnit || userUnit}` : ''}
                         </span>
                         {!targetW && percentSuggestions[idx] && (
@@ -260,8 +259,8 @@ export default function WorkoutDetailsView({
                           </span>
                         )}
                         {lastPerf && lastPerf.bestWeight > 0 && (
-                          <span className="text-2xs text-[#A5A096]/80 font-mono">
-                            • Prev: {lastPerf.bestWeight} {userUnit} × {lastPerf.bestReps}
+                          <span className="text-2xs text-text-muted/80 font-mono">
+                            {t('train.prevBest', { weight: lastPerf.bestWeight, unit: userUnit, reps: lastPerf.bestReps })}
                           </span>
                         )}
                       </div>
@@ -271,11 +270,11 @@ export default function WorkoutDetailsView({
                     </div>
                   </div>
 
-                  {canShowForm && <ChevronRight className="w-4 h-4 text-[#A5A096] shrink-0" />}
+                  {canShowForm && <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />}
                 </>
               );
               const rowClassName =
-                'p-3.5 rounded-xl bg-[#212420] border border-[#2C302B] flex items-center justify-between gap-3 shadow-xs hover:border-[#858076]/40 transition-colors w-full text-left';
+                'p-3.5 rounded-xl bg-bg-card border border-border flex items-center justify-between gap-3 shadow-xs hover:border-border-hover transition-colors w-full text-left';
               return canShowForm ? (
                 <button
                   key={idx}
@@ -304,7 +303,7 @@ export default function WorkoutDetailsView({
       )}
 
       {/* ── Fixed Bottom CTA ──────────────────────────────────────────────── */}
-      <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto p-4 bg-gradient-to-t from-[#171916] via-[#171916]/95 to-transparent z-[70]">
+      <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto p-4 bg-gradient-to-t from-bg-primary via-bg-primary/95 to-transparent z-[70]">
         <button
           type="button"
           onClick={() => onStart(displayPlan)}

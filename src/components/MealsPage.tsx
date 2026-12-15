@@ -2287,7 +2287,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                 <Droplet className="w-4 h-4" />
               </div>
               <div className="truncate">
-                <span className="text-[0.625rem] uppercase font-bold text-text-muted tracking-wider block font-mono">{t('meals.water')}</span>
+                <span className="text-2xs uppercase font-bold text-text-muted tracking-wider block font-mono">{t('meals.water')}</span>
                 <span className="text-xs font-bold text-text-primary font-mono block">
                   {formatWater(waterToday)} <span className="text-text-muted font-normal text-2xs">/ {formatWater(waterTargetMl)}</span>
                 </span>
@@ -2332,7 +2332,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                 <Sparkles className="w-4 h-4" />
               </div>
               <div className="min-w-0 flex-1">
-                <span className="text-[0.625rem] uppercase font-bold text-text-muted tracking-wider block font-mono truncate">{t('meals.creatine')}</span>
+                <span className="text-2xs uppercase font-bold text-text-muted tracking-wider block font-mono truncate">{t('meals.creatine')}</span>
                 <span className={`text-xs font-bold font-mono block truncate ${creatineTaken ? 'text-emerald-400' : 'text-text-primary'}`}>
                   {creatineTaken ? t('meals.creatineTakenToday', { grams: creatineAmountG }) : t('meals.creatineDailyTarget', { grams: dailyCreatineTarget })}
                 </span>

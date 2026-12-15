@@ -87,7 +87,7 @@ export default function TrainingDecisionCard({
       {/* Header Row: Exercise Name & Delta */}
       <div className="flex items-center justify-between">
         <div>
-          <span className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-accent-text block">
+          <span className="text-2xs font-mono font-bold uppercase tracking-wider text-accent-text block">
             {t('decision.ledger')}
           </span>
           <h3 className="text-base font-black font-display text-text-primary tracking-tight">
@@ -120,7 +120,7 @@ export default function TrainingDecisionCard({
             {disp(decision.previousPerformance.weight)} {userUnit} × {decision.previousPerformance.reps}
           </span>
           {decision.previousPerformance.rpe && (
-            <span className="text-[0.625rem] text-text-muted block">
+            <span className="text-2xs text-text-muted block">
               @{decision.previousPerformance.rpe} RPE
             </span>
           )}
@@ -133,7 +133,7 @@ export default function TrainingDecisionCard({
               ? t('decision.manual', { weight: decision.userOverrideWeight !== undefined ? disp(decision.userOverrideWeight) : '', unit: userUnit })
               : `${disp(decision.nextPrescription.weight)} ${userUnit} × ${decision.nextPrescription.reps}`}
           </span>
-          <span className="text-[0.625rem] text-accent-text block">
+          <span className="text-2xs text-accent-text block">
             {t('decision.target', { rpe: decision.expectedRpe || decision.nextPrescription.targetRpe || 8 })}
           </span>
         </div>
@@ -142,8 +142,8 @@ export default function TrainingDecisionCard({
       {/* Why? Audit & Evidence */}
       <div className="p-2.5 rounded-xl bg-bg-secondary/60 border border-border/60 text-left space-y-1">
         <div className="flex items-center justify-between">
-          <span className="text-[0.625rem] font-mono font-bold text-accent-text uppercase">{t('decision.why')}</span>
-          <span className="text-[0.625rem] font-mono text-text-muted">
+          <span className="text-2xs font-mono font-bold text-accent-text uppercase">{t('decision.why')}</span>
+          <span className="text-2xs font-mono text-text-muted">
             {t(decision.evidenceCount === 1 ? 'decision.evidenceOne' : 'decision.evidence', { count: decision.evidenceCount })}
           </span>
         </div>
@@ -155,7 +155,7 @@ export default function TrainingDecisionCard({
       {/* Action Controls: Accept / Override */}
       {isOverriding ? (
         <div className="p-2.5 rounded-xl bg-bg-secondary border border-border/80 space-y-2 animate-fade-in text-left">
-          <span className="text-[0.625rem] font-mono font-bold uppercase text-text-muted block">
+          <span className="text-2xs font-mono font-bold uppercase text-text-muted block">
             {t('decision.customWeight', { unit: userUnit })}
           </span>
           <div className="flex items-center gap-2">
@@ -192,7 +192,7 @@ export default function TrainingDecisionCard({
               <span>{t('decision.dismissedState')}</span>
             </div>
           ) : (
-            <span className="text-[0.625rem] text-text-muted font-mono">
+            <span className="text-2xs text-text-muted font-mono">
               {t('decision.suggested')}
             </span>
           )}

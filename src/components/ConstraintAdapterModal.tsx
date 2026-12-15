@@ -110,7 +110,7 @@ export default function ConstraintAdapterModal({
               </button>
             )}
             <div>
-              <span className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-accent-text block">
+              <span className="text-2xs font-mono font-bold uppercase tracking-wider text-accent-text block">
                 {t('adapt.system')}
               </span>
               <h2 className="text-xl font-black text-text-primary tracking-tight font-display">
@@ -132,7 +132,7 @@ export default function ConstraintAdapterModal({
           <>
             {/* 1. Why? Reason selector */}
             <div className="space-y-1.5">
-              <span className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted block">
+              <span className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted block">
                 {t('adapt.why')}
               </span>
               <div className="grid grid-cols-3 gap-2">
@@ -147,7 +147,7 @@ export default function ConstraintAdapterModal({
                 >
                   <Clock className={`w-4 h-4 mb-1.5 ${activeConstraintType === 'time' ? 'text-accent' : 'text-text-muted'}`} />
                   <span className="text-xs font-bold block">{t('adapt.minLimit', { minutes: selectedMinutes })}</span>
-                  <span className="text-[0.625rem] text-text-muted">{t('adapt.shortTime')}</span>
+                  <span className="text-2xs text-text-muted">{t('adapt.shortTime')}</span>
                 </button>
 
                 <button
@@ -161,7 +161,7 @@ export default function ConstraintAdapterModal({
                 >
                   <BatteryLow className={`w-4 h-4 mb-1.5 ${activeConstraintType === 'readiness' ? 'text-accent' : 'text-text-muted'}`} />
                   <span className="text-xs font-bold block">{t('adapt.tired')}</span>
-                  <span className="text-[0.625rem] text-text-muted">{t('adapt.lowEnergy')}</span>
+                  <span className="text-2xs text-text-muted">{t('adapt.lowEnergy')}</span>
                 </button>
 
                 <button
@@ -178,7 +178,7 @@ export default function ConstraintAdapterModal({
                 >
                   <Dumbbell className={`w-4 h-4 mb-1.5 ${activeConstraintType === 'equipment' ? 'text-accent' : 'text-text-muted'}`} />
                   <span className="text-xs font-bold block">{t('adapt.equipmentBusy')}</span>
-                  <span className="text-[0.625rem] text-text-muted">{t('adapt.stationTaken')}</span>
+                  <span className="text-2xs text-text-muted">{t('adapt.stationTaken')}</span>
                 </button>
               </div>
 
@@ -206,7 +206,7 @@ export default function ConstraintAdapterModal({
 
             {/* 2. ASCEND will: Clean bullet list */}
             <div className="space-y-1.5 pt-1">
-              <span className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted block">
+              <span className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted block">
                 {t('adapt.will')}
               </span>
               <div className="p-3.5 rounded-xl bg-bg-secondary/70 border border-border/70 space-y-1.5">
@@ -275,7 +275,7 @@ export default function ConstraintAdapterModal({
           /* Step 2: Equipment Swap Picker */
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <span className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted block">
+              <span className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted block">
                 {t('adapt.whichOccupied')}
               </span>
               <select
@@ -295,7 +295,7 @@ export default function ConstraintAdapterModal({
             </div>
 
             <div className="space-y-1.5">
-              <span className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted block">
+              <span className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted block">
                 {t('adapt.selectSub')}
               </span>
               {availableSwaps.length > 0 ? (
@@ -316,7 +316,7 @@ export default function ConstraintAdapterModal({
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-xs text-text-primary">{alt.target}</span>
-                        <span className="text-[0.625rem] font-mono text-accent-text">
+                        <span className="text-2xs font-mono text-accent-text">
                           {alt.targetSets}×{alt.targetReps} @{alt.targetRpe}
                         </span>
                       </div>
