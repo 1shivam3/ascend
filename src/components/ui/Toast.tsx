@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import { safeRandomId } from '@/lib/formatters';
 import { useTranslation } from '@/lib/i18n';
@@ -127,8 +127,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [showToast, t]
   );
 
+  // PERF-11: stable context value (callbacks already useCallback).
+  const toastValue = useMemo(
+    () => ({ showToast, success, error, info }),
+    [showToast, success, error, info],
+  );
+
   return (
-    <ToastContext.Provider value={{ showToast, success, error, info }}>
+    <ToastContext.Provider value={toastValue}>
       {children}
       {/* Toast Notification Container (Mobile Optimized, Fixed Bottom).
           Live-fix L9: toasts used to sit top-3, overlapping page headings

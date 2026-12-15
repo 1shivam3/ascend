@@ -63,10 +63,10 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | REL-2 | HIGH | 8 | FIXED-VERIFIED | maxDuration on all 13 API routes + /sw.js: AI+dispatch 30s (15s chain + bounded pre-checks, Hobby-valid), others 15s. Owner: confirm plan limit in Vercel dashboard. |
 | REL-4 | HIGH | 8 | FIXED-NEEDS-DEVICE | Same fix as AND-8 (export-file.ts); false-success backup toast eliminated, cancel/failure honest. Device verify owed. |
 | REL-5 | HIGH | 8 | FIXED-VERIFIED | captureException in both boundaries + unhandledrejection/window-error handlers, all consent-gated per event + scrubbed; server structured logs always, Sentry envelope only with x-ascend-diagnostics consent header from apiFetch. Owner: verify Sentry receives test error post-consent after deploy. |
-| PERF-2 | HIGH | 9 | OPEN | |
-| PERF-3 | HIGH | 9 | OPEN | |
-| PERF-4 | HIGH | 9 | OPEN | |
-| PERF-6 | HIGH | 9 | OPEN | |
+| PERF-2 | HIGH | 9 | FIXED-VERIFIED | Server page + ClientApp; AppShell (brand+skeleton+tab bar) prerendered in initial HTML (verified in built index.html: ASCEND/Today/Train/Progress/Fuel/You present, 17,681 B). Layout-mirroring shell, no splash-only LCP. Real-device LCP/CLS UNVERIFIED (Phase 2 Lighthouse). |
+| PERF-3 | HIGH | 9 | FIXED-VERIFIED | Debounced persist (src/lib/debounced-persist.ts): trailing 400 ms, max-wait 2 s, stringify+write deferred; flush on pagehide/beforeunload/visibility-hidden + addWorkout/import; cancel on purge/import-blob/logout; purge-marker abort for pre-purge pending writes (B1b class); getItem reads disk + cancels pending (follower takeover). 8 new tests; quota/purge/FUNC-12 tests updated to flush boundary. |
+| PERF-4 | HIGH | 9 | FIXED-VERIFIED | useSupabaseSync lazy shell: engine+supabase-js dynamic-imported only with session evidence (sb-*-auth-token / OAuth callback) or explicit auth action; ai-client-auth dynamic; page init gated; Settings idle-preload gated. Measured: initial JS 2,070,411→1,683,574 B raw (−387 KB), gzip 597,999→496,407 B; supabase-js chunk 244,045 B + sync engine chunk lazy-only (gotrue/GoTrueClient/pendingMergeChoiceFor absent from initial set). |
+| PERF-6 | HIGH | 9 | FIXED-VERIFIED | ElapsedTimer leaf owns 1 s tick; root elapsed state/interval removed; sessionStats duration derived from sessionStartTime, refreshed on finish-modal open; finish recomputes (J2.3). Rest-timer tick still at root (useRestTimer owns chime/scheduling) — remainder noted. |
 | UX-1 | HIGH | 10 | OPEN | |
 | UX-2 | HIGH | 10 | OPEN | |
 | AND-10 | MEDIUM | 11 | FIXED-VERIFIED | SW registration skipped on native (ServiceWorkerRegister Capacitor guard); native export contains no sw.js. |
@@ -131,11 +131,11 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | LEG-7 | MEDIUM | 11 | FIXED-VERIFIED (early) | Consent banner + Settings name GA4/Vercel Analytics/Sentry (en+hi). |
 | LEG-8 | MEDIUM | 11 | FIXED-VERIFIED (early) | Privacy §4 + Data Safety disclose analytics client ID/IP; Sentry project settings UNVERIFIED (owner). |
 | LEG-9 | MEDIUM | 11 | FIXED-VERIFIED | Health data flow deleted with the integration; privacy-page Health Connect bullet removed; PLAY_STORE_COMPLIANCE permissions row updated. (Legal version bump still owed in Batch 7.) |
-| PERF-10 | MEDIUM | 11 | OPEN | |
-| PERF-11 | MEDIUM | 11 | OPEN | |
-| PERF-12 | MEDIUM | 11 | OPEN | |
-| PERF-7 | MEDIUM | 11 | OPEN | |
-| PERF-8 | MEDIUM | 11 | OPEN | |
+| PERF-10 | MEDIUM | 11 | FIXED-PARTIAL | useShallow selectors: ClientApp, HomePage (~32 fields), ActiveWorkoutScreen. Remainder 10 whole-store files (ChallengesSheet, FriendChallengesSection, MeetAttemptPlannerModal, Onboarding, PRsPage, PostWorkoutTakeModal, ProgressChart, ScanMealModal, WorkoutDetailsView, ThemeToggle) — mostly modal/tab-local, lower yield; batch 11. |
+| PERF-11 | MEDIUM | 11 | FIXED-VERIFIED | Navigation + Toast context values useMemo (callbacks already stable). Early from batch 11. |
+| PERF-12 | MEDIUM | 11 | FIXED-PARTIAL | Hero img: loading=lazy, decoding=async, width/height (768×1376) — CLS-safe. Remainder: 532 KB hero recompress/WebP + 128 px logo variant (asset change, owner taste call) — batch 11. |
+| PERF-7 | MEDIUM | 11 | FIXED-VERIFIED | Onboarding/HistoryFork/MergeChoiceModal dynamic (shell fallback); qrcode dynamic import in generateProgramQRCode (absent from initial chunks); AuthModal dynamic in BackupNudge. Early from batch 11. |
+| PERF-8 | MEDIUM | 11 | FIXED-VERIFIED | FormCoachModal dynamic in ActiveWorkoutScreen (matches HomePage); PoseLandmarker absent from initial chunks. Early from batch 11. |
 | PERF-9 | MEDIUM | 11 | FIXED-VERIFIED | MediaPipe assets cache-first in SW static cache. Early from batch 11. |
 | REL-10 | MEDIUM | 11 | FIXED-VERIFIED | Dispatch bounded concurrency 10, per-send 10s timeout, total failure returns 502 (QStash retries/alerts), maxDuration 30. Health endpoint/dead-man switch + schedule verify remain owner ops. Early from batch 11. |
 | REL-11 | MEDIUM | 11 | OPEN | |

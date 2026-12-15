@@ -152,6 +152,12 @@ describe('i18n wiring coverage (pinned)', () => {
     'src/app/loading.tsx',
     'src/app/privacy/page.tsx',
     'src/app/terms/page.tsx',
+    // PERF-2: root page is now a server shell rendering ClientApp
+    // (wired); AppShell is the prerendered static shell — static
+    // English tab labels by design, replaced by the wired app on
+    // hydration in the stored language.
+    'src/app/page.tsx',
+    'src/components/AppShell.tsx',
   ].sort();
 
   it('pins the exact set of files not yet calling the i18n API', async () => {

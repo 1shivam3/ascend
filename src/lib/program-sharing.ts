@@ -1,4 +1,5 @@
-import QRCode from 'qrcode';
+// PERF-7: qrcode loads on first QR generation (share modal only),
+// not with every cold start that imports program-sharing.
 import { PlannedWorkout, PlannedExercise } from './types';
 
 export interface DecodedProgram {
@@ -173,6 +174,7 @@ export function decodeProgramFromHash(hashString: string): DecodedProgram | null
  */
 export async function generateProgramQRCode(shareUrl: string): Promise<string> {
   try {
+    const { default: QRCode } = await import('qrcode');
     const dataUrl = await QRCode.toDataURL(shareUrl, {
       errorCorrectionLevel: 'M',
       margin: 2,

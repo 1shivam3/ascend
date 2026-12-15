@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { useTranslation } from '@/lib/i18n';
 import { useStore } from '@/lib/store';
@@ -504,16 +504,21 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
 
   const canGoBack = activeTab !== 'home' || historyStack.length > 1;
 
-  const value: NavigationContextValue = {
-    activeTab,
-    progressInitialTab,
-    canGoBack,
-    historyStack,
-    navigate,
-    goBack,
-    registerBackHandler,
-    setProgressInitialTab,
-  };
+  // PERF-11: memoized so provider re-renders don't re-render every
+  // navigation consumer in the tree.
+  const value = useMemo<NavigationContextValue>(
+    () => ({
+      activeTab,
+      progressInitialTab,
+      canGoBack,
+      historyStack,
+      navigate,
+      goBack,
+      registerBackHandler,
+      setProgressInitialTab,
+    }),
+    [activeTab, progressInitialTab, canGoBack, historyStack, navigate, goBack, registerBackHandler],
+  );
 
   return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;
 }

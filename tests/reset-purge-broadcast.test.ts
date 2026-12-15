@@ -125,8 +125,11 @@ describe('second-round B1b: reset holds with another tab open', () => {
     const L = await bootTab();
     expect(L.guard.isLeader()).toBe(true);
     seedOldData(L);
-    // Snapshot timer pending (do NOT advance past 2s — backgrounded
-    // tabs throttle exactly this way live).
+    // PERF-3: persist is debounced (400 ms); let that flush land so
+    // the second tab can read the blob, but do NOT advance past the
+    // 2s snapshot timer — backgrounded tabs throttle exactly this
+    // way live, and the pending snapshot is the resurrection vector.
+    await vi.advanceTimersByTimeAsync(500);
     expect(shared.getItem('ascend_store')).toContain('Squat');
 
     const F = await bootTab();

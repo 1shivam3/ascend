@@ -1,5 +1,6 @@
 import { UserProfile, PersonalRecord, WorkoutEntry, MealEntry, ProgressPhoto } from './types';
 import { LOGGED_OUT_LATCH_KEY } from './logged-out-latch';
+import { cancelMainStorePersist } from './debounced-persist';
 import { normalizeRowDates, normalizeAndDedupeBodyMetricDates } from './formatters';
 import {
   sanitizeStateSlices,
@@ -81,6 +82,9 @@ export async function purgeAppCaches(): Promise<string[]> {
 }
 
 export function purgeLocalAppData(): string[] {
+  // PERF-3: drop any pending debounced persist write first — a
+  // timer flushing after the purge would resurrect the blob.
+  cancelMainStorePersist();
   // SEC F-05: the data purge must also drop Cache Storage (async,
   // fire-and-forget — the localStorage sweep stays synchronous).
   void purgeAppCaches();
@@ -627,6 +631,10 @@ export function importFullBackupJSON(jsonString: string): boolean {
     // render-safe as a whole, not just in the imported fields.
     const finalState = sanitizeStateSlices(nextState).state;
 
+    // PERF-3: this path writes the blob directly; a pending
+    // debounced persist of the pre-import state flushing afterwards
+    // would silently undo the import.
+    cancelMainStorePersist();
     window.localStorage.setItem(
       'ascend_store',
       JSON.stringify({

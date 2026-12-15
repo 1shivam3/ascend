@@ -183,7 +183,7 @@ describe('wiring (source pins)', () => {
 
   it('Today mounts the nudge and page.tsx requests persistent storage', () => {
     expect(read('src/components/HomePage.tsx')).toContain('<BackupNudge />');
-    expect(read('src/app/page.tsx')).toContain('requestPersistentStorage()');
+    expect(read('src/components/ClientApp.tsx')).toContain('requestPersistentStorage()');
   });
 
   it('the nudge uses the real export path, records it, and mounts AuthModal', () => {

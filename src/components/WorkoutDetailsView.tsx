@@ -154,6 +154,10 @@ export default function WorkoutDetailsView({
           <img
             src="/images/splash-athlete.jpg"
             alt="Workout hero photograph"
+            width={768}
+            height={1376}
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover object-center filter brightness-90"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#171916] via-transparent to-transparent opacity-90" />

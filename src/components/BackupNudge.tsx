@@ -34,7 +34,9 @@ import {
   recordBackupExported,
   type BackupNudgeMilestone,
 } from '@/lib/backup-nudge';
-import AuthModal from './AuthModal';
+import dynamic from 'next/dynamic';
+// PERF-4/7: auth surface loads on tap, not with Home.
+const AuthModal = dynamic(() => import('./AuthModal'), { ssr: false });
 import { exportFile } from '@/lib/export-file';
 
 export default function BackupNudge() {

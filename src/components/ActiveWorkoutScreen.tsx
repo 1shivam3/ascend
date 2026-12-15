@@ -30,11 +30,15 @@ import {
   Search,
 } from 'lucide-react';
 import { useStore, shouldAutosaveDraft, draftExercisesHaveMeaningfulContent } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import { useRestTimer } from '@/lib/use-rest-timer';
 import { computeSessionBest, gateSessionOutcome, outcomeNote } from '@/lib/pr-reevaluation';
 import { getDemoForExercise } from '@/lib/exercise-media';
 import FormCuesSheet from '@/components/FormCuesSheet';
-import FormCoachModal from '@/features/form-coach/components/FormCoachModal';
+import dynamic from 'next/dynamic';
+// PERF-8: Form Coach (MediaPipe pose stack) loads on first open,
+// matching HomePage — never in the workout screen's initial chunk.
+const FormCoachModal = dynamic(() => import('@/features/form-coach/components/FormCoachModal'), { ssr: false });
 import type { FormExerciseId } from '@/features/form-coach/analyzers/ExerciseAnalyzer';
 import { WorkoutExercise, WorkoutSet, WorkoutEntry, PersonalRecord, AthleteGoal, ATHLETE_GOAL_CONFIGS, SetExecutionStatus, isSetCompleted, DEFAULT_GOALS, resolvePrimaryGoal, Unit } from '@/lib/types';
 import { isMainCompoundLift, calculateOneRepMax, getEquipmentType, getExerciseList, isBodyweightExercise, isDumbbellExercise, getEffectiveExerciseLoad, suggestLoad } from '@/lib/strength-standards';
@@ -236,6 +240,29 @@ function formCoachPresetForExercise(name?: string | null): FormExerciseId | null
   return null;
 }
 
+
+/**
+ * PERF-6 leaf: owns the 1 s elapsed tick so only this span
+ * re-renders each second. Elapsed is DERIVED from the persisted
+ * start timestamp on every tick (J2.3), so a throttled interval or
+ * remount can never leave a stale/reset value behind.
+ */
+function ElapsedTimer({ sessionStartTime }: { sessionStartTime: number }) {
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(() =>
+    getElapsedSeconds(sessionStartTime, Date.now()),
+  );
+  useEffect(() => {
+    setElapsedSeconds(getElapsedSeconds(sessionStartTime, Date.now()));
+    const timer = setInterval(() => {
+      setElapsedSeconds(getElapsedSeconds(sessionStartTime, Date.now()));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [sessionStartTime]);
+  const mins = Math.floor(elapsedSeconds / 60);
+  const secs = elapsedSeconds % 60;
+  return <span>{`${mins}:${secs.toString().padStart(2, '0')}`}</span>;
+}
+
 export default function ActiveWorkoutScreen({
   initialExercises,
   workoutName = 'Workout Session',
@@ -245,7 +272,17 @@ export default function ActiveWorkoutScreen({
   onCancel,
   onPause,
 }: ActiveWorkoutScreenProps) {
-  const { profile, workouts, addPR, prs, saveWorkoutDraft, trainingDecisions, uiPreferences } = useStore();
+  const { profile, workouts, addPR, prs, saveWorkoutDraft, trainingDecisions, uiPreferences } = useStore(
+    useShallow((s) => ({
+      profile: s.profile,
+      workouts: s.workouts,
+      addPR: s.addPR,
+      prs: s.prs,
+      saveWorkoutDraft: s.saveWorkoutDraft,
+      trainingDecisions: s.trainingDecisions,
+      uiPreferences: s.uiPreferences,
+    })),
+  );
   const clearWorkoutDraft = useStore((state) => state.clearWorkoutDraft);
   // UX redesign Stage 4 — perform view follows app density unless pinned.
   const workoutMode = resolveWorkoutMode(uiPreferences.density, uiPreferences.workoutModeOverride);
@@ -423,12 +460,9 @@ export default function ActiveWorkoutScreen({
   const [activeExerciseIdx, setActiveExerciseIdx] = useState<number>(0);
   // Restored from the draft on resume so the timer keeps counting instead of resetting to 0:00.
   const [sessionStartTime] = useState<number>(() => initialSessionStartTime || Date.now());
-  // Final-cert J2.3: elapsed is DERIVED from the persisted start
-  // timestamp (lib/workout-elapsed), initialized at mount — never a
-  // local 0 that a remount restarts from.
-  const [elapsedSeconds, setElapsedSeconds] = useState<number>(() =>
-    getElapsedSeconds(sessionStartTime, Date.now()),
-  );
+  // PERF-6: elapsed ticking lives in the ElapsedTimer leaf below —
+  // a 1 s setState at this root re-rendered the whole 4.4k-line
+  // screen every second of every workout.
 
   // Modals & Panels
   const [isPlateModalOpen, setIsPlateModalOpen] = useState(false);
@@ -1002,17 +1036,6 @@ export default function ActiveWorkoutScreen({
   // AudioContext) — the inline copy that lived here built a NEW
   // AudioContext at finish time, which Android starts suspended, so
   // the chime never sounded on real phones.
-
-  // Elapsed workout timer — re-derived from the persisted start
-  // timestamp on every tick (J2.3), so a throttled interval or a
-  // remount can never leave a stale/reset value behind.
-  useEffect(() => {
-    setElapsedSeconds(getElapsedSeconds(sessionStartTime, Date.now()));
-    const timer = setInterval(() => {
-      setElapsedSeconds(getElapsedSeconds(sessionStartTime, Date.now()));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [sessionStartTime]);
 
   // §21 (Phase 3.2): the rest timer is ONE machine — useRestTimer
   // (lib/use-rest-timer + lib/rest-timer). The countdown tick, the
@@ -1970,6 +1993,11 @@ export default function ActiveWorkoutScreen({
       0,
     );
 
+    // PERF-6: duration derived from the persisted start timestamp
+    // at memo time; isFinishModalOpen in deps refreshes it the
+    // moment the finish sheet (its only display) opens. Finish
+    // itself recomputes via getSessionDuration (J2.3).
+    const elapsedSeconds = getElapsedSeconds(sessionStartTime, Date.now());
     return {
       totalVolumeKg: Math.round(totalVolumeKg),
       completedSetsCount,
@@ -1978,7 +2006,8 @@ export default function ActiveWorkoutScreen({
       durationSeconds: elapsedSeconds,
       durationFormatted: formatDuration(elapsedSeconds),
     };
-  }, [exercises, elapsedSeconds, profile?.bodyweightKg]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exercises, profile?.bodyweightKg, sessionStartTime, isFinishModalOpen]);
 
   // Pause Workout & Save Draft to resume later
   const handlePauseWorkout = () => {
@@ -2163,7 +2192,7 @@ export default function ActiveWorkoutScreen({
             </h1>
             <div className="flex items-center gap-1.5 text-2xs font-mono text-text-muted">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              <span>{formatTime(elapsedSeconds)}</span>
+              <ElapsedTimer sessionStartTime={sessionStartTime} />
             </div>
           </div>
         </div>

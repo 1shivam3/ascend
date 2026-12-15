@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
+import { persist, type StateStorage, type PersistStorage } from 'zustand/middleware';
+import {
+  createDebouncedPersistStorage,
+  registerMainStorePersist,
+  installPersistFlushTriggers,
+  flushMainStorePersist,
+  cancelMainStorePersist,
+} from './debounced-persist';
 import {
   UserProfile,
   PersonalRecord,
@@ -1581,6 +1588,44 @@ export const mainStoreStorage: StateStorage = withCorruptBlobQuarantine({
   },
 });
 
+// PERF-3: debounced persist — zustand hands the value OBJECT to
+// this storage (no createJSONStorage), so both JSON.stringify and
+// the localStorage write move off the interaction path. Trailing
+// 400 ms / max-wait 2 s; flush on pagehide/visibility-hidden and on
+// critical actions (addWorkout, importAllData); cancel on purge /
+// direct-blob import so a pending write can never resurrect data.
+export const mainStorePersist = createDebouncedPersistStorage<{
+  state: Record<string, unknown>;
+  version?: number;
+}>(
+  // mainStoreStorage is synchronous by construction (localStorage);
+  // StateStorage's type also allows async implementations.
+  mainStoreStorage as {
+    getItem: (name: string) => string | null;
+    setItem: (name: string, value: string) => void;
+    removeItem: (name: string) => void;
+  },
+  {
+    // B1b class: a pending write scheduled before a purge (marker
+    // key PURGE_MARKER_KEY, defined below) must abort at flush —
+    // this tab may have reclaimed leadership since scheduling, and
+    // the pending value predates the reset. Writes scheduled after
+    // the marker carry post-purge state and proceed.
+    shouldAbortWrite: (scheduledAt) => {
+      try {
+        if (typeof localStorage === 'undefined') return false;
+        const marker = Number(localStorage.getItem('ascend_purge_at'));
+        return !!marker && marker >= scheduledAt;
+      } catch {
+        return true;
+      }
+    },
+  },
+);
+registerMainStorePersist(mainStorePersist);
+export { flushMainStorePersist };
+installPersistFlushTriggers();
+
 /**
  * Fresh-history slate shared by Start fresh and logout-to-onboarding:
  * every live slice a new profile must NOT silently inherit (FND-06).
@@ -1657,7 +1702,7 @@ export function buildFreshHistoryState(): Partial<AppState> {
 }
 
 export const useAppStore = create<AppState>()(
-  persist(
+  persist<AppState, [], [], Record<string, unknown>>(
     (set, get) => ({
       profile: null,
       prs: [],
@@ -2688,6 +2733,9 @@ export const useAppStore = create<AppState>()(
         // never leave Today showing pre-save counts. Cheap (pure
         // recompute, counts only) and idempotent.
         get().refreshAthleteModel();
+        // PERF-3: a finished workout is a critical write — flush the
+        // debounced persist now instead of waiting out the timer.
+        flushMainStorePersist();
       },
       deleteWorkout: (id) => {
         const target = get().workouts.find((w) => w.id === id);
@@ -4399,6 +4447,9 @@ export const useAppStore = create<AppState>()(
             policyDecisionsLedgerHistory: [],
             policyDecisionApplications: [],
           });
+          // PERF-3: cancel the pending debounced write so it cannot
+          // recreate the blob this logout just removed.
+          cancelMainStorePersist();
           if (typeof window !== 'undefined') {
             try {
               localStorage.removeItem('ascend_store');
@@ -5214,6 +5265,9 @@ export const useAppStore = create<AppState>()(
           // (sanitized workouts, merged check-ins, stored readiness).
           get().refreshAthleteModel();
           lastImportNormalizedCount = importNormalizedCount;
+          // PERF-3: an import is a critical write — the blob on disk
+          // must carry the restored state before anything reads it.
+          flushMainStorePersist();
           return true;
         } catch {
           return false;
@@ -5222,7 +5276,7 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'ascend_store',
-      storage: createJSONStorage(() => mainStoreStorage),
+      storage: mainStorePersist as unknown as PersistStorage<Record<string, unknown>>,
 
       onRehydrateStorage: () => (state, error) => {
         // FUNC-3: zustand calls this with (undefined, error) when
@@ -5526,7 +5580,7 @@ export const useAppStore = create<AppState>()(
       // density 'simple' (see above).
       version: PERSIST_VERSION,
       migrate: (persistedState: unknown, version: number) =>
-        migratePersistedState(persistedState, version) as unknown as AppState,
+        migratePersistedState(persistedState, version) as unknown as Record<string, unknown>,
       // UX redesign §5.4: validate preference VALUES on read (the
       // default merge only fills missing keys). Otherwise identical
       // to zustand's default shallow merge.

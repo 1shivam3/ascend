@@ -348,7 +348,7 @@ const MIGRATED_FILES = [
   'src/components/ProgressPage.tsx',
   'src/components/PolicyDecisionCard.tsx',
   'src/components/WorkoutPage.tsx',
-  'src/app/page.tsx',
+  'src/components/ClientApp.tsx',
 ];
 
 describe('QA4-003 migration pin', () => {

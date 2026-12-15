@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   useStore,
   mainStoreStorage,
+  flushMainStorePersist,
   PERSIST_VERSION,
   getLastImportSkippedCount,
 } from '@/lib/store';
@@ -240,6 +241,9 @@ describe('FUNC-12 clearAllData leaves nothing to resurrect', () => {
     expect(s.userMode).toBe('beginner');
     // The persist write triggered by the reset must carry the fresh
     // slate — this blob is what used to resurrect the old user.
+    // PERF-3: writes are debounced; flush is the synchronous
+    // boundary the blob assertion reads after.
+    flushMainStorePersist();
     const blob = JSON.parse(mockStorage.getItem('ascend_store')!);
     expect(blob.state.activeWorkoutDraft).toBeNull();
     expect(blob.state.weeklySchedule.monday.kind).toBe('rest');

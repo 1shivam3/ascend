@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useStore, draftNeedsReplaceConfirm, draftHasLoggedWork } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import ConfirmationModal from '@/components/ConfirmationModal';
 import { useToday } from '@/lib/use-today';
 import { useTranslation } from '@/lib/i18n';
@@ -141,7 +142,44 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     awardXpEvents,
     uiPreferences,
     setUiPreferences,
-  } = useStore();
+  } = useStore(
+    // PERF-10: selector + shallow compare — Home no longer
+    // re-renders on every unrelated store write.
+    useShallow((s) => ({
+      profile: s.profile,
+      prs: s.prs,
+      workouts: s.workouts,
+      meals: s.meals,
+      macroGoals: s.macroGoals,
+      mealDayKinds: s.mealDayKinds,
+      trainingProfile: s.trainingProfile,
+      plannedWorkouts: s.plannedWorkouts,
+      addPlannedWorkout: s.addPlannedWorkout,
+      activeWorkoutDraft: s.activeWorkoutDraft,
+      saveWorkoutDraft: s.saveWorkoutDraft,
+      weeklySchedule: s.weeklySchedule,
+      setDaySchedule: s.setDaySchedule,
+      theme: s.theme,
+      waterLogs: s.waterLogs,
+      hydrationConfig: s.hydrationConfig,
+      logWater: s.logWater,
+      addMeal: s.addMeal,
+      bodyMetrics: s.bodyMetrics,
+      creatineLogs: s.creatineLogs,
+      creatineConfig: s.creatineConfig,
+      dailyCheckins: s.dailyCheckins,
+      setDailyCheckin: s.setDailyCheckin,
+      xp: s.xp,
+      streak: s.streak,
+      challenges: s.challenges,
+      optInChallenge: s.optInChallenge,
+      dismissChallenge: s.dismissChallenge,
+      grantChallengeReward: s.grantChallengeReward,
+      awardXpEvents: s.awardXpEvents,
+      uiPreferences: s.uiPreferences,
+      setUiPreferences: s.setUiPreferences,
+    })),
+  );
 
   const toast = useToast();
   const { t, language } = useTranslation();

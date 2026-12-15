@@ -300,7 +300,7 @@ describe('source wiring', () => {
   });
 
   it('page.tsx mounts the modal and AuthModal records its own resolutions', () => {
-    const page = read('src/app/page.tsx');
+    const page = read('src/components/ClientApp.tsx');
     expect(page).toContain('<MergeChoiceModal />');
     const authModal = read('src/components/AuthModal.tsx');
     expect(authModal).toContain('suppressMergeGateFor');
