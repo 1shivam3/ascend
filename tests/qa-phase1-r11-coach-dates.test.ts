@@ -42,7 +42,6 @@ describe('R11a: no duplicated weekday in the block start line', () => {
 describe('R11b: dates reach the model in display format', () => {
   it("the context renders session/workout/PR/week dates via formatDate", () => {
     const ctx = buildCoachChatContext({
-      userName: null,
       bodyweightKg: null,
       unit: 'kg',
       goal: null,

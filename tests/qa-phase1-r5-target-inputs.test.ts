@@ -32,7 +32,7 @@ const profile = (over: Partial<EffectiveGoalsProfile> = {}): EffectiveGoalsProfi
 
 describe('QA R5 — engine: unknown age gets no deficit (and no surplus)', () => {
   it('lose_fat without an age lands exactly on maintenance', () => {
-    const goals = calculateRecommendedMacroGoals(80, 'lose_fat', 'male', 178, undefined, 'light');
+    const goals = calculateRecommendedMacroGoals(80, 'lose_fat', 'male', 178, undefined, 'light', 'non_vegetarian');
     const maintenance = calculateMaintenanceCalories(80, 'male', 178, undefined, 'light');
     expect(goals.calorieDelta ?? 0).toBe(0);
     expect(Math.abs(goals.calories - maintenance)).toBeLessThanOrEqual(10);

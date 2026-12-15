@@ -4,6 +4,7 @@ import {
   mainStoreStorage,
   getMainStoreWriteFailed,
   getStorageWriteFailed,
+  flushMainStorePersist,
 } from '@/lib/store';
 
 // QA4A-004: when the origin quota fills up, writes of the main
@@ -103,6 +104,10 @@ describe('Main store persist writes survive quota failure honestly (QA4A-004)', 
     expect(() =>
       useStore.getState().setUiPreferences({ gamificationEnabled: false })
     ).not.toThrow();
+    // PERF-3: persist writes are debounced; flush is the synchronous
+    // boundary (pagehide / critical actions) where quota failure
+    // surfaces in the health flag.
+    flushMainStorePersist();
     // The update itself worked — only persistence failed.
     expect(useStore.getState().uiPreferences.gamificationEnabled).toBe(false);
     expect(getMainStoreWriteFailed()).toBe(true);
@@ -113,6 +118,7 @@ describe('Main store persist writes survive quota failure honestly (QA4A-004)', 
 
   it('store: with storage healthy, a state change persists the blob and keeps the flag clear', () => {
     useStore.getState().setUiPreferences({ gamificationEnabled: true });
+    flushMainStorePersist();
     expect(getMainStoreWriteFailed()).toBe(false);
     const raw = mockStorage.getItem('ascend_store');
     expect(raw).not.toBeNull();

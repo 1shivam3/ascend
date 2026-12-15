@@ -169,7 +169,7 @@ describe('Athlete Macro Goal Calculations (calculateRecommendedMacroGoals)', () 
   });
 
   it('calculates deficit calories and high protein for fat loss', () => {
-    const fatLoss = calculateRecommendedMacroGoals(80, 'lose_fat', 'male', 178, 25);
+    const fatLoss = calculateRecommendedMacroGoals(80, 'lose_fat', 'male', 178, 25, undefined, 'non_vegetarian');
     const muscleGain = calculateRecommendedMacroGoals(80, 'build_muscle', 'male', 178, 25);
     // Fat loss calories should be lower than muscle building calories
     expect(fatLoss.calories).toBeLessThan(muscleGain.calories);

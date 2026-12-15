@@ -221,7 +221,7 @@ describe('Phase 6 — Settings, Profile & Navigation Verification', () => {
       expect(html).toContain('Backup &amp; legal'); // REVIEW 2026-10-26 (Track G #8): section renamed from 'Data, Privacy & Legal'.
       expect(html).toContain('Export JSON Backup');
       expect(html).toContain('Import Backup File');
-      expect(html).toContain('Anonymous Diagnostics');
+      expect(html).toContain('Usage &amp; Crash Diagnostics');
       expect(html).toContain('Delete Account');
     });
 
@@ -260,7 +260,10 @@ describe('Phase 6 — Settings, Profile & Navigation Verification', () => {
         })
       );
 
-      const backupStr = exportFullBackupJSON();
+      // FUNC-26: export returns null for an empty/corrupt backup
+      // instead of a success-looking '{}' — seeded PRs => non-null.
+      const backupStr = exportFullBackupJSON()!;
+      expect(backupStr).not.toBeNull();
       expect(backupStr).toContain('version');
       expect(backupStr).toContain('Bench Press');
 

@@ -68,7 +68,7 @@ describe('Goal single source of truth (bug: deselection did not stick)', () => {
     // maintenance, capped at 450 kcal. A flat -450 was a 27% cut for a
     // small sedentary woman (landing her exactly on the 1200 floor in
     // persona-calorie-maintenance) yet only 15% for a large athlete.
-    const m = calculateRecommendedMacroGoals(68, 'lose_fat', 'female', 165, 27);
+    const m = calculateRecommendedMacroGoals(68, 'lose_fat', 'female', 165, 27, undefined, 'non_vegetarian');
     expect(m.maintenanceCalories).toBeDefined();
     expect(m.calorieDelta).toBeDefined();
     expect(m.calories).toBeLessThan(m.maintenanceCalories!);

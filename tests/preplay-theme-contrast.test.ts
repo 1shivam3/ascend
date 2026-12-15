@@ -88,12 +88,16 @@ describe('pre-play theme contrast (D-UX-4, D-A11Y-2/3)', () => {
     expect(config).not.toContain("'#ef4444'");
   });
 
-  it('Graphite filled-vermilion pairing is light text on deepened vermilion (D-UX-4b)', () => {
-    // The unlayered .dark override pairs chalk with accent-dim.
-    expect(css).toContain('.dark .bg-accent.text-accent-on');
-    expect(ratio('#F3F0E7', D('accent-dim'))).toBeGreaterThanOrEqual(4.5);
-    // And the pairing it replaced could not have carried light text:
-    expect(ratio('#F3F0E7', D('accent'))).toBeLessThan(4.5);
+  it('filled-accent pairing uses preset tokens, no chalk override (UX-2)', () => {
+    // Batch 10 removed the unlayered .dark chalk-on-accent-dim rule:
+    // it passed for vermilion/cobalt but failed AA for forest/teal/
+    // rose/plum. Filled controls now pair bg-accent with the preset
+    // --accent-on token in both themes (all-preset ratios are pinned
+    // in tests/batch10-ux.test.ts).
+    expect(css).not.toContain('.dark .btn-primary,');
+    expect(css).not.toContain('color: #F3F0E7;\n}');
+    expect(ratio(D('accent-on'), D('accent'))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(L('accent-on'), L('accent'))).toBeGreaterThanOrEqual(4.5);
   });
 
   it('chart colours are theme-driven with graphic contrast on cards (D-UX-4c)', () => {

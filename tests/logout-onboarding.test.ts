@@ -160,7 +160,7 @@ describe('logout → onboarding (no fork), history archived', () => {
     // The fork condition must still fire — logout is what clears it,
     // not a change to the fork itself.
     expect(hasRetainedHistory(liveRetainedInput())).toBe(true);
-    const page = readFileSync(join(process.cwd(), 'src/app/page.tsx'), 'utf8');
+    const page = readFileSync(join(process.cwd(), 'src/components/ClientApp.tsx'), 'utf8');
     expect(page).toContain('HistoryForkScreen');
     expect(page).toContain('hasRetainedHistory');
     expect(page).toContain('OnboardingScreen');

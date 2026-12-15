@@ -141,7 +141,13 @@ describe('QA4-026 finalize clamps negative/NaN-adjacent set values', () => {
     // SIM-P1-06 (round 5): the inline Math.max(0, …) clamps were replaced
     // by the shared ceiling-aware helpers — the floor is still applied
     // at the source, now with the 500 kg / 100 rep ceilings as well.
-    expect(aws).toContain('clampWorkoutWeight(numericWeight, userUnit)');
+    // FUNC-45: the weight clamp runs in the SET's unit, not the
+    // display unit (clamping an lbs set with the kg ceiling — or
+    // vice versa — corrupted the stored load), and non-finite
+    // typed values are rejected before they can be stored.
+    expect(aws).toContain('clampWorkoutWeight(numericWeight, setUnit)');
+    expect(aws).not.toContain('clampWorkoutWeight(numericWeight, userUnit)');
+    expect(aws).toContain('numericWeight = Number.isFinite(parsed) ? parsed : undefined');
     expect(aws).toContain('clampWorkoutReps(parsed)');
   });
 });
@@ -401,11 +407,17 @@ describe('LOOP-3 Escape invokes cleanup wrappers', () => {
 
 /* ── QA4-032: delete-account leaks raw per-table DB errors ────────────── */
 describe('QA4-032 delete-account redacts table errors consistently', () => {
-  it('tableResults passes errors through redactSecrets like authPurgeError', () => {
+  it('tableResults/authPurgeError carry status only; detail is logged (SEC-6)', () => {
+    // SEC-6 (Batch 11b) supersedes QA4-032's redacted echo: no DB
+    // detail reaches the client at all, redacted or not. The
+    // redacted detail still goes to server logs.
     const route = readSrc('src/app/api/auth/delete-account/route.ts');
-    expect(route).toContain("redactSecrets(result.error || 'unknown error')");
     expect(route).not.toContain('`failed: ${result.error}`');
+    expect(route).not.toContain('`failed: ${redactSecrets');
+    expect(route).toContain("result.deleted ? 'deleted' : 'failed'");
+    expect(route).toContain("authPurgeError: authPurgeError ? 'failed' : null");
     expect(route).toContain('redactSecrets(authPurgeError)');
+    expect(route).toContain("redactSecrets(result.error || 'unknown error')");
   });
 });
 

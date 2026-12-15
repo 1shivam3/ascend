@@ -345,10 +345,11 @@ describe('QA4-005/QA4-013: backup export/import completeness', () => {
     useStore.getState().savePortionPreference('Home Dal', 180);
     const persisted = partializeAppState(useStore.getState()) as Record<string, any>;
     // The field must be IN the persisted blob at all (it was missing, so
-    // portion learning reset on every reload). savePortionPreference
-    // dual-keys by raw + lowercase name — pre-existing behaviour.
+    // portion learning reset on every reload). Keys are canonical
+    // lowercase (writer and ScanMealModal reader both lowercase);
+    // the old dual raw+lowercase keying is gone.
     expect(persisted.userPortionPreferences).toBeDefined();
-    expect(persisted.userPortionPreferences['Home Dal']).toBe(180);
+    expect(persisted.userPortionPreferences['home dal']).toBe(180);
   });
 
   it('wrong-shape payloads are rejected, not "restored"', () => {

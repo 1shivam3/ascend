@@ -154,7 +154,6 @@ describe('R7: the built coach context + system prompt carry the rule', () => {
     });
     const ctx = buildCoachChatContext(
       {
-        userName: null,
         bodyweightKg: null,
         unit: 'kg',
         goal: null,

@@ -73,7 +73,11 @@ describe('final-cert D-2/D-3: all three surfaces route through lib/volume', () =
   it('PostWorkoutTakeModal uses calculateWorkoutVolumeKg with the profile bodyweight', () => {
     const src = read('src/components/PostWorkoutTakeModal.tsx');
     expect(src).toContain('calculateWorkoutVolumeKg(');
-    expect(src).toContain('store.profile?.bodyweightKg');
+    // PERF-10 (Batch 11b): whole-store subscription replaced by a
+    // useShallow selector; profile now destructured from the selector.
+    // Same value, narrower subscription.
+    expect(src).toContain('profile?.bodyweightKg');
+    expect(src).not.toContain('store.profile?.bodyweightKg');
     expect(src).not.toContain('if (r > 0 && w > 0)');
   });
 

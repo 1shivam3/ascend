@@ -22,7 +22,14 @@ const mockClient = {
       return upsertByTable.get(table) ?? { error: null };
     },
     select: () => ({
-      eq: async () => ({ data: [], error: null }),
+      // Batch 4: the push path now reads coach_blocks/user_state
+      // singletons via .eq().maybeSingle() before writing (stamp
+      // gate); other reads await .eq() directly. Support both.
+      eq: () => ({
+        maybeSingle: async () => ({ data: null, error: null }),
+        then: (resolve: (v: { data: never[]; error: null }) => void) =>
+          resolve({ data: [], error: null }),
+      }),
     }),
     delete: () => ({
       eq: () => ({
@@ -114,6 +121,10 @@ describe('R6: engine failure state + recovery (mocked transport)', () => {
     upsertByTable.clear();
     upsertPayloads.length = 0;
     useStore.getState().clearAllData();
+    // P3-N5: profile linked to the signed-in account — the ordinary
+    // returning-user state. (Unlinked profile + local data now
+    // correctly pauses for the merge choice instead of pushing.)
+    useStore.setState({ profile: { id: 'user_1' } as never });
     // Phase 2.1 (§1/§2): status/errorMessage/errorKind are no
     // longer engine fields — they are projections of the one
     // SyncState (read via getStatus()/getState() below). The

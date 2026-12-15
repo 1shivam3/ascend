@@ -113,6 +113,11 @@ describe('i18n wiring coverage (pinned)', () => {
     // LegalLangSync (re-audit UX-R5) carries no copy — it only syncs
     // <html lang> from the stored locale on the legal pages.
     'src/components/LegalLangSync.tsx',
+    // LegalHindiSummary (LEG-19, Batch 12b): intentionally hardcoded
+    // Hindi — it IS the Hindi summary box on the English legal
+    // pages; routing it through the locale dictionary would hide it
+    // from exactly the readers it exists for.
+    'src/components/LegalHindiSummary.tsx',
     // CoachMarkdown (Slice B, 2026-11-05): a pure markdown-lite
     // renderer — it renders the coach's reply text as React nodes and
     // carries no user-visible strings of its own.
@@ -152,6 +157,12 @@ describe('i18n wiring coverage (pinned)', () => {
     'src/app/loading.tsx',
     'src/app/privacy/page.tsx',
     'src/app/terms/page.tsx',
+    // PERF-2: root page is now a server shell rendering ClientApp
+    // (wired); AppShell is the prerendered static shell — static
+    // English tab labels by design, replaced by the wired app on
+    // hydration in the stored language.
+    'src/app/page.tsx',
+    'src/components/AppShell.tsx',
   ].sort();
 
   it('pins the exact set of files not yet calling the i18n API', async () => {

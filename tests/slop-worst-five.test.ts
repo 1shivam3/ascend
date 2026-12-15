@@ -154,8 +154,15 @@ describe('Fix 3 — README and Terms tell the truth', () => {
     // Owner decision (2026-12-14): bumped to 2.13 — dedicated support
     // mailbox (ascendfitnessapp.help@gmail.com) replaces the temporary
     // personal address in the legal pages.
-    expect(LEGAL_VERSION).toBe('2.13');
-    expect(LEGAL_LAST_UPDATED).toBe('December 14, 2026');
+    // Batch 13D (2026-12-15): bumped to 2.15 — privacy §1/§4 now
+    // enumerate the exact 18 user_state slices + deletion markers,
+    // form-check summaries in AI coach-chat context and the Form
+    // Coach first-use model download are disclosed (P2-L2/P2-L3).
+    // Batch 15 (2026-12-15): bumped to 2.16 — P3-G1 voice audio may
+    // go to the device speech service (on-device claim was false);
+    // P3-M2 export includes coach-chat + Form Coach data.
+    expect(LEGAL_VERSION).toBe('2.17') // Batch 16c P3-G4 bump;
+    expect(LEGAL_LAST_UPDATED).toBe('December 15, 2026');
   });
 });
 

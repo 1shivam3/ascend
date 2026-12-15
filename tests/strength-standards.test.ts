@@ -47,9 +47,10 @@ describe('Epley Estimated 1RM (calculateOneRepMax)', () => {
     expect(calculateOneRepMax(0, 5)).toBe(0);
     expect(calculateOneRepMax(-50, 5)).toBe(0);
 
-    // Reps <= 0 returns the input weight
-    expect(calculateOneRepMax(100, 0)).toBe(100);
-    expect(calculateOneRepMax(100, -2)).toBe(100);
+    // FUNC-107: this pin was wrong — 0 reps is no performance, not
+    // a full-weight 1RM.
+    expect(calculateOneRepMax(100, 0)).toBe(0);
+    expect(calculateOneRepMax(100, -2)).toBe(0);
   });
 });
 
@@ -187,7 +188,9 @@ describe('Strength Classification & Rank Calculations', () => {
     const info = getNextLevelInfo('Bench Press', 28, 80, 'male');
     expect(info.nextLevel).toBe(29);
     expect(info.currentRank).toBe('TRAINED');
-    expect(info.levelsToNextRank).toBe(2); // 30 - 28 = 2
+    // FUNC-105: this pin was wrong — TRAINED spans 16–30, so from
+    // 28 the next rank (SKILLED) starts at 31: 3 steps, not 30-28.
+    expect(info.levelsToNextRank).toBe(3);
     expect(info.requiredRatioKg).toBeGreaterThan(0);
   });
 });

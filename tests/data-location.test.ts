@@ -143,7 +143,11 @@ describe('AI first-use notices', () => {
   });
 
   it('notice copy exists in both dictionaries and names the data flow', () => {
-    expect(en[aiNoticeMessageKey('meal-scan')]).toContain('Groq and Google Gemini');
+    // LEG-2: notice names providers in the code's true fallback order.
+    const mealNotice = en[aiNoticeMessageKey('meal-scan')];
+    expect(mealNotice.indexOf('Groq')).toBeGreaterThanOrEqual(0);
+    expect(mealNotice.indexOf('Groq')).toBeLessThan(mealNotice.indexOf('OpenRouter'));
+    expect(mealNotice.indexOf('OpenRouter')).toBeLessThan(mealNotice.indexOf('Google Gemini'));
     // User decision 2026-11-05: the :free vision fallback for meal photos
     // is ENABLED (reversing the earlier ban), so the notice must disclose
     // the OpenRouter free-tier fallback instead of claiming a ban.
@@ -185,7 +189,9 @@ describe('/privacy page alignment', () => {
 
   it('the report-flag claim is scoped to surfaces that render one', () => {
     expect(page).not.toContain('next to all AI outputs');
-    expect(page).toContain('meal scanning, barcode results, voice logging, and post-workout summaries');
+    // Batch 14d (P2-L4): meal text parsing added — MealsPage
+    // parse-meal renders the flag too.
+    expect(page).toContain('meal scanning, meal text parsing, barcode results, voice logging, and post-workout summaries');
   });
 
   it('guest-mode absolutism is qualified to sync', () => {

@@ -141,13 +141,9 @@ describe('Google Play Store Launch Readiness Verification', () => {
 
   describe('4. Push Notifications & Reminder Center', () => {
     it('service worker implements push delivery and navigation message dispatch', () => {
-      // D-PWA-1: sw.js is generated (git-ignored); fall back to the
-      // template it is generated from when no build has run yet.
-      const generatedPath = path.join(rootDir, 'public', 'sw.js');
-      const swPath = fs.existsSync(generatedPath)
-        ? generatedPath
-        : path.join(rootDir, 'public', 'sw.template.js');
-      const swContent = fs.readFileSync(swPath, 'utf8');
+      // Batch 8 (REL-1): SW source is src/lib/sw-template.ts.
+      const swContent = fs.readFileSync(
+        path.join(rootDir, 'src', 'lib', 'sw-template.ts'), 'utf8');
 
       expect(swContent).toContain("self.addEventListener('push'");
       expect(swContent).toContain('showNotification');

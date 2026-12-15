@@ -156,7 +156,7 @@ describe('§14 isNonceConsumed fails closed', () => {
 describe('§14 verifyDeletionToken status validation', () => {
   it('a ledger row with a garbage status is treated as consumed (rejected), never as retryable', async () => {
     (process.env as Record<string, string | undefined>).SUPABASE_DELETION_SECRET =
-      'phase1-test-secret';
+      'phase1-test-secret-0123456789abcdef0123456789';
     const { createDeletionToken } = await import('@/lib/deletion-token');
     const token = createDeletionToken('uid-1', 'a@example.com');
     // Recover the jti the signer minted, then plant a corrupted row.

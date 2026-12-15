@@ -83,9 +83,10 @@ describe('calculateStreak', () => {
   });
 
   it('auto-consumes one freeze across a single missed day — silently', () => {
-    // Active 0,1,3,4 — day 2 missed.
+    // Active 0,1,3,4 — day 2 missed and freeze-bridged.
+    // FUNC-60: the bridged day counts — 5-day streak, not 4.
     const r = calculateStreak({ dailyActivity: days(0, 1, 3, 4), freezesAvailable: 1, todayStr: TODAY });
-    expect(r.currentStreak).toBe(4);
+    expect(r.currentStreak).toBe(5);
     expect(r.freezeConsumed).toBe(true);
     expect(r.freezeAppliedTo).toBe(days(2)[0]);
     expect(r.freezesAvailable).toBe(0);
@@ -148,6 +149,7 @@ describe('freeze week refresh', () => {
     const next = applyStreakResult(state, result);
     expect(next.freezesAvailable).toBe(0);
     expect(next.freezesUsedThisWeek).toBe(1);
-    expect(next.longestStreak).toBe(4);
+    // FUNC-60: bridged day counts toward longest too.
+    expect(next.longestStreak).toBe(5);
   });
 });

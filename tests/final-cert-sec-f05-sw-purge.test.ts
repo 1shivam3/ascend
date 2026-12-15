@@ -2,8 +2,8 @@
  * Final-cert SEC F-05 (P3): (1) the service worker's default fetch
  * branch cached ANY GET 200 — including cross-origin responses — and
  * replayed them offline; it is now same-origin only. The SW source is
- * public/sw.template.js (public/sw.js is generated from it by
- * scripts/generate-sw.js at build time). (2) Cache Storage was never
+ * src/lib/sw-template.ts, served by src/app/sw.js/route.ts (Batch 8,
+ * REL-1). (2) Cache Storage was never
  * purged on logout / local-data wipe; purgeAppCaches (storage.ts) now
  * deletes the app's `ascend-…` caches, wired into purgeLocalAppData
  * and the store logout().
@@ -17,13 +17,18 @@ const read = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), 'ut
 
 describe('final-cert SEC F-05: SW default branch is same-origin only', () => {
   it('the template guards the default branch with an origin check before any cache.put fallback', () => {
-    const src = read('public/sw.template.js');
+    const src = read('src/lib/sw-template.ts');
     const guardIdx = src.indexOf('url.origin !== self.location.origin');
     expect(guardIdx).toBeGreaterThan(-1);
-    // The guard sits in the default branch, before its cache fallback.
+    // SEC-18 (Batch 12b) moved the guard to the TOP of the fetch
+    // handler, before every caching branch (static/hashed/API
+    // included) — strictly stronger than the default-branch guard
+    // this pin originally asserted. The default branch keeps its
+    // own check as defence in depth.
     const defaultIdx = src.indexOf('Default: Network with cache fallback');
     expect(defaultIdx).toBeGreaterThan(-1);
-    expect(guardIdx).toBeGreaterThan(defaultIdx);
+    expect(guardIdx).toBeLessThan(defaultIdx);
+    expect(guardIdx).toBeLessThan(src.indexOf("url.pathname.startsWith('/api/')"));
     const fallbackIdx = src.indexOf('caches.match(request)', guardIdx);
     expect(fallbackIdx).toBeGreaterThan(guardIdx);
     // Cross-origin requests are passed straight to fetch.

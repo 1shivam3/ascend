@@ -60,7 +60,9 @@ describe('refreshStreak wiring (QA4-011)', () => {
     expect(streak.freezesAvailable).toBe(0);
     expect(streak.freezesUsedThisWeek).toBe(1);
     expect(streak.freezeAppliedTo).toBe(daysAgo(2));
-    expect(streak.longestStreak).toBe(3);
+    // FUNC-60: the freeze-bridged day counts toward the streak —
+    // 3 active days + 1 bridged day = a 4-day longest streak.
+    expect(streak.longestStreak).toBe(4);
   });
 
   it('is idempotent: refreshing again does not consume a second freeze for the same miss', () => {

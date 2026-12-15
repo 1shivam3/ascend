@@ -21,7 +21,6 @@ const BENIGN_MESSAGE = 'what should I train today?';
 
 function baseUser(overrides: Partial<CoachChatUserData> = {}): CoachChatUserData {
   return {
-    userName: 'Test',
     bodyweightKg: 80,
     unit: 'kg',
     goal: 'strength',

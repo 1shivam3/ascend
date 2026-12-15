@@ -8,9 +8,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  *  3. The pending choice is persisted per (user, data signature) and
  *     survives a reload; a stale one (data changed under the modal)
  *     is discarded and the gate re-evaluates.
- *  4. suppressMergeGateFor records a resolution ONLY while a fresh
- *     sign-in intent exists, and clears a gate already engaged for
- *     that user.
+ *  4. suppressMergeGateFor records AuthModal's explicit resolution
+ *     (P3-N5: unconditionally — the gate is state-based, and the
+ *     email/password login writes no intent), and clears a gate
+ *     already engaged for that user.
  */
 
 class MockStorage {
@@ -130,10 +131,8 @@ describe('§4 content signature', () => {
     };
     const legacyMarker = 'user_1:w1||||bm-1,bm-2';
     const verdict = evaluateSignInMergeGate({
-      intentAt: Date.now(),
-      now: Date.now(),
       isAnonymous: false,
-      profileId: 'guest_0123456789abcdef',
+      profile: { id: 'guest_0123456789abcdef' },
       userId: 'user_1',
       localHasData: true,
       cloudHasData: true,
@@ -169,7 +168,6 @@ describe('§4 engine flow — persisted pending choice', () => {
   beforeEach(() => {
     useStore.getState().clearAllData();
     (syncEngine as any).pendingMergeChoiceFor = null;
-    (syncEngine as any).mergeGateEvaluatedKey = null;
     useStore.setState({
       profile: { id: 'guest_0123456789abcdef', name: 'Guest' } as any,
       workouts: [{ id: 'w1', name: 'W', date: '2026-11-01', exercises: [] } as any],
@@ -189,7 +187,6 @@ describe('§4 engine flow — persisted pending choice', () => {
     // Simulate a full page reload: in-memory state and the intent are
     // gone; only localStorage survives.
     (syncEngine as any).pendingMergeChoiceFor = null;
-    (syncEngine as any).mergeGateEvaluatedKey = null;
     clearSignInIntent();
 
     await syncEngine.triggerSyncNow();
@@ -204,38 +201,43 @@ describe('§4 engine flow — persisted pending choice', () => {
   it('a stale persisted choice (data changed under the modal) is discarded and re-evaluated', async () => {
     writePendingMergeChoice('user-gate-1', 'sig-of-yesterdays-data');
     await syncEngine.triggerSyncNow();
-    // No fresh intent + a stale record = no pause on stale grounds,
-    // and the stale record is gone.
-    expect(syncEngine.getStatus().pendingMergeChoice).toBe(false);
-    expect(readPendingMergeChoice()).toBeNull();
+    // P3-N5: the stale record is discarded, then the state-based
+    // gate re-evaluates fresh — guest data + cloud data still owes
+    // a choice, so it gates on CURRENT data (new persisted record),
+    // never silent-merges because the old record went stale.
+    expect(syncEngine.getStatus().pendingMergeChoice).toBe(true);
+    expect(readPendingMergeChoice()?.dataSignature).toBe(
+      mergeChoiceDataSignature(useStore.getState()),
+    );
   });
 
-  it("another account's persisted choice never gates this user and is discarded", async () => {
+  it("another account's persisted choice is discarded; this user gates on own state", async () => {
     const sig = mergeChoiceDataSignature(useStore.getState());
     writePendingMergeChoice('someone-else', sig);
     await syncEngine.triggerSyncNow();
-    expect(syncEngine.getStatus().pendingMergeChoice).toBe(false);
-    expect(readPendingMergeChoice()).toBeNull();
+    // The foreign record never restores as-is; the gate that engages
+    // is this user's own fresh evaluation (P3-N5).
+    expect(syncEngine.getStatus().pendingMergeChoice).toBe(true);
+    expect(readPendingMergeChoice()?.userId).toBe('user-gate-1');
   });
 });
 
-describe('§4 suppressMergeGateFor freshness', () => {
+describe('§4 suppressMergeGateFor (P3-N5: explicit AuthModal resolution)', () => {
   beforeEach(() => {
     useStore.getState().clearAllData();
     (syncEngine as any).pendingMergeChoiceFor = null;
-    (syncEngine as any).mergeGateEvaluatedKey = null;
     useStore.setState({
       profile: { id: 'guest_0123456789abcdef', name: 'Guest' } as any,
       workouts: [{ id: 'w1', name: 'W', date: '2026-11-01', exercises: [] } as any],
     });
   });
 
-  it('records NO resolution when no sign-in intent exists', () => {
+  it('records the resolution with NO sign-in intent (email/password login writes none)', () => {
     syncEngine.suppressMergeGateFor('user-gate-1');
-    expect(readMergeChoiceResolved()).toBeNull();
+    expect(readMergeChoiceResolved()).toContain('user-gate-1:');
   });
 
-  it('records the resolution while a fresh intent exists, and clears an engaged gate', async () => {
+  it('records the resolution and clears an engaged gate + the intent', async () => {
     writeSignInIntent();
     await syncEngine.triggerSyncNow();
     expect(syncEngine.getStatus().pendingMergeChoice).toBe(true);

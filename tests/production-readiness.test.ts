@@ -159,11 +159,22 @@ describe('Production Readiness & Security Hardening Suite', () => {
       expect(content).toContain("window.location.href = '/'");
     });
 
-    it('verifies capacitor.config.ts references the canonical production domain https://ascendtonext.vercel.app', () => {
+    it('verifies bundled shell: capacitor.config.ts has no remote url, canonical domain is the API base', () => {
+      // Owner scope decision 2026-12-14 (Batch 2b, AND-1/SEC-4): the
+      // app ships bundled in the AAB, not as a remote-URL wrapper.
+      // The old assertion required server.url = production domain;
+      // that is now the exact thing that must NOT exist. The
+      // canonical domain lives in the native build's API base.
       const capPath = path.join(process.cwd(), 'capacitor.config.ts');
       const content = fs.readFileSync(capPath, 'utf-8');
-      expect(content).toContain("url: 'https://ascendtonext.vercel.app'");
+      expect(content).toContain("webDir: 'out'");
+      expect(content).not.toMatch(/^\s*url:/m);
       expect(content).not.toContain('ascend-reu004xr0-1shivam3s-projects.vercel.app');
+      const buildNative = fs.readFileSync(
+        path.join(process.cwd(), 'scripts/build-native.mjs'),
+        'utf-8',
+      );
+      expect(buildNative).toContain('https://ascendtonext.vercel.app');
     });
   });
 });
