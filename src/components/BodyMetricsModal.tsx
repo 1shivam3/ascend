@@ -10,6 +10,7 @@ import { useTranslation } from '@/lib/i18n';
 import { useToast } from '@/components/ui/Toast';
 import { DEFAULT_BODYWEIGHT_KG } from '@/lib/defaults';
 import { kgToLbs, lbsToKg } from '@/lib/units';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 
 interface BodyMetricsModalProps {
   isOpen: boolean;
@@ -343,6 +344,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
       dateInput
     );
     toast.success(t('bodyMetrics.savedMsg'));
+    warnIfSaveNotPersisted(toast, t); // P4-C4T body-metric save
     onClose();
   };
 
@@ -383,7 +385,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
               <h2 className="font-bold text-base text-text-primary leading-tight">
                 {t('progress.logMeasurement')}
               </h2>
-              <p className="text-2xs text-text-muted font-mono">{t('bodyMetrics.subtitle')}</p>
+              <p className="text-xs text-text-muted font-mono">{t('bodyMetrics.subtitle')}</p>
             </div>
           </div>
           <button
@@ -400,7 +402,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
             grey placeholder examples are never mistaken for saved
             values. Weight/height come from the profile; a blank field
             means "not measured", not zero. */}
-        <p className="text-2xs text-text-muted leading-relaxed">
+        <p className="text-xs text-text-muted leading-relaxed">
           {t('bodyMetrics.prefillHint')}
         </p>
 
@@ -418,7 +420,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                   onClick={() => handleUnitToggle('kg')}
                   className={`px-2 py-0.5 text-2xs font-mono font-bold rounded transition-all cursor-pointer ${
                     unit === 'kg'
-                      ? 'bg-accent text-bg-primary shadow-xs'
+                      ? 'bg-accent text-accent-on shadow-xs'
                       : 'text-text-muted hover:text-text-primary'
                   }`}
                 >
@@ -429,7 +431,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                   onClick={() => handleUnitToggle('lbs')}
                   className={`px-2 py-0.5 text-2xs font-mono font-bold rounded transition-all cursor-pointer ${
                     unit === 'lbs'
-                      ? 'bg-accent text-bg-primary shadow-xs'
+                      ? 'bg-accent text-accent-on shadow-xs'
                       : 'text-text-muted hover:text-text-primary'
                   }`}
                 >
@@ -441,7 +443,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                 and never writes profile.unit (unlike the Settings /
                 Progress Tools switches, which look identical) — say so
                 on screen so users don't expect an app-wide change. */}
-            <p className="text-2xs text-text-muted mb-1.5">
+            <p className="text-xs text-text-muted mb-1.5">
               {t('bodyMetrics.entryUnitNote', { unit: preferredUnit.toUpperCase() })}
             </p>
             <div className="relative">
@@ -490,7 +492,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                 {unit === 'lbs' ? 'IN' : 'CM'}
               </span>
             </div>
-            <p className="text-2xs text-text-muted mt-1 font-mono">
+            <p className="text-xs text-text-muted mt-1 font-mono">
               {t('bodyMetrics.heightHint')}
             </p>
             {errors.height && <p id="modal-height-error" className="text-danger text-xs mt-1.5 font-medium">{errors.height}</p>}
@@ -624,7 +626,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
           </div>
 
           {sortedMetrics.length === 0 ? (
-            <p className="text-2xs text-text-muted font-mono italic text-center py-3 bg-bg-secondary/40 rounded-xl">
+            <p className="text-xs text-text-muted font-mono italic text-center py-3 bg-bg-secondary/40 rounded-xl">
               {t('bodyMetrics.noEntries')}
             </p>
           ) : (
@@ -655,21 +657,16 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                           <span
                             className={`text-2xs font-mono font-semibold px-1.5 py-0.5 rounded ${
                               diffKg && diffKg > 0
-                                ? 'bg-amber-500/10 text-amber-400'
-                                : 'bg-emerald-500/10 text-emerald-400'
+                                ? 'bg-amber-500/10 text-amber-800 dark:text-amber-400'
+                                : 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-400'
                             }`}
                           >
                             {diffFormatted} {preferredUnit}
                           </span>
                         )}
                       </div>
-                      <span className="text-2xs font-mono text-text-muted block mt-0.5">
+                      <span className="text-xs font-mono text-text-muted block mt-0.5">
                         {entry.date}
-                        {entry.source === 'health-connect' && (
-                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-accent/10 text-accent font-semibold">
-                            Health Connect
-                          </span>
-                        )}
                       </span>
                     </div>
 
@@ -687,7 +684,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                         }
                         deleteBodyMetric(entry.id);
                       }}
-                      className="p-1 min-h-[28px] min-w-[28px] inline-flex items-center justify-center text-text-muted hover:text-rose-400 transition-colors cursor-pointer"
+                      className="p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-text-muted hover:text-rose-800 dark:hover:text-rose-300 transition-colors cursor-pointer"
                       title={t('bodyMetrics.deleteRecord')}
                       aria-label={t('bodyMetrics.deleteRecord')}
                     >

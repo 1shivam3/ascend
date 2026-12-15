@@ -133,6 +133,8 @@ describe('scannedProductToFoodItem', () => {
       sugarG: 3,
       quantity: 100,
       unit: 'g',
+      // FUNC-31: serving weight rides along for exact unit conversion.
+      servingGrams: 36,
     });
   });
 
@@ -166,9 +168,20 @@ describe('scannedProductToFoodItem', () => {
     expect(item.quantity).toBe(2);
   });
 
-  it('serving mode without per-serving data falls back to the 100g basis', () => {
+  it('serving mode without per-serving data derives it from servingQuantity (FUNC-30)', () => {
+    // Pre-fix this fell back to 100 g / 388 kcal for a 36 g scoop —
+    // the exact 2.8x error the audit flagged. Serving grams are
+    // known, so per-serving values are derived instead.
     const noServing: ScannedProduct = { ...product, perServing: undefined };
     const item = scannedProductToFoodItem(noServing, 'serving');
+    expect(item.unit).toBe('serving');
+    expect(item.quantity).toBe(1);
+    expect(item.calories).toBe(140);
+  });
+
+  it('serving mode with neither per-serving data nor serving grams falls back to 100g', () => {
+    const bare: ScannedProduct = { ...product, perServing: undefined, servingQuantity: undefined };
+    const item = scannedProductToFoodItem(bare, 'serving');
     expect(item.unit).toBe('g');
     expect(item.quantity).toBe(100);
     expect(item.calories).toBe(388);

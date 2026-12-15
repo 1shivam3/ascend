@@ -34,7 +34,7 @@ import { resolvePlannedDay, workoutHasCompletedSet } from './scheduled-days';
 import { dayPlanRef } from './types';
 import { calculateSetEffortDrift } from './lifter-twin';
 import { canonicalizeExerciseName } from './workout-outcome-evidence';
-import { kgToLbs, lbsToKg } from './units';
+import { kgToLbs, lbsToKg, convertWeight } from './units';
 
 export {
   getSetExecutionStatus,
@@ -57,15 +57,27 @@ export const MAX_SET_REPS = 100;
 export function clampWorkoutWeight(weight: number, unit: 'kg' | 'lbs' = 'kg'): number {
   if (!Number.isFinite(weight)) return 0;
   const kg = unit === 'lbs' ? lbsToKg(weight) : weight;
-  const cappedKg = Math.min(Math.max(0, kg), MAX_WORKOUT_WEIGHT_KG);
-  const out = unit === 'lbs' ? kgToLbs(cappedKg) : cappedKg;
-  return Math.round(out * 10) / 10;
+  // P3-C2 integration: a CAP must not round legit loads — 69.75 kg
+  // logged became 69.8 and decision baselines went stale against
+  // the plan. Below the ceiling the value passes through exact;
+  // at/above it, the ceiling itself (1102.3 lbs = persist cap).
+  if (kg > MAX_WORKOUT_WEIGHT_KG) return unit === 'lbs' ? 1102.3 : MAX_WORKOUT_WEIGHT_KG;
+  return Math.max(0, weight);
 }
 
 export function clampWorkoutReps(reps: number): number {
   if (!Number.isFinite(reps)) return 0;
   return Math.min(Math.max(0, Math.floor(reps)), MAX_SET_REPS);
 }
+
+/** FUNC-62: RPE is a 0–10 scale; non-finite means unrecorded. */
+export function clampWorkoutRpe(rpe: number | undefined): number | undefined {
+  if (typeof rpe !== 'number' || !Number.isFinite(rpe)) return undefined;
+  return Math.round(Math.min(10, Math.max(0, rpe)) * 10) / 10;
+}
+
+const finiteOrUndefined = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 /**
  * Normalizes a set at save time: floors, ceilings, and status derivation.
  *
@@ -79,26 +91,18 @@ export function clampWorkoutReps(reps: number): number {
  * - Preserves all prescription fields (prescribedWeight, prescribedReps, prescribedRpe, prescribedUnit).
  */
 export function finalizeWorkoutSet(set: WorkoutSet): WorkoutSet {
-  const hasValidNumericWeight = typeof set.weight === 'number' && !isNaN(set.weight);
-  let w: number | undefined = undefined;
-  if (hasValidNumericWeight) {
-    w = set.weight;
-  } else if (typeof set.weight === 'string' && (set.weight as string).trim() !== '') {
-    const parsed = parseFloat(set.weight as string);
-    if (!isNaN(parsed)) {
-      w = parsed;
-    }
+  // FUNC-62: Infinity/NaN weight is UNRECORDED, not 0 — clamping it
+  // to 0 fabricated a performed 0-load set.
+  let w: number | undefined = finiteOrUndefined(set.weight);
+  if (w === undefined && typeof set.weight === 'string' && (set.weight as string).trim() !== '') {
+    w = finiteOrUndefined(parseFloat(set.weight as string));
   }
-  // QA4-026 finalize guard: a typed negative must never persist — it
-  // would subtract from session volume. Clamp to 0 (the stepper floor).
-  if (w !== undefined && w < 0) w = 0;
-  // SIM-P1-06: apply the same ceiling as the input handlers, so a
-  // typo can never persist even if it bypasses the UI (imports, past
-  // logs, older clients). Unit-aware: the cap is 500 kg.
   if (w !== undefined) {
-    w = clampWorkoutWeight(w, (set.unit as 'kg' | 'lbs') || 'kg');
+    w = clampWorkoutWeight(w, set.unit === 'lbs' ? 'lbs' : 'kg');
   }
-  const r = clampWorkoutReps(parseInt(String(set.reps), 10) || 0);
+  const r = clampWorkoutReps(
+    typeof set.reps === 'number' ? set.reps : parseInt(String(set.reps), 10) || 0
+  );
   const isCompleted = isActiveSetCompleted(set) && r > 0;
 
   let finalStatus: SetExecutionStatus;
@@ -110,11 +114,30 @@ export function finalizeWorkoutSet(set: WorkoutSet): WorkoutSet {
     finalStatus = 'not_attempted';
   }
 
-  const { completed: _legacyCompleted, ...rest } = set;
+  const { completed: _legacyCompleted, weightCleared: _draftOnly, ...rest } = set;
+  // FUNC-62: prescription + RPE fields clamp at the same boundary —
+  // an Infinity/negative prescribed weight or RPE 99 must not persist
+  // into adherence/evidence math.
+  const prescribedUnit = set.prescribedUnit === 'lbs' || set.prescribedUnit === 'kg'
+    ? set.prescribedUnit
+    : undefined;
+  const prescribedWeightRaw = finiteOrUndefined(set.prescribedWeight);
   return {
     ...rest,
     weight: w,
     reps: r,
+    rpe: clampWorkoutRpe(set.rpe),
+    unit: set.unit === 'lbs' ? 'lbs' : 'kg',
+    prescribedWeight:
+      prescribedWeightRaw === undefined
+        ? undefined
+        : clampWorkoutWeight(prescribedWeightRaw, prescribedUnit ?? (set.unit === 'lbs' ? 'lbs' : 'kg')),
+    prescribedReps:
+      finiteOrUndefined(set.prescribedReps) === undefined
+        ? undefined
+        : clampWorkoutReps(set.prescribedReps as number),
+    prescribedRpe: clampWorkoutRpe(set.prescribedRpe),
+    prescribedUnit,
     status: finalStatus,
   };
 }
@@ -142,6 +165,8 @@ export interface NextSessionTargetInput {
   reps: number;
   rpe?: number;
   unit?: Unit;
+  /** FUNC-19: warm-up sets never drive the next-session target. */
+  isWarmup?: boolean;
 }
 
 export interface NextSessionTarget {
@@ -211,7 +236,22 @@ export function getNextSessionTarget(
   userUnit: Unit = 'kg',
   opts?: { hadPain?: boolean }
 ): NextSessionTarget | null {
-  let done = (completedSets || []).filter((s) => s.reps > 0);
+  // FUNC-19: warm-ups excluded; every weight normalized into userUnit
+  // before any comparison (input sets may mix kg and lbs), and the
+  // rep target comes from the SAME set as the top weight — the old
+  // code combined max weight from one set with max reps from another
+  // and labelled the raw number userUnit (100 lbs x5 + 60 kg x8
+  // became "~102.5 kg x 8").
+  let done = (completedSets || [])
+    .filter((s) => s.reps > 0 && !s.isWarmup)
+    .map((s) => ({
+      ...s,
+      weight:
+        typeof s.weight === 'number' && Number.isFinite(s.weight)
+          ? Math.round(convertWeight(s.weight, s.unit ?? userUnit, userUnit) * 10) / 10
+          : s.weight,
+      unit: userUnit,
+    }));
   if (done.length === 0) return null;
 
   // P0-1 (UI/UX audit 2026-11-06): a loaded exercise whose sets were
@@ -231,7 +271,17 @@ export function getNextSessionTarget(
 
   const step = userUnit === 'lbs' ? 5 : 2.5;
   const maxW = Math.max(...done.map((s) => (typeof s.weight === 'number' && !isNaN(s.weight) ? s.weight : 0)));
-  const topReps = Math.max(...done.map((s) => s.reps));
+  // FUNC-19: reps paired with the top-weight set; bodyweight work
+  // (maxW 0) progresses on best reps instead.
+  const topSet = done.reduce(
+    (prev, curr) =>
+      (typeof curr.weight === 'number' && !isNaN(curr.weight) ? curr.weight : 0) >
+      (typeof prev.weight === 'number' && !isNaN(prev.weight) ? prev.weight : 0)
+        ? curr
+        : prev,
+    done[0]
+  );
+  const topReps = maxW > 0 ? topSet.reps : Math.max(...done.map((s) => s.reps));
   const rpes = done.map((s) => s.rpe).filter((r): r is number => typeof r === 'number' && !isNaN(r));
   const avgRpe = rpes.length > 0 ? rpes.reduce((a, b) => a + b, 0) / rpes.length : undefined;
   const rpeStr = avgRpe !== undefined ? `avg RPE ${Math.round(avgRpe * 10) / 10}` : null;
@@ -356,25 +406,41 @@ export function prefillUnsetSetsFromHistory(
   if (!lastSets || lastSets.length === 0) return sets;
   let changed = false;
   const next = sets.map((s, i) => {
-    if (s.weight !== undefined) return s;
+    // FUNC-49: never resurrect a deliberately cleared weight, and
+    // never rewrite logged/skipped history.
+    if (s.weight !== undefined || s.weightCleared || isActiveSetCompleted(s) || s.status === 'skipped') return s;
     const src = lastSets[Math.min(i, lastSets.length - 1)];
     if (!src || typeof src.weight !== 'number' || isNaN(src.weight)) return s;
     changed = true;
-    return { ...s, weight: src.weight, reps: src.reps };
+    // FUNC-19: convert into the target set's unit (history may be in
+    // the other unit — 100 lbs must not prefill as 100 kg). Reps
+    // still inherit from the SAME history set (P0-1).
+    const targetUnit = s.unit ?? src.unit ?? 'kg';
+    return {
+      ...s,
+      weight: Math.round(convertWeight(src.weight, src.unit ?? targetUnit, targetUnit) * 10) / 10,
+      reps: src.reps,
+    };
   });
   return changed ? next : sets;
 }
 
 /**
- * P0-1: the working weight for warm-up generation — the first set
- * with a real load. Null when no set carries one (the generator must
- * ask for a working weight instead of inventing one).
+ * FUNC-50: the working weight for warm-up generation — the MAX
+ * non-warmup load, converted into `targetUnit` (a ramp built off the
+ * first/lightest set, or a raw lbs number read as kg, under-ramped).
+ * Null when no set carries a real load.
  */
-export function getWorkingSetWeight(sets: WorkoutSet[]): number | null {
+export function getWorkingSetWeight(sets: WorkoutSet[], targetUnit: Unit = 'kg'): number | null {
+  let best: number | null = null;
   for (const s of sets || []) {
-    if (typeof s.weight === 'number' && !isNaN(s.weight) && s.weight > 0) return s.weight;
+    if (s.isWarmup) continue;
+    if (typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight > 0) {
+      const converted = Math.round(convertWeight(s.weight, s.unit ?? targetUnit, targetUnit) * 10) / 10;
+      if (best === null || converted > best) best = converted;
+    }
   }
-  return null;
+  return best;
 }
 
 /**
@@ -428,7 +494,12 @@ export function finalizeWorkoutExercises(exercises: WorkoutExercise[]): {
     .filter((e) => e.name.length > 0 && e.sets.length > 0);
 
   const hasCompletedSets = validExercises.some((e) => e.sets.some(isSetCompleted));
-  const hasMeaningfulData = validExercises.length > 0;
+  // FUNC-62: prescribed-but-unattempted sets are preserved for the
+  // adherence denominator, but they alone are NOT a workout — saving
+  // requires at least one completed or explicitly skipped set.
+  const hasMeaningfulData = validExercises.some((e) =>
+    e.sets.some((s) => isSetCompleted(s) || s.status === 'skipped')
+  );
 
   return {
     validExercises,
@@ -483,30 +554,30 @@ export function createWorkoutExercisesFromPlan(
     // workout placeholder that made every set start at "0 kg". Only a
     // positive weight (or any weight on a bodyweight exercise, where 0
     // means "no added load") counts as configured.
+    // FUNC-62: plan targets sanitize at this boundary — NaN/Infinity/
+    // negative targets are unconfigured, never passed through.
+    const targetUnit: Unit = pe.targetUnit === 'lbs' || pe.targetUnit === 'kg' ? pe.targetUnit : userUnit;
+    const rawTargetWeight = finiteOrUndefined(pe.targetWeight);
     const hasConfiguredWeight =
-      typeof pe.targetWeight === 'number' && (isBW || (pe.targetWeight as number) > 0);
-    const hasConfiguredRpe = typeof pe.targetRpe === 'number';
+      rawTargetWeight !== undefined && (isBW ? rawTargetWeight >= 0 : rawTargetWeight > 0);
+    const sanitizedTargetWeight = hasConfiguredWeight
+      ? clampWorkoutWeight(rawTargetWeight as number, targetUnit)
+      : undefined;
+    const prescribedRpe = clampWorkoutRpe(pe.targetRpe);
+    const hasConfiguredRpe = prescribedRpe !== undefined;
 
-    // Target load:
-    // Configured weight -> exact number
-    // Bodyweight unconfigured -> 0 kg/lbs external load
-    // Non-bodyweight unconfigured -> undefined (absent numeric load; NEVER fabricated)
     const assignedWeight: number | undefined = hasConfiguredWeight
-      ? (pe.targetWeight as number)
+      ? sanitizedTargetWeight
       : (isBW ? 0 : undefined);
 
-    const targetUnit = pe.targetUnit ?? userUnit;
-
     const prescribedWeight: number | undefined = hasConfiguredWeight
-      ? (pe.targetWeight as number)
+      ? sanitizedTargetWeight
       : (isBW ? 0 : undefined);
 
     const prescribedReps: number | undefined =
-      typeof pe.targetReps === 'number' ? pe.targetReps : undefined;
-
-    const prescribedRpe: number | undefined = hasConfiguredRpe
-      ? (pe.targetRpe as number)
-      : undefined;
+      finiteOrUndefined(pe.targetReps) === undefined
+        ? undefined
+        : Math.max(1, clampWorkoutReps(pe.targetReps as number));
 
     const prescribedUnit: Unit | undefined =
       (hasConfiguredWeight || isBW) ? targetUnit : undefined;
@@ -569,16 +640,19 @@ export function createWorkoutExercisesFromPlan(
       name: pe.name,
       planExerciseId: pe.id,
       appliedDecisionId,
-      sets: Array.from({ length: Math.max(1, pe.targetSets || 1) }, (_, setIdx) => {
-        const suggested = percentWeights?.[setIdx];
+      sets: Array.from(
+        { length: Math.min(20, Math.max(1, Math.floor(finiteOrUndefined(pe.targetSets) ?? 1))) },
+        (_, setIdx) => {
+        const suggestedRaw = finiteOrUndefined(percentWeights?.[setIdx]);
+        const suggested = suggestedRaw === undefined ? undefined : clampWorkoutWeight(suggestedRaw, targetUnit);
         return {
           weight: suggested !== undefined ? suggested : assignedWeight,
-          reps: pe.targetReps ?? 8,
+          reps: prescribedReps ?? 8,
           unit: targetUnit,
           // QA4-022: no configured targetRpe means UNRATED — never invent
           // an RPE 8 the athlete never reported (prescribedRpe below
           // already follows this rule).
-          rpe: hasConfiguredRpe ? (pe.targetRpe as number) : undefined,
+          rpe: hasConfiguredRpe ? prescribedRpe : undefined,
           completed: false,
           status: 'pending' as const,
           prescribedWeight: suggested !== undefined ? suggested : prescribedWeight,
@@ -616,6 +690,8 @@ export function createWorkoutDraftFromPlan(
     startedFromPlanId: plan.id,
     sessionStartTime: options?.sessionStartTime || Date.now(),
     savedAt: new Date().toISOString(),
+    // Explicit Start intent (FUNC-13): Train auto-opens this draft.
+    autoStart: true,
   };
 }
 
@@ -644,13 +720,14 @@ export function getLastExercisePerformance(
   );
 
   for (const w of sortedWorkouts) {
-    const match = w.exercises.find((e) => {
-      const n = e.name.trim().toLowerCase();
-      return n === targetLower || n.includes(targetLower) || targetLower.includes(n);
-    });
+    // FUNC-52: exact-name history only — a variant lift's numbers are
+    // not this lift's evidence; warm-ups are not working sets.
+    const match = w.exercises.find(
+      (e) => e.name.trim().toLowerCase().replace(/\s+/g, ' ') === targetLower.replace(/\s+/g, ' ')
+    );
     if (match && match.sets.length > 0) {
       const validSets = match.sets
-        .filter((s) => s.reps > 0 && isSetCompleted(s))
+        .filter((s) => s.reps > 0 && isSetCompleted(s) && !s.isWarmup)
         .map((s) => {
           let normalizedWeight = s.weight;
           if (typeof s.weight === 'number' && !isNaN(s.weight) && s.unit && s.unit !== userUnit) {
@@ -807,9 +884,14 @@ export function getExercisePrescription(
 
   if (committedDecision && (committedDecision.status === 'accepted' || committedDecision.status === 'overridden')) {
     const isOverride = committedDecision.status === 'overridden';
-    const prescribedW = isOverride && committedDecision.userOverrideWeight !== undefined
+    // FUNC-17: decision weights are expressed in decision.unit;
+    // convert into the current display unit. Legacy unitless
+    // decisions are assumed already in userUnit (old behavior).
+    const decisionUnit = committedDecision.unit ?? userUnit;
+    const prescribedRaw = isOverride && committedDecision.userOverrideWeight !== undefined
       ? committedDecision.userOverrideWeight
       : committedDecision.nextPrescription.weight;
+    const prescribedW = Math.round(convertWeight(prescribedRaw, decisionUnit, userUnit) * 10) / 10;
     const prescribedReps = committedDecision.nextPrescription.reps;
     const prescribedSets = committedDecision.nextPrescription.sets;
     const prescribedRpe = committedDecision.nextPrescription.targetRpe;
@@ -868,7 +950,7 @@ export function getExercisePrescription(
           date: past.date,
           weight: lastWeight,
           reps: lastReps,
-          rpe: effort.averageRpe,
+          rpe: effort.hasRpeData ? effort.averageRpe : undefined,
           summary: past.summary,
         },
       };
@@ -890,7 +972,7 @@ export function getExercisePrescription(
           date: past.date,
           weight: lastWeight,
           reps: lastReps,
-          rpe: effort.averageRpe,
+          rpe: effort.hasRpeData ? effort.averageRpe : undefined,
           summary: past.summary,
         },
       };
@@ -916,7 +998,7 @@ export function getExercisePrescription(
             date: past.date,
             weight: lastWeight,
             reps: lastReps,
-            rpe: effort.averageRpe,
+            rpe: effort.hasRpeData ? effort.averageRpe : undefined,
             summary: past.summary,
           },
         };
@@ -936,7 +1018,7 @@ export function getExercisePrescription(
             date: past.date,
             weight: lastWeight,
             reps: lastReps,
-            rpe: effort.averageRpe,
+            rpe: effort.hasRpeData ? effort.averageRpe : undefined,
             summary: past.summary,
           },
         };
@@ -945,7 +1027,7 @@ export function getExercisePrescription(
 
     // D. Strength: RPE Autoregulated
     if (isStrength) {
-      if (effort.averageRpe <= 8.0 && lastReps >= repRange.min) {
+      if (effort.hasRpeData && effort.averageRpe <= 8.0 && lastReps >= repRange.min) {
         const nextW = lastWeight + step;
         return {
           exerciseName: cleanName,
@@ -961,7 +1043,7 @@ export function getExercisePrescription(
             date: past.date,
             weight: lastWeight,
             reps: lastReps,
-            rpe: effort.averageRpe,
+            rpe: effort.hasRpeData ? effort.averageRpe : undefined,
             summary: past.summary,
           },
         };
@@ -980,7 +1062,7 @@ export function getExercisePrescription(
             date: past.date,
             weight: lastWeight,
             reps: lastReps,
-            rpe: effort.averageRpe,
+            rpe: effort.hasRpeData ? effort.averageRpe : undefined,
             summary: past.summary,
           },
         };
@@ -988,7 +1070,7 @@ export function getExercisePrescription(
     }
 
     // E. Default / Fat Loss / General Fitness / Stamina
-    const allSetsClean = effort.averageRpe <= 8.0 && past.sets.every((s) => s.reps >= repRange.min);
+    const allSetsClean = effort.hasRpeData && effort.averageRpe <= 8.0 && past.sets.every((s) => s.reps >= repRange.min);
     if (allSetsClean) {
       const nextW = lastWeight + step;
       return {
@@ -1005,7 +1087,7 @@ export function getExercisePrescription(
           date: past.date,
           weight: lastWeight,
           reps: lastReps,
-          rpe: effort.averageRpe,
+          rpe: effort.hasRpeData ? effort.averageRpe : undefined,
           summary: past.summary,
         },
       };
@@ -1025,7 +1107,7 @@ export function getExercisePrescription(
         date: past.date,
         weight: lastWeight,
         reps: lastReps,
-        rpe: effort.averageRpe,
+        rpe: effort.hasRpeData ? effort.averageRpe : undefined,
         summary: past.summary,
       },
     };
@@ -1137,13 +1219,13 @@ export function getProgressionRecommendation(
   );
 
   for (const w of sortedWorkouts) {
-    const match = w.exercises.find((e) => {
-      const n = e.name.trim().toLowerCase();
-      return n === targetLower || n.includes(targetLower) || targetLower.includes(n);
-    });
+    // FUNC-52: exact-name history; warm-ups excluded from evidence.
+    const match = w.exercises.find(
+      (e) => e.name.trim().toLowerCase().replace(/\s+/g, ' ') === targetLower.replace(/\s+/g, ' ')
+    );
     if (match && match.sets.length > 0) {
       const validSets = match.sets
-        .filter((s) => s.reps > 0 && isSetCompleted(s))
+        .filter((s) => s.reps > 0 && isSetCompleted(s) && !s.isWarmup)
         .map((s) => {
           let normalizedWeight = s.weight;
           if (typeof s.weight === 'number' && !isNaN(s.weight) && s.unit && s.unit !== userUnit) {
@@ -1309,8 +1391,10 @@ export function getProgressionRecommendation(
 
   // 3. Smart Progression Rule:
   // If all reps were hit at RPE 8 or below (or hit target reps cleanly) -> Suggest +2.5 kg (or +5 lbs)
-  const hasRPE = lastSets.some((s) => s.rpe !== undefined);
-  const allRpeAtOrBelow8 = hasRPE ? lastSets.every((s) => (s.rpe ?? 8) <= 8) : false;
+  // FUNC-52: missing RPE is unknown, not 8 — reserve is only proven
+  // when every set recorded an RPE at or below 8.
+  const allRpeAtOrBelow8 =
+    lastSets.length > 0 && lastSets.every((s) => typeof s.rpe === 'number' && s.rpe <= 8);
   const allSetsCompletedTargetReps = lastSets.every(
     (s) => s.reps >= minTargetReps && typeof s.weight === 'number' && s.weight >= lastWeight
   );
@@ -2087,7 +2171,18 @@ export function compressWorkout(
  * Voice quick logging parser:
  * e.g. "Bench 70 for 8 8 7" -> { exerciseName: "Bench Press", sets: [{ weight: 70, reps: 8 }, ...] }
  * e.g. "Squat 100 for 5 reps 3 sets" -> 3 sets of 100kg x 5 reps
+ *
+ * P2-Z3: no component caller today (the live voice path is
+ * voice-logger's parser + applyVoiceResultToExercises, which
+ * clamps). Kept rather than deleted — it is test-referenced and a
+ * plausible future quick-log entry — but it now clamps with the
+ * SAME ceilings as the apply path (clampWorkoutWeight 500 kg,
+ * clampWorkoutReps 100) instead of returning e.g. 999999 verbatim,
+ * and the set count is capped so "999999 sets of 999999" cannot
+ * mint an unbounded array.
  */
+const MAX_PARSED_VOICE_SETS = 20;
+
 export function parseVoiceWorkout(
   speechText: string,
   availableExercises: string[] = []
@@ -2135,7 +2230,8 @@ export function parseVoiceWorkout(
   // 2. Extract weight & reps
   // Pattern A: "Bench 70 for 8 8 7" or "70kg 8 8 8"
   const weightMatch = raw.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos|lbs|pound)?/);
-  const weight = weightMatch ? parseFloat(weightMatch[1]) : 0;
+  // P2-Z3: same 500 kg ceiling the apply path enforces.
+  const weight = clampWorkoutWeight(weightMatch ? parseFloat(weightMatch[1]) : 0, 'kg');
 
   // Find remaining numbers for reps
   const afterWeight = raw.replace(weightMatch ? weightMatch[0] : '', '');
@@ -2147,15 +2243,21 @@ export function parseVoiceWorkout(
     // Check if user said "X sets of Y"
     const setsOfMatch = raw.match(/(\d+)\s*(?:sets?)\s*(?:of)?\s*(\d+)/);
     if (setsOfMatch) {
-      const setCount = parseInt(setsOfMatch[1], 10);
-      const repCount = parseInt(setsOfMatch[2], 10);
-      for (let i = 0; i < setCount; i++) {
-        sets.push({ weight, reps: repCount, unit: 'kg' });
+      const setCount = Math.min(
+        MAX_PARSED_VOICE_SETS,
+        Math.max(0, parseInt(setsOfMatch[1], 10) || 0),
+      );
+      const repCount = clampWorkoutReps(parseInt(setsOfMatch[2], 10));
+      if (repCount >= 1) {
+        for (let i = 0; i < setCount; i++) {
+          sets.push({ weight, reps: repCount, unit: 'kg' });
+        }
       }
     } else {
       for (const r of repNumbers) {
+        if (sets.length >= MAX_PARSED_VOICE_SETS) break;
         const parsedReps = parseInt(r, 10);
-        if (parsedReps > 0 && parsedReps <= 100) {
+        if (parsedReps > 0 && parsedReps <= MAX_SET_REPS) {
           sets.push({ weight, reps: parsedReps, unit: 'kg' });
         }
       }
@@ -2308,7 +2410,7 @@ export function getTodaySessionState(
           const firstEx = nextPlan.exercises[0];
           let loadHint: string | undefined = undefined;
           if (firstEx) {
-            const pastPerf = getLastExercisePerformance(firstEx.name, workouts);
+            const pastPerf = getLastExercisePerformance(firstEx.name, workouts, userUnit);
             if (pastPerf && pastPerf.bestWeight > 0) {
               loadHint = `Last: ${pastPerf.bestWeight}${userUnit} × ${pastPerf.bestReps}`;
             }
@@ -2363,7 +2465,7 @@ export function getTodaySessionState(
         const firstEx = matchedPlan.exercises[0];
         let loadHint: string | undefined = undefined;
         if (firstEx) {
-          const pastPerf = getLastExercisePerformance(firstEx.name, workouts);
+          const pastPerf = getLastExercisePerformance(firstEx.name, workouts, userUnit);
           if (pastPerf && pastPerf.bestWeight > 0) {
             loadHint = `Last: ${pastPerf.bestWeight}${userUnit} × ${pastPerf.bestReps}`;
           }
@@ -2401,7 +2503,7 @@ export function getTodaySessionState(
     const firstEx = plan.exercises[0];
     let loadHint: string | undefined = undefined;
     if (firstEx) {
-      const pastPerf = getLastExercisePerformance(firstEx.name, workouts);
+      const pastPerf = getLastExercisePerformance(firstEx.name, workouts, userUnit);
       if (pastPerf && pastPerf.bestWeight > 0) {
         loadHint = `Last: ${pastPerf.bestWeight}${userUnit} × ${pastPerf.bestReps}`;
       }
@@ -2902,4 +3004,116 @@ export function applyExerciseEffortRating(
     effortRating: { rpe, label },
     sets: exercise.sets.map((s) => (s.rpe === undefined ? { ...s, rpe } : s)),
   };
+}
+
+/**
+ * FUNC-49: sanitize exercises entering the live screen (draft resume,
+ * plan start). Infinity/negative/oversized values, invalid units and
+ * bogus statuses never reach the UI; a blank name stays blank (the
+ * screen shows its empty/untitled state — never a fabricated lift).
+ */
+export function sanitizeActiveWorkoutExercises(
+  exercises: WorkoutExercise[] | null | undefined,
+  userUnit: Unit = 'kg'
+): WorkoutExercise[] {
+  if (!Array.isArray(exercises)) return [];
+  return exercises
+    .filter((e) => e && typeof e === 'object')
+    .map((e) => ({
+      ...e,
+      name: typeof e.name === 'string' ? e.name.trim() : '',
+      sets: (Array.isArray(e.sets) ? e.sets : []).map((s) => {
+        const unit: Unit = s.unit === 'lbs' || s.unit === 'kg' ? s.unit : userUnit;
+        const rawWeight = finiteOrUndefined(s.weight);
+        const done = isActiveSetCompleted(s);
+        const prescribedUnit =
+          s.prescribedUnit === 'lbs' || s.prescribedUnit === 'kg' ? s.prescribedUnit : undefined;
+        const rawPrescribed = finiteOrUndefined(s.prescribedWeight);
+        return {
+          ...s,
+          unit,
+          weight: rawWeight === undefined ? undefined : clampWorkoutWeight(rawWeight, unit),
+          reps: clampWorkoutReps(typeof s.reps === 'number' ? s.reps : parseInt(String(s.reps), 10) || 0),
+          rpe: clampWorkoutRpe(s.rpe),
+          completed: done,
+          status: done
+            ? ('completed' as const)
+            : s.status === 'skipped'
+              ? ('skipped' as const)
+              : ('pending' as const),
+          prescribedWeight:
+            rawPrescribed === undefined
+              ? undefined
+              : clampWorkoutWeight(rawPrescribed, prescribedUnit ?? unit),
+          prescribedReps:
+            finiteOrUndefined(s.prescribedReps) === undefined
+              ? undefined
+              : clampWorkoutReps(s.prescribedReps as number),
+          prescribedRpe: clampWorkoutRpe(s.prescribedRpe),
+          prescribedUnit,
+        };
+      }),
+    }));
+}
+
+/**
+ * FUNC-47: rename/swap an exercise entry without falsifying history.
+ * Completed/skipped sets stay under the OLD name (with plan/decision
+ * IDs and pain attribution); pending sets move to the new name with
+ * prescription + lineage IDs stripped. With no logged sets the entry
+ * renames in place, still stripping IDs/prescription. Pain metadata
+ * is dropped on a plain rename; a pain swap passes
+ * `preservePainAttribution` so SAFETY-01 keeps locking the original.
+ */
+export function renameActiveExercise(
+  exercises: WorkoutExercise[],
+  idx: number,
+  newName: string,
+  opts?: { isBodyweight?: boolean; preservePainAttribution?: boolean }
+): WorkoutExercise[] {
+  const target = exercises[idx];
+  const trimmed = newName.trim();
+  if (!target || !trimmed || trimmed === target.name) return exercises;
+  const isLogged = (s: WorkoutSet) => isActiveSetCompleted(s) || s.status === 'skipped';
+  const logged = target.sets.filter(isLogged);
+  const pending = target.sets.filter((s) => !isLogged(s));
+  const targetIsBodyweight = opts?.isBodyweight ?? isBodyweightExercise(trimmed);
+  const sourceIsBodyweight = isBodyweightExercise(target.name);
+  const stripSet = (s: WorkoutSet): WorkoutSet => ({
+    ...s,
+    // BW→weighted: pending weight becomes UNSET, never a fabricated
+    // default and never the bodyweight 0 / added load carried over
+    // as if it were the weighted exercise's load (Phase 6 prefill
+    // rule: previous set → last session → plan target → unset).
+    // Weighted→BW zeroes; weighted→weighted keeps the typed load.
+    weight: targetIsBodyweight ? 0 : sourceIsBodyweight ? undefined : s.weight,
+    prescribedWeight: undefined,
+    prescribedReps: undefined,
+    prescribedRpe: undefined,
+    prescribedUnit: undefined,
+    appliedDecisionId: undefined,
+  });
+  const moved: WorkoutExercise = {
+    ...target,
+    name: trimmed,
+    planExerciseId: undefined,
+    appliedDecisionId: undefined,
+    effortRating: undefined,
+    reportsPain: opts?.preservePainAttribution ? target.reportsPain : undefined,
+    painfulExerciseName: opts?.preservePainAttribution
+      ? target.painfulExerciseName ?? target.name
+      : undefined,
+    athleteFlags: opts?.preservePainAttribution ? target.athleteFlags : undefined,
+    sets: (pending.length > 0 ? pending : target.sets).map(stripSet),
+  };
+  if (logged.length === 0) {
+    return exercises.map((ex, i) => (i === idx ? moved : ex));
+  }
+  const kept: WorkoutExercise = { ...target, sets: logged };
+  return [
+    ...exercises.slice(0, idx),
+    kept,
+    ...(pending.length > 0 ? [moved] : []),
+    ...exercises.slice(idx + 1),
+  ];
 }

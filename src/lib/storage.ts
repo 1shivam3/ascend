@@ -1,9 +1,40 @@
 import { UserProfile, PersonalRecord, WorkoutEntry, MealEntry, ProgressPhoto } from './types';
 import { LOGGED_OUT_LATCH_KEY } from './logged-out-latch';
+import { cancelMainStorePersist } from './debounced-persist';
 import { normalizeRowDates, normalizeAndDedupeBodyMetricDates } from './formatters';
+import {
+  sanitizeStateSlices,
+  sanitizeReportTotal,
+  type SanitizeReport,
+} from './persist-sanitize';
+import { useCoachChatStore } from './coach-chat-store';
+import { clearGaCookies } from './telemetry';
+
+/**
+ * Mirrors PERSIST_VERSION in store.ts (duplicated to avoid an import
+ * cycle; a test pins the two equal). FUNC-40: importFullBackupJSON
+ * used to write the EXISTING blob's version, so imported old-format
+ * data skipped migratePersistedState entirely. Writing the current
+ * version is correct only because the import path now shape-
+ * sanitizes (below) and the merge path re-sanitizes on boot.
+ */
+export const CURRENT_PERSIST_VERSION = 4;
 
 /** Mirrors PROGRESS_PHOTOS_KEY in store.ts (duplicated to avoid an import cycle). */
 const PROGRESS_PHOTOS_STORAGE_KEY = 'ascend_progress_photos_v1';
+
+/**
+ * P3-M2 (Batch 15): mirrors COACH_CHAT_STORAGE_KEY
+ * (coach-chat-store.ts) and FORM_SESSIONS_STORAGE_KEY
+ * (features/form-coach/repositories/form-session-storage.ts),
+ * duplicated to avoid import cycles; a test pins all three equal.
+ * Export used to omit both, contradicting privacy §8 "export all
+ * of your local data".
+ */
+export const COACH_CHAT_EXPORT_KEY = 'ascend_coach_chat_v1';
+export const FORM_SESSIONS_EXPORT_KEY = 'ascend_form_coach_sessions';
+/** P4-M2A (Batch 17): local AI-report audit log (ReportAIModal). */
+export const AI_REPORTS_EXPORT_KEY = 'ascend_ai_reports';
 
 const PREFIX = 'ascend_';
 
@@ -39,8 +70,8 @@ export function getPurgeableLocalKeys(allKeys: readonly string[]): string[] {
  */
 /**
  * Cache names that belong to this app (final-cert SEC F-05): the
- * service worker's caches are all named `ascend-…-cache`
- * (scripts/generate-sw.js). Pure — unit-testable without a DOM.
+ * service worker's caches are all named `ascend-…`
+ * (src/lib/sw-template.ts). Pure — unit-testable without a DOM.
  */
 export function getAppCacheNames(allNames: readonly string[]): string[] {
   return allNames.filter((n) => n.startsWith('ascend-'));
@@ -66,6 +97,14 @@ export async function purgeAppCaches(): Promise<string[]> {
 }
 
 export function purgeLocalAppData(): string[] {
+  // PERF-3: drop any pending debounced persist write first — a
+  // timer flushing after the purge would resurrect the blob.
+  cancelMainStorePersist();
+  // P4-M3C (Batch 17): the GA _ga/_gid/_gat cookies are not
+  // localStorage — the purge below never touched them, so the
+  // pre-deletion analytics ID survived a wipe and was reused on
+  // re-opt-in. Expire them on every purge (deletion wipe incl.).
+  clearGaCookies();
   // SEC F-05: the data purge must also drop Cache Storage (async,
   // fire-and-forget — the localStorage sweep stays synchronous).
   void purgeAppCaches();
@@ -92,6 +131,12 @@ export function purgeLocalAppData(): string[] {
  * identity — their old data stays attributable instead of being orphaned
  * under a fresh random id. Wiped by "Delete WebApp Data & Reset" (fresh
  * start), preserved by logout.
+ *
+ * LIVE CODE (Batch 14d, P2-L5): callers are Onboarding (guest profile id)
+ * and store.ts (fresh-start profile id). It is disclosed as an on-device
+ * guest profile ID in PLAY_STORE_COMPLIANCE.md's User IDs row — if this
+ * id ever starts being transmitted, that row and the Data Safety answers
+ * must change with it.
  */
 const GUEST_ID_KEY = 'ascend_guest_id';
 
@@ -205,6 +250,12 @@ export interface FullAppBackup {
   meals?: MealEntry[];
   customBarcodes?: Record<string, CustomBarcodeItem>;
   progressPhotos?: ProgressPhoto[];
+  /** P3-M2: coach-chat thread (sanitized messages only). */
+  coachChat?: { messages: Record<string, any>[] };
+  /** P3-M2: Form Coach session summaries (never video). */
+  formCoachSessions?: Record<string, any>[];
+  /** P4-M2A: local AI-report audit log entries. */
+  aiReports?: Record<string, any>[];
   [key: string]: any;
 }
 
@@ -275,6 +326,14 @@ const BACKUP_STATE_FIELDS = [
   'policyDecisionApplications',
   'customExerciseMuscles',
   'dailyCheckins',
+  // FUNC-28: persisted slices that were missing from the backup —
+  // goal provenance prefs/diagnostics, tombstone stamps (deletion
+  // propagation), and the in-progress workout draft.
+  'autoRecalculateGoals',
+  'goalRecalcPromptSeen',
+  'goalDiagnostics',
+  'tombstoneStamps',
+  'activeWorkoutDraft',
 ] as const;
 
 const SENSITIVE_BACKUP_KEYS = ['customGeminiKey', 'apiKey', 'token', 'password', 'secret'];
@@ -289,6 +348,9 @@ const RECOGNIZED_BACKUP_KEYS: ReadonlySet<string> = new Set<string>([
   ...BACKUP_STATE_FIELDS,
   'customBarcodes',
   'progressPhotos',
+  'coachChat',
+  'formCoachSessions',
+  'aiReports',
   'hiddenBuiltinRoutineIds',
   'activeWorkoutDraft',
   'lastActiveTab',
@@ -307,11 +369,120 @@ export function isRecognizedBackupData(data: unknown): boolean {
   return Object.keys(data as Record<string, unknown>).some((k) => RECOGNIZED_BACKUP_KEYS.has(k));
 }
 
+/**
+ * P3-M2: sanitize a coach-chat payload for export/import. Only
+ * well-shaped messages survive (role + string content, capped like
+ * the store's own persist cap); action receipts ride along through
+ * the deep sensitive-key strip. The daily-left counter is NOT
+ * exported — it is a server-reported allowance, not user data, and
+ * restoring a stale count would misstate today's quota.
+ */
+export function sanitizeCoachChatForBackup(
+  raw: unknown,
+): { messages: Record<string, any>[] } | undefined {
+  const obj =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : null;
+  if (!obj || !Array.isArray(obj.messages)) return undefined;
+  const messages = obj.messages
+    .filter(
+      (m): m is Record<string, any> =>
+        Boolean(m) &&
+        typeof m === 'object' &&
+        !Array.isArray(m) &&
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.content === 'string',
+    )
+    .slice(-100)
+    .map((m) => {
+      const clean = sanitizeImportObject(m);
+      clean.content = String(m.content).slice(0, 8000);
+      return clean;
+    });
+  return { messages };
+}
+
+/**
+ * P3-M2: sanitize Form Coach session summaries for export/import
+ * (plain objects only, store's own 50-session cap, sensitive keys
+ * stripped deep). Summaries only — video never leaves the device
+ * and is not part of a session record.
+ */
+export function sanitizeFormSessionsForBackup(
+  raw: unknown,
+): Record<string, any>[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .filter(
+      (s): s is Record<string, any> =>
+        Boolean(s) && typeof s === 'object' && !Array.isArray(s),
+    )
+    .slice(0, 50)
+    .map((s) => sanitizeImportObject(s));
+}
+
+/**
+ * P4-M2A: sanitize the local AI-report log for export/import
+ * (plain objects only, ReportAIModal's own 50-entry cap, sensitive
+ * keys stripped deep).
+ */
+export function sanitizeAiReportsForBackup(
+  raw: unknown,
+): Record<string, any>[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .filter(
+      (r): r is Record<string, any> =>
+        Boolean(r) && typeof r === 'object' && !Array.isArray(r),
+    )
+    .slice(-50)
+    .map((r) => sanitizeImportObject(r));
+}
+
+function readCoachChatFromDisk(): { messages: Record<string, any>[] } | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.localStorage.getItem(COACH_CHAT_EXPORT_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw);
+    // Zustand persist shape: { state: { messages, ... }, version }
+    return sanitizeCoachChatForBackup(parsed?.state ?? parsed);
+  } catch {
+    return undefined;
+  }
+}
+
+function readFormSessionsFromDisk(): Record<string, any>[] | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.localStorage.getItem(FORM_SESSIONS_EXPORT_KEY);
+    if (!raw) return undefined;
+    return sanitizeFormSessionsForBackup(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+}
+
+function readAiReportsFromDisk(): Record<string, any>[] | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.localStorage.getItem(AI_REPORTS_EXPORT_KEY);
+    if (!raw) return undefined;
+    return sanitizeAiReportsForBackup(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+}
+
 export function buildFullBackup(
   state: Record<string, any>,
   extras?: {
     customBarcodes?: Record<string, CustomBarcodeItem>;
     progressPhotos?: ProgressPhoto[];
+    coachChat?: { messages: Record<string, any>[] };
+    formCoachSessions?: Record<string, any>[];
+    aiReports?: Record<string, any>[];
   }
 ): FullAppBackup {
   const backup: Record<string, any> = {
@@ -325,6 +496,35 @@ export function buildFullBackup(
   for (const key of SENSITIVE_BACKUP_KEYS) delete backup[key];
   if (extras?.customBarcodes !== undefined) backup.customBarcodes = extras.customBarcodes;
   if (extras?.progressPhotos !== undefined) backup.progressPhotos = extras.progressPhotos;
+  // P3-M2: coach-chat + Form Coach local data are part of the
+  // export scope (privacy §8). Default to the on-disk copies so
+  // EVERY exporter (Data Vault, Settings, archive) includes them;
+  // callers may pass explicit values (tests, live store).
+  // P4-M2A (Batch 17): the slices are ALWAYS present, explicitly
+  // empty when there is nothing — omitting an empty chat made a
+  // backup taken after deleting the chat restore as "keep current"
+  // and resurrect the deleted thread on the target device. A
+  // present-but-empty slice now means "replace with empty"; only
+  // OLD backups without the key keep current data. Archived
+  // Start-fresh generations are deliberately NOT nested here
+  // (archive creation builds from this same function — nesting
+  // would recurse and multiply photo bytes); privacy §8 + the
+  // Settings export hint state that exclusion exactly.
+  const coachChat =
+    extras?.coachChat !== undefined
+      ? sanitizeCoachChatForBackup(extras.coachChat)
+      : readCoachChatFromDisk();
+  backup.coachChat = coachChat ?? { messages: [] };
+  const formCoachSessions =
+    extras?.formCoachSessions !== undefined
+      ? sanitizeFormSessionsForBackup(extras.formCoachSessions)
+      : readFormSessionsFromDisk();
+  backup.formCoachSessions = formCoachSessions ?? [];
+  const aiReports =
+    extras?.aiReports !== undefined
+      ? sanitizeAiReportsForBackup(extras.aiReports)
+      : readAiReportsFromDisk();
+  backup.aiReports = aiReports ?? [];
   return backup as FullAppBackup;
 }
 
@@ -371,31 +571,118 @@ function sanitizeImportObject<T extends Record<string, any>>(obj: any): T {
   return clean as T;
 }
 
-export function exportFullBackupJSON(): string {
-  if (typeof window === 'undefined') return '{}';
+/**
+ * FUNC-26: true when a built backup carries no user data at all —
+ * exporting it under a success toast is a false backup. Profile,
+ * workouts, meals or PRs present means there is something to save.
+ */
+export function isEmptyBackup(backup: Record<string, any>): boolean {
+  const hasRows = (v: unknown) => Array.isArray(v) && v.length > 0;
+  return (
+    !backup.profile &&
+    !hasRows(backup.workouts) &&
+    !hasRows(backup.meals) &&
+    !hasRows(backup.prs) &&
+    // P3-M2: a chat/form-only backup is still user data.
+    !hasRows(backup.coachChat?.messages) &&
+    !hasRows(backup.formCoachSessions) &&
+    !hasRows(backup.aiReports)
+  );
+}
+
+/**
+ * Builds the backup JSON from LIVE state when the caller passes it
+ * (Settings / BackupNudge pass useStore.getState() — storage cannot
+ * import the store, cycle). The old implementation read the
+ * persisted ascend_store blob: when persist was failing (quota) or
+ * suppressed (follower tab) the file was stale, and when the blob
+ * was missing/corrupt it was near-empty — under a success toast.
+ * Returns null for an empty backup or any failure; callers must
+ * show an error and must NOT record a backup as exported.
+ * The no-arg blob path remains only for legacy callers/tests.
+ */
+export function exportFullBackupJSON(
+  liveState?: Record<string, any>
+): string | null {
+  if (typeof window === 'undefined') return null;
   try {
     let storeData: Record<string, any> = {};
-    const rawStore = window.localStorage.getItem('ascend_store');
-    if (rawStore) {
-      try {
-        const parsed = JSON.parse(rawStore);
-        storeData = parsed.state || parsed;
-      } catch {}
+    if (liveState && typeof liveState === 'object') {
+      storeData = liveState;
+    } else {
+      const rawStore = window.localStorage.getItem('ascend_store');
+      if (rawStore) {
+        try {
+          const parsed = JSON.parse(rawStore);
+          storeData = parsed.state || parsed;
+        } catch {}
+      }
     }
 
     const backup = buildFullBackup(storeData, {
       customBarcodes: getCustomBarcodes(),
-      progressPhotos: readProgressPhotosFromDisk(),
+      progressPhotos: Array.isArray(storeData.progressPhotos)
+        ? storeData.progressPhotos
+        : readProgressPhotosFromDisk(),
     });
+    if (isEmptyBackup(backup as Record<string, any>)) return null;
     return JSON.stringify(backup, null, 2);
   } catch (err) {
     console.error('Error generating full backup JSON', err);
-    return '{}';
+    return null;
   }
 }
 
-/** Gauntlet R12: hard cap for backup imports + recorded reason. */
-export const MAX_BACKUP_IMPORT_BYTES = 10 * 1024 * 1024; // 10 MB
+/**
+ * FUNC-73: ONE backup size cap everywhere. The import parser capped
+ * at 10 MB while DataVault/Settings/Onboarding file pickers allowed
+ * 20 MB — a photo-heavy backup the app itself exported could not be
+ * restored on a fresh install. Every picker, the parser, and the
+ * export warning now share this constant.
+ */
+export const MAX_BACKUP_IMPORT_BYTES = 20 * 1024 * 1024; // 20 MB
+
+/** True when an exported backup is too large to ever re-import. */
+export function backupExceedsImportCap(jsonString: string): boolean {
+  return typeof jsonString === 'string' && jsonString.length > MAX_BACKUP_IMPORT_BYTES;
+}
+
+export interface BackupRestoreSummary {
+  /** YYYY-MM-DD the backup was exported, or null when absent/invalid. */
+  exportedDate: string | null;
+  workouts: number;
+  meals: number;
+  prs: number;
+  progressPhotos: number;
+}
+
+/**
+ * REL-11: what the overwrite-confirmation dialog shows before a
+ * restore replaces current data — backup date + record counts.
+ * Pure and defensive: a malformed payload summarizes as zeros/null
+ * rather than throwing (the import path itself validates).
+ */
+export function summarizeBackupForRestore(data: unknown): BackupRestoreSummary {
+  const obj =
+    data && typeof data === 'object' && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : {};
+  const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+  let exportedDate: string | null = null;
+  if (typeof obj.exportedAt === 'string') {
+    const parsed = new Date(obj.exportedAt);
+    if (!Number.isNaN(parsed.getTime())) {
+      exportedDate = parsed.toISOString().slice(0, 10);
+    }
+  }
+  return {
+    exportedDate,
+    workouts: count(obj.workouts),
+    meals: count(obj.meals),
+    prs: count(obj.prs),
+    progressPhotos: count(obj.progressPhotos),
+  };
+}
 
 let lastImportError: string | null = null;
 
@@ -411,10 +698,17 @@ export function getLastImportNormalizedCount(): number {
   return lastBackupNormalizedCount;
 }
 
+/** FUNC-27: rows the last direct-blob import dropped/repaired. */
+let lastBackupSanitizeReport: SanitizeReport | null = null;
+export function getLastBackupSkippedCount(): number {
+  return lastBackupSanitizeReport ? sanitizeReportTotal(lastBackupSanitizeReport) : 0;
+}
+
 /**
- * Restores the two backup payload parts that live OUTSIDE the store
- * blob: custom barcodes (merged into their own storage key) and
- * progress photos (their dedicated key). Shared by importFullBackupJSON
+ * Restores the backup payload parts that live OUTSIDE the store
+ * blob: custom barcodes, progress photos, coach chat, and Form
+ * Coach sessions (each replaced into its own storage key, P3-N6).
+ * Shared by importFullBackupJSON
  * (the direct-blob path, used by Onboarding) and the Settings restore,
  * which since re-audit DI-R4 routes store fields exclusively through
  * the store's validated, R1-stamped importAllData path and calls this
@@ -427,15 +721,25 @@ export function getLastImportNormalizedCount(): number {
  * safe). Mutates the passed object the way the original inline code
  * did: progressPhotos is removed so it never lands in the store blob.
  */
-export function restoreBackupSideData(data: Record<string, any>): void {
-  if (typeof window === 'undefined' || !data || typeof data !== 'object') return;
+export function restoreBackupSideData(data: Record<string, any>): boolean {
+  if (typeof window === 'undefined' || !data || typeof data !== 'object') return false;
+  let ok = true;
 
-  // Restore custom barcodes if present
+  // Restore custom barcodes if present. FUNC-74: write directly and
+  // report failure — save() swallows quota errors, which let a
+  // half-restored backup toast success.
+  // P3-N6: replace, don't merge — restore is confirmed as replacing
+  // current data, and every other side slice here (photos, coach
+  // chat, form sessions) already replaces. Merging kept the previous
+  // device's barcodes alive inside the restored state. An absent
+  // slice (old backup) leaves current barcodes untouched.
   if (data.customBarcodes && typeof data.customBarcodes === 'object') {
-    const current = getCustomBarcodes();
     const safeBarcodes = sanitizeImportObject(data.customBarcodes);
-    const merged = { ...current, ...safeBarcodes };
-    save('custom_barcodes', merged);
+    try {
+      window.localStorage.setItem(PREFIX + 'custom_barcodes', JSON.stringify(safeBarcodes));
+    } catch {
+      ok = false;
+    }
   }
 
   // Restore progress photos to their dedicated key if present (they
@@ -454,9 +758,78 @@ export function restoreBackupSideData(data: Record<string, any>): void {
         PROGRESS_PHOTOS_STORAGE_KEY,
         JSON.stringify(validPhotos.slice(0, 24))
       );
-    } catch {}
+    } catch {
+      ok = false;
+    }
     delete data.progressPhotos;
   }
+
+  // P3-M2: restore coach-chat thread to its own persist key
+  // (zustand shape; counter reset — server re-reports on next send).
+  // P4-M2A: a PRESENT key replaces even when empty (or malformed —
+  // sanitized to empty): a backup made after deleting the chat
+  // must delete it on restore, not resurrect the target's thread.
+  // Only an ABSENT key (old backup) keeps current data. The
+  // in-memory store is synced too, or its next persist would
+  // rewrite the pre-restore thread over the restored key.
+  if (data.coachChat !== undefined) {
+    const coachChat = sanitizeCoachChatForBackup(data.coachChat) ?? {
+      messages: [],
+    };
+    try {
+      window.localStorage.setItem(
+        COACH_CHAT_EXPORT_KEY,
+        JSON.stringify({
+          state: {
+            messages: coachChat.messages,
+            dailyLeft: null,
+            dailyLeftDate: null,
+          },
+          version: 1,
+        }),
+      );
+      useCoachChatStore.setState({
+        messages: coachChat.messages as never,
+        dailyLeft: null,
+        dailyLeftDate: null,
+      });
+    } catch {
+      ok = false;
+    }
+    delete data.coachChat;
+  }
+
+  // P3-M2: restore Form Coach session summaries to their key.
+  // P4-M2A: present-but-empty/malformed replaces with empty, same
+  // rule as coach chat above.
+  if (data.formCoachSessions !== undefined) {
+    const sessions = sanitizeFormSessionsForBackup(data.formCoachSessions) ?? [];
+    try {
+      window.localStorage.setItem(
+        FORM_SESSIONS_EXPORT_KEY,
+        JSON.stringify(sessions),
+      );
+    } catch {
+      ok = false;
+    }
+    delete data.formCoachSessions;
+  }
+
+  // P4-M2A: restore the local AI-report log to its key, same
+  // present-replaces rule.
+  if (data.aiReports !== undefined) {
+    const reports = sanitizeAiReportsForBackup(data.aiReports) ?? [];
+    try {
+      window.localStorage.setItem(
+        AI_REPORTS_EXPORT_KEY,
+        JSON.stringify(reports),
+      );
+    } catch {
+      ok = false;
+    }
+    delete data.aiReports;
+  }
+  return ok;
 }
 
 export function importFullBackupJSON(jsonString: string): boolean {
@@ -467,10 +840,8 @@ export function importFullBackupJSON(jsonString: string): boolean {
       lastImportError = 'That backup file is empty or unreadable.';
       return false;
     }
-    // Gauntlet R12: the cap was 50 MB — no real backup is anywhere
-    // near that, and a hostile or corrupted file that large can hang
-    // a phone during JSON.parse. 10 MB is still far above any real
-    // backup, and the rejection reason is recorded for the caller.
+    // Gauntlet R12 + FUNC-73: cap shared with every file picker and
+    // the export warning (MAX_BACKUP_IMPORT_BYTES).
     if (jsonString.length > MAX_BACKUP_IMPORT_BYTES) {
       lastImportError = `Backup file is too large (max ${Math.round(
         MAX_BACKUP_IMPORT_BYTES / (1024 * 1024),
@@ -489,25 +860,64 @@ export function importFullBackupJSON(jsonString: string): boolean {
       lastImportError = 'That file does not look like an ASCEND backup.';
       return false;
     }
+    // FUNC-27: future-major backups may carry shapes this build
+    // cannot render — reject honestly (same gate as importAllData).
+    if (typeof rawData.version === 'string' && Number.parseInt(rawData.version, 10) > 2) {
+      lastImportError = 'That backup was made by a newer version of ASCEND. Update the app and try again.';
+      return false;
+    }
 
     // Deep sanitize imported object to prevent prototype pollution and unauthorized credential injection
-    const data = sanitizeImportObject(rawData);
+    const protoSafe = sanitizeImportObject(rawData);
+    // FUNC-27: shape-sanitize slices before they reach the blob —
+    // this path writes ascend_store directly, so a corrupt row here
+    // used to persist and crash every load. Dropped/repaired rows
+    // are counted for the caller (getLastBackupSkippedCount).
+    const sanitized = sanitizeStateSlices(protoSafe);
+    const data = sanitized.state;
+    lastBackupSanitizeReport = sanitized.report;
 
-    // Restore the parts that live outside the store blob (custom
-    // barcodes, progress photos) — shared with the Settings restore
-    // path (re-audit DI-R4). Mutates `data` as the original inline
-    // code did (progressPhotos removed before the blob build below).
-    restoreBackupSideData(data);
+    // FUNC-74: side data (custom barcodes, progress photos) used to
+    // be overwritten BEFORE the main blob write — a quota failure on
+    // the main write left a half-restored state behind an error.
+    // Now: snapshot everything, write main first, side second, and
+    // roll all three keys back if either write fails.
+    const snapshot: Record<string, string | null> = {
+      ascend_store: window.localStorage.getItem('ascend_store'),
+      [PREFIX + 'custom_barcodes']: window.localStorage.getItem(PREFIX + 'custom_barcodes'),
+      [PROGRESS_PHOTOS_STORAGE_KEY]: window.localStorage.getItem(PROGRESS_PHOTOS_STORAGE_KEY),
+      // P3-M2: side keys restored below roll back with the rest.
+      [COACH_CHAT_EXPORT_KEY]: window.localStorage.getItem(COACH_CHAT_EXPORT_KEY),
+      [FORM_SESSIONS_EXPORT_KEY]: window.localStorage.getItem(FORM_SESSIONS_EXPORT_KEY),
+      [AI_REPORTS_EXPORT_KEY]: window.localStorage.getItem(AI_REPORTS_EXPORT_KEY),
+    };
+    const rollback = () => {
+      // Two-phase: clear first so the (previously fitting) snapshot
+      // is not competing for quota with the failed restore's bytes.
+      for (const key of Object.keys(snapshot)) {
+        try {
+          window.localStorage.removeItem(key);
+        } catch {
+          // Best effort — storage is already failing.
+        }
+      }
+      for (const [key, raw] of Object.entries(snapshot)) {
+        if (raw === null) continue;
+        try {
+          window.localStorage.setItem(key, raw);
+        } catch {
+          // Best effort — storage is already failing.
+        }
+      }
+    };
 
     // Restore main ascend_store
     const rawStore = window.localStorage.getItem('ascend_store');
     let currentState: Record<string, any> = {};
-    let currentVersion = 1;
     if (rawStore) {
       try {
         const parsed = JSON.parse(rawStore);
         currentState = parsed.state || parsed;
-        currentVersion = parsed.version || 1;
       } catch {}
     }
 
@@ -539,6 +949,11 @@ export function importFullBackupJSON(jsonString: string): boolean {
       nextState.bodyMetrics = rows;
     }
     delete nextState.customBarcodes;
+    delete nextState.progressPhotos;
+    // P3-M2: side data lives in its own keys, never the store blob.
+    delete nextState.coachChat;
+    delete nextState.formCoachSessions;
+    delete nextState.aiReports;
     delete nextState.version;
     delete nextState.exportedAt;
     delete nextState.source;
@@ -547,14 +962,41 @@ export function importFullBackupJSON(jsonString: string): boolean {
     delete nextState.token;
     delete nextState.password;
     delete nextState.secret;
+    // Slices inherited from the replaced blob were never validated
+    // either — sanitize the merged result so the written blob is
+    // render-safe as a whole, not just in the imported fields.
+    const finalState = sanitizeStateSlices(nextState).state;
 
-    window.localStorage.setItem(
-      'ascend_store',
-      JSON.stringify({
-        state: nextState,
-        version: currentVersion,
-      })
-    );
+    // PERF-3: this path writes the blob directly; a pending
+    // debounced persist of the pre-import state flushing afterwards
+    // would silently undo the import.
+    cancelMainStorePersist();
+    try {
+      window.localStorage.setItem(
+        'ascend_store',
+        JSON.stringify({
+          state: finalState,
+          // FUNC-40: current version, not the replaced blob's — the
+          // payload was shape-sanitized above and merge re-sanitizes
+          // on boot, so no migration is being skipped unsafely.
+          version: CURRENT_PERSIST_VERSION,
+        })
+      );
+    } catch {
+      rollback();
+      lastImportError =
+        'Restore failed: not enough storage space on this device. Nothing was changed.';
+      return false;
+    }
+
+    // Main blob landed — now the side keys. A failure here rolls
+    // the whole restore back rather than leaving it half-applied.
+    if (!restoreBackupSideData(data)) {
+      rollback();
+      lastImportError =
+        'Restore failed: not enough storage space on this device. Nothing was changed.';
+      return false;
+    }
 
     return true;
   } catch (err) {

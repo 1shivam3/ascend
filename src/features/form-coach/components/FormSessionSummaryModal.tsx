@@ -101,7 +101,7 @@ export default function FormSessionSummaryModal({
             <h2 className="text-xl font-bold tracking-tight">{summary.exerciseName}</h2>
             {detectionNote && (
               <div className="mt-1 space-y-1.5">
-                <span className="text-2xs font-medium text-text-secondary block">{detectionNote}</span>
+                <span className="text-xs font-medium text-text-secondary block">{detectionNote}</span>
                 {onRerunAs && rerunOptions && rerunOptions.length > 0 && (
                   <div>
                     {/* P1-1: ONE clear correction control instead of
@@ -146,7 +146,7 @@ export default function FormSessionSummaryModal({
             type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-full bg-surface-elevated flex items-center justify-center text-text-muted hover:text-text-primary"
-            aria-label="Close summary"
+            aria-label={t('formCoach.closeSummary')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -169,7 +169,7 @@ export default function FormSessionSummaryModal({
             </div>
           ) : (
           <div className="p-3 rounded-2xl bg-surface-elevated border border-border-subtle flex flex-col items-center justify-center text-center">
-            <span className="text-2xs uppercase font-mono text-text-muted">Valid Reps</span>
+            <span className="text-2xs uppercase font-mono text-text-muted">{t('formCoach.validReps')}</span>
             {isEditingReps ? (
               <div className="flex items-center space-x-1 my-1">
                 <input
@@ -177,6 +177,7 @@ export default function FormSessionSummaryModal({
                   min="0"
                   max="100"
                   value={correctedReps}
+                  aria-label={t('formCoach.validReps')}
                   onChange={(e) => setCorrectedReps(Math.max(0, parseInt(e.target.value) || 0))}
                   className="w-14 text-center font-bold text-xl bg-surface border-accent rounded-lg text-text-primary py-0.5"
                 />
@@ -187,7 +188,7 @@ export default function FormSessionSummaryModal({
                 <button
                   type="button"
                   onClick={() => setIsEditingReps(true)}
-                  aria-label="Edit rep count"
+                  aria-label={t('formCoach.editRepCount')}
                   className="text-text-muted hover:text-accent p-0.5"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
@@ -244,11 +245,11 @@ export default function FormSessionSummaryModal({
           </div>
 
           {summary.observations.length === 0 ? (
-            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-start space-x-2.5 text-xs">
+            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-400 flex items-start space-x-2.5 text-xs">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
                 <span className="font-semibold">Consistent Technique</span>
-                <p className="text-text-secondary text-2xs mt-0.5">
+                <p className="text-text-secondary text-xs mt-0.5">
                   {summary.exerciseId === 'deadlift'
                     ? 'Full body was tracked reliably with consistent lockouts throughout the set.'
                     : summary.exerciseId === 'squat'
@@ -267,11 +268,11 @@ export default function FormSessionSummaryModal({
                   className="p-3 rounded-xl bg-surface-elevated border border-border-subtle flex items-start space-x-2.5 text-xs"
                 >
                   {obs.severity === 'alert' ? (
-                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <AlertTriangle className="w-4 h-4 text-rose-800 dark:text-rose-300 shrink-0 mt-0.5" />
                   ) : obs.severity === 'warning' ? (
-                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <AlertTriangle className="w-4 h-4 text-amber-800 dark:text-amber-400 shrink-0 mt-0.5" />
                   ) : (
-                    <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                    <Info className="w-4 h-4 text-sky-800 dark:text-sky-400 shrink-0 mt-0.5" />
                   )}
                   <div className="space-y-1">
                     <div className="flex items-center space-x-2">
@@ -282,14 +283,14 @@ export default function FormSessionSummaryModal({
                         </span>
                       )}
                     </div>
-                    <p className="text-text-secondary text-2xs leading-relaxed">{obs.message}</p>
+                    <p className="text-text-secondary text-xs leading-relaxed">{obs.message}</p>
                     {obs.evidence && (
-                      <p className="text-text-muted text-2xs font-mono bg-surface-highlight/60 px-2 py-1 rounded">
+                      <p className="text-text-muted text-xs font-mono bg-surface-highlight/60 px-2 py-1 rounded">
                         Evidence: {obs.evidence}
                       </p>
                     )}
                     {obs.limitation && (
-                      <p className="text-text-muted text-2xs italic">Note: {obs.limitation}</p>
+                      <p className="text-text-muted text-xs italic">Note: {obs.limitation}</p>
                     )}
                   </div>
                 </div>
@@ -409,8 +410,8 @@ export default function FormSessionSummaryModal({
       </div>
 
       {/* Safety & scope note — technique feedback only, never medical advice */}
-      <p className="pt-3 text-2xs leading-relaxed text-text-muted flex items-start gap-1.5">
-        <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-px" />
+      <p className="pt-3 text-xs leading-relaxed text-text-muted flex items-start gap-1.5">
+        <AlertTriangle className="w-3.5 h-3.5 text-amber-800 dark:text-amber-400 shrink-0 mt-px" />
         <span>
           Technique feedback from camera measurements — not medical advice. Stop if you feel pain or
           discomfort; if pain persists, see a qualified professional.
@@ -423,7 +424,7 @@ export default function FormSessionSummaryModal({
           <button
             type="button"
             onClick={onAnalyzeAnother}
-            className="flex-1 py-3 px-3 rounded-xl border border-border-subtle bg-surface-elevated text-text-secondary font-medium text-xs sm:text-sm hover:bg-surface transition-colors text-center"
+            className="flex-1 py-3 min-h-[44px] px-3 rounded-xl border border-border-subtle bg-surface-elevated text-text-secondary font-medium text-xs sm:text-sm hover:bg-surface transition-colors text-center"
           >
             Another Video
           </button>
@@ -431,14 +432,14 @@ export default function FormSessionSummaryModal({
         <button
           type="button"
           onClick={onClose}
-          className="flex-1 py-3 px-3 rounded-xl border border-border-subtle bg-surface-elevated text-text-secondary font-medium text-xs sm:text-sm hover:bg-surface transition-colors text-center"
+          className="flex-1 py-3 min-h-[44px] px-3 rounded-xl border border-border-subtle bg-surface-elevated text-text-secondary font-medium text-xs sm:text-sm hover:bg-surface transition-colors text-center"
         >
           Close
         </button>
         <button
           type="button"
           onClick={handleSaveToWorkout}
-          className="flex-1 py-3 px-3 rounded-xl bg-accent text-accent-on font-semibold text-xs sm:text-sm flex items-center justify-center space-x-1.5 shadow-lg shadow-accent/20 hover:opacity-95 transition-opacity"
+          className="flex-1 py-3 min-h-[44px] px-3 rounded-xl bg-accent text-accent-on font-semibold text-xs sm:text-sm flex items-center justify-center space-x-1.5 shadow-lg shadow-accent/20 hover:opacity-95 transition-opacity"
         >
           <Save className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
           <span className="truncate">{isSaved ? 'Saved' : 'Save'}</span>

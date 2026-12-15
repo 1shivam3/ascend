@@ -192,7 +192,7 @@ describe('rest-done local notification', () => {
     cancelMock.mockClear();
   });
 
-  it('schedules one notification with the fixed rest id at the exact end time', async () => {
+  it('schedules one notification with the fixed rest id at the countdown end', async () => {
     const at = future();
     const ok = await scheduleRestDoneNotification(at, 'SET READY', 'Rest over');
     expect(ok).toBe(true);
@@ -209,7 +209,9 @@ describe('rest-done local notification', () => {
     expect(arg.notifications[0].id).toBe(REST_TIMER_NOTIFICATION_ID);
     expect(arg.notifications[0].title).toBe('SET READY');
     expect(arg.notifications[0].schedule.at).toBe(at);
-    expect(arg.notifications[0].schedule.allowWhileIdle).toBe(true);
+    // Inexact delivery: v1 ships without SCHEDULE_EXACT_ALARM
+    // (owner decision 2026-12-14); Android may defer while dozing.
+    expect(arg.notifications[0].schedule.allowWhileIdle).toBe(false);
     // Replace semantics: the same fixed id is cancelled before scheduling.
     expect(cancelMock).toHaveBeenCalledWith({
       notifications: [{ id: REST_TIMER_NOTIFICATION_ID }],

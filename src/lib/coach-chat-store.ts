@@ -18,9 +18,10 @@
  * on a shared device.
  */
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { persist, createJSONStorage } from 'zustand/middleware';
 import type { CoachAction } from './coach-actions';
 import type { MacroGoals } from './types';
+import { withCorruptBlobQuarantine, isPlainObject } from './persist-sanitize';
 
 export type CoachActionState =
   | 'pending'
@@ -139,6 +140,46 @@ export const useCoachChatStore = create<CoachChatState>()(
     }),
     {
       name: COACH_CHAT_STORAGE_KEY,
+      // FUNC-39: same corrupt-blob quarantine as the main store —
+      // a torn write here used to be overwritten with defaults on
+      // the next set(), destroying the thread silently.
+      storage: createJSONStorage(() =>
+        withCorruptBlobQuarantine({
+          getItem: (name) =>
+            typeof localStorage === 'undefined' ? null : localStorage.getItem(name),
+          setItem: (name, value) => {
+            if (typeof localStorage !== 'undefined') localStorage.setItem(name, value);
+          },
+          removeItem: (name) => {
+            if (typeof localStorage !== 'undefined') localStorage.removeItem(name);
+          },
+        }),
+      ),
+      version: 1,
+      // FUNC-39: validate shapes on read — a wrong-shape blob
+      // (messages: {}, dailyLeft: "3") must degrade to an empty
+      // thread, not crash the Coach tab render.
+      merge: (persistedState, currentState) => {
+        const persisted = isPlainObject(persistedState) ? persistedState : {};
+        const messages = Array.isArray(persisted.messages)
+          ? (persisted.messages.filter(
+              (m) =>
+                isPlainObject(m) &&
+                (m.role === 'user' || m.role === 'assistant') &&
+                typeof m.content === 'string',
+            ) as CoachChatMessage[])
+          : currentState.messages;
+        return {
+          ...currentState,
+          messages,
+          dailyLeft:
+            typeof persisted.dailyLeft === 'number' && Number.isFinite(persisted.dailyLeft)
+              ? persisted.dailyLeft
+              : null,
+          dailyLeftDate:
+            typeof persisted.dailyLeftDate === 'string' ? persisted.dailyLeftDate : null,
+        };
+      },
       partialize: partializeCoachChatState,
     }
   )

@@ -101,7 +101,7 @@ export function mealsToCsv(meals: MealEntry[]): string {
 export function bodyMetricsToCsv(metrics: BodyMetricEntry[]): string {
   const lines: string[] = [
     '# Columns: date (YYYY-MM-DD), weight_kg, height_cm, body_fat_pct,',
-    '# chest_in, waist_in, hips_in (inches, as logged), source (manual / health-connect), notes',
+    '# chest_in, waist_in, hips_in (inches, as logged), source, notes',
     row(['date', 'weight_kg', 'height_cm', 'body_fat_pct', 'chest_in', 'waist_in', 'hips_in', 'source', 'notes']),
   ];
   const sorted = [...(metrics || [])].sort((a, b) => (a.date < b.date ? -1 : 1));

@@ -245,7 +245,10 @@ export function calculateExerciseAdherence(exercise: WorkoutExercise): ExerciseA
     const comparison = compareSetAdherence(s, exerciseName, idx);
     setComparisons.push(comparison);
 
-    if (comparison.isPrescribed) {
+    // FUNC-50: warm-up sets never count in the adherence denominator.
+    if (comparison.isWarmup) {
+      // comparison still listed for display; counts untouched
+    } else if (comparison.isPrescribed) {
       totalPrescribedSets++;
       if (comparison.status === 'completed' || comparison.isCompleted) {
         completedPrescribedSets++;

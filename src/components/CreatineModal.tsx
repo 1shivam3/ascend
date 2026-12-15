@@ -111,7 +111,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border pb-3">
-          <div className="flex items-center gap-2 text-amber-500">
+          <div className="flex items-center gap-2 text-amber-800 dark:text-amber-400">
             <div className="w-8 h-8 rounded-xl bg-amber-500/15 flex items-center justify-center">
               <Sparkles className="w-5 h-5 fill-amber-500/20 stroke-amber-500" />
             </div>
@@ -135,7 +135,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
         {/* 1-Tap Intake Action Card */}
         <div className="card p-4 bg-gradient-to-br from-bg-card to-amber-500/5 border border-amber-500/25 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="section-title text-[0.625rem] text-amber-600 block mb-0">
+            <span className="section-title text-2xs text-amber-800 dark:text-amber-400 block mb-0">
               {t('creatine.todaysIntake')}
             </span>
             <span className="text-xs font-semibold text-text-muted">
@@ -146,9 +146,9 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
           <button
             type="button"
             onClick={handleToggle}
-            className={`w-full py-3 px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-xs active:scale-[0.98] ${
+            className={`w-full py-3 min-h-[44px] px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-xs active:scale-[0.98] ${
               stats.takenToday
-                ? 'bg-emerald-500 text-white shadow-emerald-500/25 hover:bg-emerald-600'
+                ? 'bg-emerald-500 text-black shadow-emerald-500/25 hover:bg-emerald-600'
                 : 'btn-primary'
             }`}
           >
@@ -169,10 +169,10 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
         {/* 30-Day Consistency & Saturation */}
         <div className="card p-4 bg-bg-card border border-border space-y-3">
           <div className="flex items-center justify-between">
-            <span className="section-title text-[0.625rem] block mb-0">
+            <span className="section-title text-2xs block mb-0">
               {t('creatine.consistency')}
             </span>
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded-full">
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-800 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
               <Flame className="w-3.5 h-3.5 fill-amber-500 stroke-amber-500" />
               {t('creatine.dayStreak', { count: stats.currentStreak })}
             </span>
@@ -198,7 +198,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
                 style={{ width: `${stats.consistencyPct}%` }}
               />
             </div>
-            <p className="text-[0.6875rem] text-text-secondary leading-tight mt-1 font-medium">
+            <p className="text-xs text-text-secondary leading-tight mt-1 font-medium">
               {stats.message}
             </p>
           </div>
@@ -209,7 +209,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <Package className="w-4 h-4 text-accent" />
-              <span className="section-title text-[0.625rem] block mb-0">
+              <span className="section-title text-2xs block mb-0">
                 {t('creatine.supplyTracker')}
               </span>
             </div>
@@ -226,7 +226,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
           {/* Low Supply Warning Banner */}
           {isLowSupply && (
             <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center gap-2 text-amber-800 dark:text-amber-300 text-xs font-medium">
-              <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-amber-800 dark:text-amber-400 shrink-0" />
               <span>
                 <strong>{t('creatine.lowSupply')}</strong> {t('creatine.lowSupplyMsg', { days: daysRemaining })}
               </span>
@@ -235,18 +235,18 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
 
           <div className="grid grid-cols-3 gap-2 py-2 px-3 rounded-xl bg-bg-secondary text-center text-xs font-sans">
             <div>
-              <span className="text-[0.625rem] text-text-muted uppercase font-bold block">{t('creatine.container')}</span>
+              <span className="text-2xs text-text-muted uppercase font-bold block">{t('creatine.container')}</span>
               <span className="font-bold text-text-primary text-sm">{containerSizeG}g</span>
             </div>
             <div className="border-l border-border">
-              <span className="text-[0.625rem] text-text-muted uppercase font-bold block">{t('creatine.remaining')}</span>
+              <span className="text-2xs text-text-muted uppercase font-bold block">{t('creatine.remaining')}</span>
               <span className="font-bold text-text-primary text-sm">{currentAmountG}g</span>
             </div>
             <div className="border-l border-border">
-              <span className="text-[0.625rem] text-text-muted uppercase font-bold block">{t('creatine.estDays')}</span>
+              <span className="text-2xs text-text-muted uppercase font-bold block">{t('creatine.estDays')}</span>
               <span
                 className={`font-bold text-sm ${
-                  isLowSupply ? 'text-amber-500' : 'text-emerald-600'
+                  isLowSupply ? 'text-amber-800 dark:text-amber-400' : 'text-emerald-800 dark:text-emerald-400'
                 }`}
               >
                 ~{daysRemaining}
@@ -266,7 +266,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
               <Sliders className="w-3.5 h-3.5 text-accent" />
               <span>{t('creatine.configure')}</span>
             </div>
-            <span className="text-[0.6875rem] text-accent-text font-medium">
+            <span className="text-2xs text-accent-text font-medium">
               {showConfig ? t('creatine.hide') : t('creatine.editSettings')}
             </span>
           </button>
@@ -275,10 +275,11 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
             <div className="mt-3 p-3 rounded-xl bg-bg-secondary space-y-3 text-xs animate-fade-in">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[0.6875rem] font-semibold text-text-secondary block mb-1">
+                  <label className="text-xs font-semibold text-text-secondary block mb-1">
                     {t('creatine.dailyDose')}
                   </label>
                   <input
+                    aria-label={t('creatine.dailyDose')}
                     type="number"
                     min="1"
                     max="25"
@@ -289,10 +290,10 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
                   />
                 </div>
                 <div>
-                  <label className="text-[0.6875rem] font-semibold text-text-secondary block mb-1">
+                  <label className="text-xs font-semibold text-text-secondary block mb-1">
                     {t('creatine.doseReminder')}
                   </label>
-                  <p className="text-[0.6875rem] text-text-muted leading-relaxed pt-1.5">
+                  <p className="text-xs text-text-muted leading-relaxed pt-1.5">
                     {t('creatine.reminderNote')}
                   </p>
                 </div>
@@ -300,10 +301,11 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[0.6875rem] font-semibold text-text-secondary block mb-1">
+                  <label className="text-xs font-semibold text-text-secondary block mb-1">
                     {t('creatine.containerSize')}
                   </label>
                   <input
+                    aria-label={t('creatine.containerSize')}
                     type="number"
                     min="50"
                     max="2000"
@@ -314,10 +316,11 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
                   />
                 </div>
                 <div>
-                  <label className="text-[0.6875rem] font-semibold text-text-secondary block mb-1">
+                  <label className="text-xs font-semibold text-text-secondary block mb-1">
                     {t('creatine.currentRemaining')}
                   </label>
                   <input
+                    aria-label={t('creatine.currentRemaining')}
                     type="number"
                     min="0"
                     max="2000"

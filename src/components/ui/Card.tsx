@@ -82,7 +82,7 @@ export function Section({
               </h2>
             )}
             {subtitle && (
-              <p className="text-2xs text-text-secondary mt-0.5">{subtitle}</p>
+              <p className="text-xs text-text-secondary mt-0.5">{subtitle}</p>
             )}
           </div>
           {action && <div className="shrink-0">{action}</div>}

@@ -66,6 +66,8 @@ module.exports = {
           vermilion: '#E44427',
           text: 'var(--accent-text)',
           on: 'var(--accent-on)',
+          // P2-U3: label on the hover/active dim fill (see accent-themes onDim).
+          'on-dim': 'var(--accent-on-dim)',
           subtle: 'var(--accent-subtle)',
         },
         border: {
@@ -97,7 +99,26 @@ module.exports = {
         warning: 'rgb(var(--warning) / <alpha-value>)',
         danger: 'rgb(var(--danger) / <alpha-value>)',
         error: 'rgb(var(--danger) / <alpha-value>)',
-        info: '#3b82f6',
+        // UX-11: per-theme --info (was fixed #3b82f6: 3.68:1 light /
+        // 4.07:1 dark as small text — failed AA in both themes).
+        info: 'rgb(var(--info) / <alpha-value>)',
+        // UX-3: label colour on solid bg-danger fills, per theme.
+        'danger-on': 'var(--danger-on)',
+      },
+      // Batch 14d (P2-Z4 + text-accent residual): `text-accent` resolves
+      // to the AA text shade (--accent-text), NOT the raw accent. Raw
+      // accent as small text failed AA in both themes (vermilion light
+      // 3.57:1 on page / 4.07:1 on card; dark 4.04:1 on card) across
+      // ~367 sites, while fills/borders/rings keep the raw accent via
+      // colors.accent above. text-accent-text/-on/-dim/-subtle are
+      // inherited from colors.accent unchanged (deep merge). Icons
+      // using text-accent get the same hue one step deeper (light) /
+      // brighter (dark) — contrast improves, no site churn. The one
+      // always-dark chip (FormCoach HUD) opts out explicitly.
+      textColor: {
+        accent: {
+          DEFAULT: 'var(--accent-text)',
+        },
       },
       fontFamily: {
         sans: ['var(--font-sans)', 'Inter', 'var(--font-devanagari)', 'system-ui', '-apple-system', 'sans-serif'],
@@ -109,9 +130,13 @@ module.exports = {
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       fontSize: {
-        // Label floor raised (UX redesign): 3xs (10px) is REMOVED; 2xs
-        // is redefined to 11px. All former text-3xs usages were bumped
-        // to text-2xs (341 sites) — 10px text no longer exists.
+        // Label floor (UX-8, Batch 11b): 2xs is 11px and is reserved for
+        // pure meta — eyebrow/uppercase labels, badges/chips, timestamps,
+        // units and dense-row counts. Content a user must read to act
+        // (paragraphs, instructions, field labels, button labels/subtext,
+        // list content, values) uses text-xs (12px) or larger. No text
+        // below 11px: the former 9px/10px arbitrary sizes were raised to
+        // this floor; do not reintroduce text-[0.5625rem]/[0.625rem].
         '2xs': ['0.6875rem', { lineHeight: '0.875rem' }],
         label:   ['12px', '16px'],
         body:    ['14px', '20px'],

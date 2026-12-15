@@ -85,7 +85,7 @@ export default function PlanPrefsPrompt({ isOpen, onDone }: PlanPrefsPromptProps
                 key={opt.value}
                 type="button"
                 onClick={() => setEquipment(opt.value)}
-                className={`px-4 py-2.5 rounded-full text-sm font-bold transition-all cursor-pointer border ${
+                className={`px-4 py-2.5 min-h-[44px] rounded-full text-sm font-bold transition-all cursor-pointer border ${
                   equipment === opt.value
                     ? 'bg-accent border-accent text-accent-on'
                     : 'bg-bg-card border-border text-text-primary'
@@ -105,7 +105,7 @@ export default function PlanPrefsPrompt({ isOpen, onDone }: PlanPrefsPromptProps
                 key={d}
                 type="button"
                 onClick={() => setDays(d)}
-                className={`px-4 py-2.5 rounded-full text-sm font-bold transition-all cursor-pointer border ${
+                className={`px-4 py-2.5 min-h-[44px] rounded-full text-sm font-bold transition-all cursor-pointer border ${
                   days === d
                     ? 'bg-accent border-accent text-accent-on'
                     : 'bg-bg-card border-border text-text-primary'
@@ -121,14 +121,14 @@ export default function PlanPrefsPrompt({ isOpen, onDone }: PlanPrefsPromptProps
           <button
             type="button"
             onClick={handleSave}
-            className="w-full py-3.5 px-6 rounded-xl bg-accent hover:bg-accent-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all cursor-pointer text-center"
+            className="w-full py-3.5 px-6 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all cursor-pointer text-center"
           >
             {t('common.save')}
           </button>
           <button
             type="button"
             onClick={onDone}
-            className="w-full py-3 px-6 rounded-xl bg-bg-card hover:bg-bg-primary/60 active:scale-[0.99] text-text-primary border border-text-primary/20 font-semibold text-sm transition-all cursor-pointer text-center"
+            className="w-full py-3 min-h-[44px] px-6 rounded-xl bg-bg-card hover:bg-bg-primary/60 active:scale-[0.99] text-text-primary border border-text-primary/20 font-semibold text-sm transition-all cursor-pointer text-center"
           >
             {t('planPrefs.skip')}
           </button>

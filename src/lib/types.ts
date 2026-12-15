@@ -56,7 +56,17 @@ export function resolvePrimaryGoal(goals?: AthleteGoal[] | null): AthleteGoal {
   for (const g of priority) {
     if (goals.includes(g)) return g;
   }
-  return goals[0];
+  // FUNC-56: an unknown goal string (legacy/imported profile) must
+  // never flow through — ATHLETE_GOAL_CONFIGS[unknown] crashed the
+  // onboarding summary. Unknown-only lists resolve to the default.
+  return DEFAULT_GOALS[0];
+}
+
+/** FUNC-56: keep only goals this build knows (summary label lists). */
+export function knownAthleteGoals(goals?: readonly string[] | null): AthleteGoal[] {
+  if (!goals) return [];
+  const known: AthleteGoal[] = ['build_muscle', 'get_stronger', 'lose_fat', 'stamina', 'general_fitness'];
+  return goals.filter((g): g is AthleteGoal => (known as string[]).includes(g));
 }
 
 export interface AthleteGoalConfig {
@@ -148,10 +158,9 @@ export interface BodyMetricEntry {
   date: string; // YYYY-MM-DD
   weightKg: number;
   /**
-   * Where this entry came from. 'health-connect' entries are created by
-   * Health Connect sync and may be refreshed by later syncs; a manual
-   * weigh-in for the same date is never overwritten by sync.
-   * Absent = manual (all pre-existing entries).
+   * Where this entry came from. 'health-connect' is a legacy tag on
+   * rows synced before that integration was removed in v1; no new
+   * rows are created with it, and manual entry is unaffected.
    */
   source?: 'manual' | 'health-connect';
   heightCm?: number;
@@ -231,6 +240,16 @@ export interface UserProfile {
   goals?: AthleteGoal[];
   userMode?: UserMode;
   dietPreference?: DietPreference;
+  /** P3-P1 (Batch 15): diet provenance, mirroring bodyweightSource.
+   * 'default' = the onboarding/guest seed ('non_vegetarian') the user
+   * never chose — suggestion surfaces must treat it as UNANSWERED
+   * (safe pool, no meat/egg/fish/dairy) until the user picks a diet
+   * in FuelPrefsPrompt / DietPreferencePicker ('user'). Absent =
+   * legacy profile: a restrictive diet there could only have been
+   * chosen (the seed is non_vegetarian), so it counts as answered;
+   * a legacy 'non_vegetarian' is indistinguishable from the seed
+   * and counts as unanswered. Local-only, like dateOfBirth. */
+  dietPreferenceSource?: 'user' | 'default';
   /** Small compressed profile photo (dataURL, ~256px). */
   avatar?: string;
 }
@@ -246,6 +265,10 @@ export interface PersonalRecord {
   notes?: string;
   isBaseline?: boolean;
   prType?: '1rm' | 'reps';
+  /** FUNC-89: the workout session that minted this record, so the
+   *  post-workout banner never re-announces an earlier same-day
+   *  session's PR. Absent on manual/legacy records. */
+  workoutId?: string;
   /** Local last-edit stamp (ISO) for R1/DI-08 newest-wins sync — see BodyMetricEntry.updatedAt. */
   updatedAt?: string;
 }
@@ -280,6 +303,9 @@ export interface WorkoutSet {
   // the one replay (computeSessionPRMarks / isPRSet in
   // pr-reevaluation.ts). Do not re-add a stored flag.
   isWarmup?: boolean;
+  /** FUNC-49: athlete explicitly cleared the weight — prefill must not
+   *  resurrect a history weight over a deliberate clear. Draft-only. */
+  weightCleared?: boolean;
 
   // Prescribed / target values (optional for backwards compatibility with legacy records)
   prescribedWeight?: number;
@@ -488,6 +514,13 @@ export interface ActiveWorkoutDraft {
   sessionStartTime?: number;
   /** updatedAt: ISO time of the last save of this draft. */
   savedAt: string;
+  /**
+   * Explicit "open this session now" intent, set ONLY by a Start
+   * action (FUNC-13). Autosave/pause saves construct drafts without
+   * it, so a paused session never auto-resumes; the Train page
+   * auto-opens a draft only when this is true.
+   */
+  autoStart?: boolean;
 }
 
 /** Ghee/oil amount the user says is in a dish, beyond what's visible.
@@ -538,6 +571,10 @@ export interface FoodItem {
   sourceRef?: FoodSourceRef;
   quantity?: number;
   unit?: string;
+  /** Grams in one serving, when the source knows it (barcode label).
+   *  Lets unit conversion serving<->g stay exact instead of using a
+   *  generic serving weight (FUNC-31). */
+  servingGrams?: number;
   isUnmatched?: boolean;
   /** Set when the estimator matched via the weak word-overlap fallback
    *  (not an exact or substring match): the values come from a real
@@ -986,6 +1023,16 @@ export interface TrainingDecision {
   id: string;
   exerciseName: string;
   date: string; // YYYY-MM-DD
+  /**
+   * FUNC-17: unit every weight on this decision is expressed in
+   * (previousPerformance, nextPrescription, actualExecution,
+   * userOverrideWeight). Optional only so decisions persisted before
+   * this field existed still load; those legacy weights were in the
+   * then-current profile unit, which is unrecoverable — readers must
+   * treat a missing unit as "already in the display unit" (the old
+   * behavior) rather than converting. New decisions always set it.
+   */
+  unit?: Unit;
   programIntent: 'strength' | 'hypertrophy' | 'technique' | 'readiness_adaptation' | 'progressive_overload';
   previousPerformance: {
     weight: number;
@@ -1010,6 +1057,12 @@ export interface TrainingDecision {
   reasonType: TrainingDecisionReason;
   headline: string;
   explanation: string;
+  /**
+   * Load change in true kilograms. For unit-tagged decisions this is
+   * convertWeight(delta, unit, 'kg'); legacy unitless decisions
+   * stored the delta in the then-current profile unit despite the
+   * name — display code distinguishes via `unit` presence.
+   */
   deltaKg: number;
   deltaPercent: number;
   confidence: 'high' | 'established' | 'early_signal' | 'calibrating' | 'medium';
@@ -1037,7 +1090,9 @@ export interface LifterExerciseProfile {
   bestProgressionStepKg: number; // e.g. 2.5
   observedRecoveryIntervalDays: { min: number; max: number }; // e.g. 3-5 days
   recoveryDaysNeeded?: number; // legacy compatibility
-  e1RMTrend: 'rising' | 'stable' | 'fatigued' | 'plateau';
+  // FUNC-93: 'insufficient_data' below 3 sessions — a trend is
+  // never fabricated from 1–2 exposures.
+  e1RMTrend: 'rising' | 'stable' | 'fatigued' | 'plateau' | 'insufficient_data';
   averagePredictionError?: number; // e.g. ±0.4 RPE
   observations: string[]; // transparent empirical evidence statements
 }

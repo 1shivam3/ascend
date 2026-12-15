@@ -117,11 +117,11 @@ describe('A11Y-11 + UX-14: icon buttons gained names and >=28px targets', () => 
       expect(src).toContain(`aria-label={t('${key}')}`);
     }
   });
-  it('BodyMetrics delete + named close buttons are >=28px', () => {
+  it('BodyMetrics delete + named close buttons are >=44px (Batch 13c P2-U4 raised the 28px floor)', () => {
     const body = readSrc('src/components/BodyMetricsModal.tsx');
     expect(body).toContain("aria-label={t('bodyMetrics.deleteRecord')}");
-    expect(body).toContain('min-h-[28px] min-w-[28px]');
-    expect(readSrc('src/components/HomeMatrix.tsx')).toContain('min-h-[28px] min-w-[28px]');
+    expect(body).toContain('min-h-[44px] min-w-[44px]');
+    expect(readSrc('src/components/HomeMatrix.tsx')).toContain('min-h-[44px] min-w-[44px]');
     expect(readSrc('src/components/FuelPrefsPrompt.tsx')).toContain('min-h-[28px] min-w-[28px]');
     expect(readSrc('src/components/ConstraintAdapterModal.tsx')).toContain("aria-label={t('common.back')}");
   });

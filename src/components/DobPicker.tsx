@@ -45,7 +45,7 @@ export interface DobPickerProps {
 }
 
 const SELECT_CLASS =
-  'w-full rounded-xl border border-border bg-bg-secondary px-3 py-2.5 text-sm font-medium text-text-primary outline-none transition-colors focus:border-accent cursor-pointer';
+  'w-full rounded-xl border border-border bg-bg-secondary px-3 py-2.5 min-h-[44px] text-sm font-medium text-text-primary outline-none transition-colors focus:border-accent cursor-pointer';
 
 export default function DobPicker({ id, value, onChange, min, max }: DobPickerProps) {
   const { t } = useTranslation();

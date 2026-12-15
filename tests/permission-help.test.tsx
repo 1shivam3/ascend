@@ -24,9 +24,6 @@ describe('PermissionHelp', () => {
     expect(render({ permission: 'camera', isNative: true })).toContain(
       'Scanning needs the camera'
     );
-    expect(render({ permission: 'health', isNative: true })).toContain(
-      'Health Connect access lets ASCEND read your steps, sleep and weight'
-    );
   });
 
   it('native variant shows the Open Settings button', () => {
@@ -40,12 +37,6 @@ describe('PermissionHelp', () => {
     expect(html).not.toContain('Open Settings');
     expect(html).toContain('browser');
     expect(html).toContain('site settings');
-  });
-
-  it('health on web explains it is Android-app only', () => {
-    const html = render({ permission: 'health', isNative: false });
-    expect(html).toContain('only available in the Android app');
-    expect(html).not.toContain('Open Settings');
   });
 
   it('shows Try again only when an onRetry handler is supplied', () => {
@@ -75,8 +66,6 @@ describe('PermissionHelp', () => {
       'perm.microphoneWebPath',
       'perm.cameraWhy',
       'perm.cameraWebPath',
-      'perm.healthWhy',
-      'perm.healthWebPath',
     ] as const;
     for (const key of keys) {
       expect(translate('hi', key), key).not.toBe(key);

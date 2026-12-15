@@ -147,6 +147,8 @@ export async function sendDeletionVerificationEmail(
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
+      // REL-14: bounded wait (deletion links expire in 15 min).
+      signal: AbortSignal.timeout(8000),
       headers: {
         Authorization: `Bearer ${resendApiKey}`,
         'Content-Type': 'application/json',

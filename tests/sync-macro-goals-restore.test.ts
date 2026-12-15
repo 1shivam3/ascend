@@ -36,6 +36,7 @@ const REMOTE_PROFILE_ROW = {
   unit: 'kg',
   goals: ['build_muscle'],
   diet_preference: 'vegetarian',
+  date_of_birth: '1996-01-01', // adult fixture (Batch 17 unknown-age enforcement)
   created_at: '2026-10-01T00:00:00.000Z',
   updated_at: '2026-11-06T14:28:37.000Z',
   avatar_url: null,
@@ -98,7 +99,7 @@ function seedArchive(profileId: string, macroGoals: unknown) {
       exportedAt: '2026-11-08T04:20:00.000Z',
       source: 'ASCEND Strength Tracker',
       archivedAt: '2026-11-08T04:20:00.000Z',
-      profile: { id: profileId, name: 'Shivam Vats' },
+      profile: { id: profileId, name: 'Shivam Vats', age: 30, bodyweightKg: 72, heightCm: 178, gender: 'male' },
       macroGoals,
       workouts: [{ id: 'w_old' }],
       meals: [],

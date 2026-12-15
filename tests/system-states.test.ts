@@ -193,8 +193,8 @@ describe('System Boundaries & Integration Integrity', () => {
     expect(content).toContain('LoadingState');
   });
 
-  it('verifies src/app/page.tsx integrates ErrorState, LoadingState, and OfflineState', () => {
-    const pageFilePath = path.join(process.cwd(), 'src', 'app', 'page.tsx');
+  it('verifies ClientApp (moved from src/app/page.tsx, PERF-2) integrates ErrorState, LoadingState, and OfflineState', () => {
+    const pageFilePath = path.join(process.cwd(), 'src', 'components', 'ClientApp.tsx');
     const content = fs.readFileSync(pageFilePath, 'utf-8');
 
     expect(content).toContain("import LoadingState from '@/components/LoadingState'");

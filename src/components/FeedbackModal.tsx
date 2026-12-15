@@ -16,10 +16,10 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useStore } from '@/lib/store';
-import { getSupabase } from '@/lib/supabase/client';
 import { useToast } from '@/components/ui/Toast';
 import { useAppNavigation } from '@/lib/navigation';
 import { useTranslation } from '@/lib/i18n';
+import { apiFetch } from '@/lib/api-client';
 
 interface FeedbackModalProps {
   isOpen: boolean;
@@ -140,6 +140,11 @@ export default function FeedbackModal({
       // Guests simply send no header — feedback still works.
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       try {
+        // P2-P1 (Batch 13c): dynamic import — a static getSupabase
+        // pulled supabase-js (244 KB) into the Profile/Settings tab
+        // chunks, so idle preload downloaded it for guests. Load it
+        // only on submit, when a session token is being attached.
+        const { getSupabase } = await import('@/lib/supabase/client');
         const supabase = getSupabase();
         const {
           data: { session },
@@ -151,7 +156,7 @@ export default function FeedbackModal({
         // No session: guest submission, no header.
       }
 
-      const res = await fetch('/api/feedback', {
+      const res = await apiFetch('/api/feedback', {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
@@ -200,7 +205,7 @@ export default function FeedbackModal({
               <h2 className="text-sm sm:text-base font-bold text-text-primary tracking-tight">
                 {t('fb.title')}
               </h2>
-              <p className="text-2xs text-text-muted">
+              <p className="text-xs text-text-muted">
                 {t('fb.subtitle')}
               </p>
             </div>
@@ -218,7 +223,7 @@ export default function FeedbackModal({
         {/* Success Screen */}
         {submittedRefId ? (
           <div className="p-6 text-center space-y-4">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-800 dark:text-emerald-400 flex items-center justify-center">
               <CheckCircle2 className="w-7 h-7 stroke-[2.5]" />
             </div>
             <div className="space-y-1">
@@ -229,7 +234,7 @@ export default function FeedbackModal({
                 {t('fb.delivered')}
               </p>
             </div>
-            <div className="p-2.5 rounded-xl bg-bg-elevated border border-border text-2xs font-mono text-text-muted">
+            <div className="p-2.5 rounded-xl bg-bg-elevated border border-border text-xs font-mono text-text-muted">
               {t('fb.reference')} <span className="text-accent">{submittedRefId}</span>
             </div>
             <button
@@ -244,7 +249,7 @@ export default function FeedbackModal({
           <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 max-h-[80vh] overflow-y-auto">
             {/* Category Selector */}
             <div className="space-y-1.5">
-              <label id="fb-category-label" className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted">
+              <label id="fb-category-label" className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted">
                 {t('fb.sharing')}
               </label>
               <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby="fb-category-label">
@@ -280,7 +285,7 @@ export default function FeedbackModal({
                   onClick={() => setCategory('feature')}
                   className={`p-2.5 rounded-xl border text-center transition-all ${
                     category === 'feature'
-                      ? 'bg-amber-500/15 border-amber-500 text-amber-400 font-bold shadow-sm'
+                      ? 'bg-amber-500/15 border-amber-500 text-amber-800 dark:text-amber-400 font-bold shadow-sm'
                       : 'bg-bg-elevated/50 border-border text-text-secondary hover:text-text-primary'
                   }`}
                 >
@@ -296,7 +301,7 @@ export default function FeedbackModal({
                 <span className="text-xs font-bold text-text-primary block">
                   {category === 'review' ? t('fb.yourRating') : t('fb.expRating')}
                 </span>
-                <span className="text-2xs text-text-muted">
+                <span className="text-xs text-text-muted">
                   {rating === 5
                     ? t('fb.stars5')
                     : rating === 4
@@ -317,7 +322,7 @@ export default function FeedbackModal({
                     onClick={() => setRating(star)}
                     onMouseEnter={() => setHoverRating(star)}
                     onMouseLeave={() => setHoverRating(0)}
-                    className="p-1 min-h-[28px] min-w-[28px] inline-flex items-center justify-center hover:scale-110 active:scale-95 transition-transform"
+                    className="p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center hover:scale-110 cursor-pointer active:scale-95 transition-transform"
                   >
                     <Star
                       className={`w-5 h-5 transition-colors ${
@@ -333,7 +338,7 @@ export default function FeedbackModal({
 
             {/* Title / Summary */}
             <div className="space-y-1">
-              <label htmlFor="fb-title" className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted">
+              <label htmlFor="fb-title" className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted">
                 {t('fb.titleLabel')}
               </label>
               <input
@@ -356,7 +361,7 @@ export default function FeedbackModal({
             {/* Message / Description */}
             <div className="space-y-1">
               <div className="flex items-center justify-between">
-                <label htmlFor="fb-message" className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted">
+                <label htmlFor="fb-message" className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted">
                   {t('fb.description')} <span className="text-accent">*</span>
                 </label>
                 <span className="text-2xs font-mono text-text-muted">
@@ -377,7 +382,7 @@ export default function FeedbackModal({
 
             {/* Contact Email (Optional) */}
             <div className="space-y-1">
-              <label htmlFor="fb-email" className="text-[0.625rem] font-mono font-bold uppercase tracking-wider text-text-muted">
+              <label htmlFor="fb-email" className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted">
                 {t('fb.emailLabel')}
               </label>
               <input
@@ -392,7 +397,7 @@ export default function FeedbackModal({
             </div>
 
             {/* Diagnostics Auto-attachment Checkbox */}
-            <div className="p-2.5 rounded-xl bg-bg-elevated/40 border border-border flex items-start gap-2.5 text-2xs text-text-muted">
+            <label htmlFor="includeDiagnostics" className="p-2.5 min-h-[44px] rounded-xl bg-bg-elevated/40 border border-border flex items-start gap-2.5 text-xs text-text-muted cursor-pointer">
               <input
                 type="checkbox"
                 id="includeDiagnostics"
@@ -400,13 +405,13 @@ export default function FeedbackModal({
                 onChange={(e) => setIncludeDiagnostics(e.target.checked)}
                 className="mt-0.5 rounded border-border accent-accent cursor-pointer"
               />
-              <label htmlFor="includeDiagnostics" className="cursor-pointer leading-tight select-none">
+              <span className="leading-tight select-none">
                 <span className="text-text-secondary font-medium block">
                   {t('fb.diagTitle')}
                 </span>
                 {t('fb.diagBody')}
-              </label>
-            </div>
+              </span>
+            </label>
 
             {/* Actions */}
             <div className="pt-2 flex gap-2.5">

@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { effectiveMacroGoals, dayScaledGoals, type EffectiveGoalsProfile } from '@/lib/effective-goals';
-import { minorMaintenanceFor, MINOR_MAINTENANCE_TOLERANCE_KCAL } from '@/lib/minor-targets';
+import {
+  minorMaintenanceFor,
+  unknownAgeMaintenanceFor,
+  MINOR_MAINTENANCE_TOLERANCE_KCAL,
+} from '@/lib/minor-targets';
 import type { MacroGoals } from '@/lib/types';
 
 /**
@@ -19,8 +23,10 @@ const stored: MacroGoals = {
 
 describe('effectiveMacroGoals', () => {
   it('returns stored goals unchanged when present', () => {
+    // Batch 17 P4-K1S: known-age adult pinned — unknown-age stored
+    // goals are now maintenance-clamped at display (batch17b).
     expect(
-      effectiveMacroGoals(stored, { bodyweightKg: 70, goals: ['lose_fat'] }),
+      effectiveMacroGoals(stored, { bodyweightKg: 70, goals: ['lose_fat'], age: 30 }),
     ).toBe(stored);
   });
 
@@ -39,10 +45,14 @@ describe('effectiveMacroGoals', () => {
   });
 
   it('derives lose_fat goals with the higher protein factor (2.2 g/kg)', () => {
+    // Batch 17 diet LOW: unanswered diet caps at vegan-safe 1.8;
+    // the 2.2 factor is pinned for an answered non-vegetarian.
     const goals = effectiveMacroGoals(null, {
       bodyweightKg: 70,
       goals: ['lose_fat'],
       gender: 'male',
+      dietPreference: 'non_vegetarian',
+      dietPreferenceSource: 'user',
     });
     expect(goals!.proteinG).toBe(154); // 70 x 2.2
   });
@@ -131,9 +141,14 @@ describe('dayScaledGoals — minor day-kind clamp (owner decision 2026-11-08)', 
     expect(out.proteinG).toBe(150);
   });
 
-  it('unknown age + one-meal fast: scaling unchanged (no clamp without a known age)', () => {
+  it('unknown age + one-meal fast: maintenance band, not x0.7', () => {
+    // Batch 17 P4-K1S LOW: unknown age is treated like a minor for
+    // day-kind display — the old x0.7 pin was the finding.
     const unknownAgeProfile: EffectiveGoalsProfile = { ...minorProfile, age: undefined };
     const out = dayScaledGoals(stored, 'one_meal_fast', unknownAgeProfile)!;
-    expect(out.calories).toBe(Math.round(2600 * 0.7));
+    const unknownMaintenance = unknownAgeMaintenanceFor(unknownAgeProfile)!;
+    expect(Math.abs(out.calories - unknownMaintenance)).toBeLessThanOrEqual(
+      MINOR_MAINTENANCE_TOLERANCE_KCAL,
+    );
   });
 });

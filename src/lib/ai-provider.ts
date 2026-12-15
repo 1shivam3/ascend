@@ -5,24 +5,32 @@ import {
   getServerOpenRouterApiKey,
   redactSecrets,
 } from './server-security';
-import { checkGlobalRateLimit } from './rate-limit';
+import { checkGlobalRateLimit, RateLimitUnavailableError } from './rate-limit';
+import { reportServerError } from './server-error-report';
 
 /**
  * Global daily AI circuit breaker (QA4-002 / RB-2).
  *
  * Per-IP route limits alone cannot stop distributed quota burn (many IPs,
- * each under its own limit). This breaker counts EVERY provider execution
- * against one fleet-wide key in the shared rate-limit store, over a 24h
- * window. When the cap trips, AI calls fail fast with a clear error until
- * the window resets — no provider is contacted, so no quota is spent.
+ * each under its own limit). This breaker counts each REQUEST once
+ * (P3-H3, Batch 15 — reversing SEC-3's per-attempt counting: a
+ * failure-engineered request burned 5–7 global slots per actor slot,
+ * so ~2 free accounts could kill AI fleet-wide for 24h instead of
+ * the documented ~10). assertAiDailyBudget runs once at the top of
+ * executeMultiProviderText/Vision. Provider spend per request is
+ * still bounded by the chain length, the shared deadline, and
+ * stop-on-client-error below. Counted against one fleet-wide key in
+ * the shared rate-limit store, over a 24h window. When the cap
+ * trips, AI calls fail fast with a clear error until the window
+ * resets — no provider is contacted, so no quota is spent.
  *
- * Default cap: 500 executions/day (lowered from 2,000 in the 2026-10-26
+ * Default cap: 500 requests/day (lowered from 2,000 in the 2026-10-26
  * security review — P2-3). Real usage is a small user base making at
  * most a few dozen AI calls per person per day, so 500 still sits well
  * above legitimate traffic while cutting worst-case daily burn to a
  * quarter of the old bound. Tune with the AI_DAILY_GLOBAL_CAP env var.
- * NOTE: never set <= 0 in production — that disables the breaker
- * entirely and leaves provider spend unbounded.
+ * A cap <= 0 does NOT disable the breaker (SEC-10): it falls back to
+ * the default. The only disable is AI_DAILY_CAP_DISABLED=1.
  */
 export const DEFAULT_AI_DAILY_GLOBAL_CAP = 500;
 
@@ -35,28 +43,73 @@ export class AiGlobalCapExceededError extends Error {
   }
 }
 
+/**
+ * P2-S9: the cap CHECK itself could not run (limiter backend down or
+ * unconfigured). Distinct from AiGlobalCapExceededError so routes can
+ * answer an honest 503 AI_UNAVAILABLE instead of claiming the daily
+ * cap was reached (429) or a generic provider failure (500/502).
+ */
+export class AiGlobalCapUnavailableError extends Error {
+  constructor() {
+    super(
+      'AI daily budget check is temporarily unavailable. AI features are paused until the limiter recovers.'
+    );
+    this.name = 'AiGlobalCapUnavailableError';
+  }
+}
+
 export function getAiDailyGlobalCap(): number {
   const raw = Number(process.env.AI_DAILY_GLOBAL_CAP);
   if (Number.isFinite(raw) && raw > 0) return Math.floor(raw);
-  if (Number.isFinite(raw) && raw <= 0 && process.env.AI_DAILY_GLOBAL_CAP !== undefined) return 0;
+  // SEC-10: a cap of 0/negative used to silently disable the spend
+  // breaker — one bad env edit meant unbounded provider spend. The
+  // breaker now only disables via the explicit opt-out flag.
+  if (process.env.AI_DAILY_CAP_DISABLED === '1') return 0;
   return DEFAULT_AI_DAILY_GLOBAL_CAP;
+}
+
+// SEC-3: cap-exhaustion alerting. reportServerError with no request
+// is structured-log only (Sentry needs the client's diagnostics
+// consent header, which the provider layer never sees) — the log
+// line is the alert surface. Throttled to once per hour per instance
+// so a distributed caller sitting on the cap cannot flood the logs.
+let lastAiCapAlertAt = 0;
+export function resetAiCapAlertForTests(): void {
+  lastAiCapAlertAt = 0;
 }
 
 async function assertAiDailyBudget(): Promise<void> {
   const cap = getAiDailyGlobalCap();
   if (cap <= 0) return; // breaker explicitly disabled via env
-  const result = await checkGlobalRateLimit({
-    windowMs: 24 * 60 * 60 * 1000,
-    maxRequests: cap,
-    keyPrefix: 'ai-global-daily',
-    // If the limiter backend itself is down we do NOT fail closed here:
-    // the AI routes already fail closed (503) on limiter outage before
-    // reaching the provider layer, so a failure at this point can only
-    // degrade to per-instance in-memory counting, never to unbounded use.
-    failClosed: false,
-  });
+  let result;
+  try {
+    result = await checkGlobalRateLimit({
+      windowMs: 24 * 60 * 60 * 1000,
+      maxRequests: cap,
+      keyPrefix: 'ai-global-daily',
+      // P2-S9: fail CLOSED. The old failClosed:false degraded to
+      // per-instance in-memory counting when the limiter RPC errored
+      // mid-chain — cap x instance count during an outage, which a
+      // caller who can induce RPC errors (e.g. table bloat, P2-S10)
+      // could exploit. Routes already 503 on limiter outage before
+      // the provider layer; a failure here now stops the chain the
+      // same way instead of silently proceeding.
+      failClosed: true,
+    });
+  } catch (err) {
+    if (err instanceof RateLimitUnavailableError) {
+      throw new AiGlobalCapUnavailableError();
+    }
+    throw err;
+  }
   if (!result.success) {
-    throw new AiGlobalCapExceededError(cap);
+    const err = new AiGlobalCapExceededError(cap);
+    const now = Date.now();
+    if (now - lastAiCapAlertAt >= 60 * 60 * 1000) {
+      lastAiCapAlertAt = now;
+      reportServerError(null, 'ai-global-cap', err);
+    }
+    throw err;
   }
 }
 
@@ -151,6 +204,83 @@ export const GROQ_STAGE_TIMEOUT_MS = 5000;
 export const OPENROUTER_STAGE_TIMEOUT_MS = 6000;
 export const GEMINI_STAGE_TIMEOUT_MS = 8000;
 
+/**
+ * REL-7 (Batch 8): per-stage cumulative budget caps as fractions of
+ * the shared deadline. Without them, a hanging first provider
+ * (model-by-model retries) could consume the whole deadline and
+ * the distinct fallbacks got ~0s exactly when they were needed.
+ * Stage 0 (Groq) must finish by 45% of the deadline, stage 1
+ * (OpenRouter) by 80%, stage 2 (Gemini) gets the remainder.
+ */
+export const AI_STAGE_BUDGET_FRACTIONS = [0.45, 0.8, 1] as const;
+
+export function aiStageEndMs(
+  stageIndex: 0 | 1 | 2,
+  startTime: number,
+  overallTimeoutMs: number,
+): number {
+  return startTime + Math.floor(overallTimeoutMs * AI_STAGE_BUDGET_FRACTIONS[stageIndex]);
+}
+
+/**
+ * REL-7: a 429 (quota) or 5xx from a provider will not be fixed by
+ * immediately trying the same provider's next model — same quota,
+ * same outage. Skip the rest of that provider's models.
+ */
+export function isProviderQuotaOrServerError(message: string): boolean {
+  return /\((?:429|5\d\d)\)/.test(message) || /\b429\b/.test(message);
+}
+
+/**
+ * P3-H3: client-error-class failures — the REQUEST itself is
+ * definitively invalid (malformed/oversized input), so every
+ * later provider/model will reject it the same way. Continuing
+ * the chain only burns provider quota and deadline.
+ * Deliberately NOT included: 401/403 (our key for THAT provider —
+ * other providers have different keys), 404 (model decommissioned —
+ * the next model may exist), 429/5xx (handled per-provider above),
+ * and unparseable model output (another model may answer cleanly).
+ * Batch 17 (chain-stop LOW): safety/content-policy blocks are
+ * NOT chain-stopping either — they are provider-specific
+ * false-positive prone (a Groq safety block on a legitimate meal
+ * photo used to kill the whole chain); the next provider's
+ * classifier may accept the same image. Only definitive
+ * request-invalid evidence stops the chain.
+ */
+export function isClientErrorClassFailure(message: string): boolean {
+  // Provider/model-specific rejections ("model X does not support
+  // response_format") are 400s too, but the NEXT provider may accept
+  // the same request — those keep the chain alive.
+  if (/\b(?:unsupported|not supported|does not support)\b/i.test(message)) {
+    return false;
+  }
+  // Safety/policy blocks: provider-specific, keep the chain alive
+  // even when they arrive with a 400 status — unless the message
+  // ALSO carries definitive invalid-request evidence.
+  const definitive =
+    /\b(?:invalid[_ ]?(?:image|request|argument)|payload too large)\b/i.test(
+      message,
+    ) || /\((?:413|422)\)/.test(message);
+  if (
+    /\b(?:content[_ ]?policy|safety (?:block|filter)|blocked (?:prompt|content))\b/i.test(
+      message,
+    ) &&
+    !definitive
+  ) {
+    return false;
+  }
+  if (/\((?:400|413|422)\)/.test(message)) return true;
+  return definitive;
+}
+
+/** P3-H3: thrown to stop the whole chain on a client-error failure. */
+export class AiClientErrorFailure extends Error {
+  constructor(detail: string) {
+    super(`AI request rejected as invalid (client-error class): ${detail}`);
+    this.name = 'AiClientErrorFailure';
+  }
+}
+
 // Groq models: ultra-fast inference with dedicated LPU
 // qwen/qwen3.8-27b verified live with multimodal image inputs in ~550ms.
 // Text models (openai/gpt-oss-120b, openai/gpt-oss-20b) are strictly text-only and excluded from vision.
@@ -165,14 +295,14 @@ export const GROQ_TEXT_MODELS = [
 ];
 
 // OpenRouter Vision Models — FREE-TIER FALLBACK (user decision, 2026-11-05):
-// Meal photos go to first-party commercial endpoints first (Groq LPU, then
-// Google Gemini API). Only when Groq is unavailable does the cascade fall
-// through to these OpenRouter :free vision models. Free-tier endpoints may
-// retain submitted data under their hosts' terms; every OpenRouter vision
-// request carries the `X-Data-Collection: deny` header (see
-// callOpenRouterVision). This reverses the earlier hard ban on :free vision
-// models by the user's explicit decision of 2026-11-05, and the fallback is
-// disclosed in the Privacy Policy (LEGAL_VERSION 2.11).
+// Meal photos go to Groq first; only when Groq is unavailable does the
+// cascade fall through to these OpenRouter :free vision models, and only
+// then to Google Gemini (the order the Privacy Policy §2 discloses).
+// Free-tier endpoints may retain submitted data under their hosts' terms;
+// every OpenRouter vision request carries the `X-Data-Collection: deny`
+// header (see callOpenRouterVision). This reverses the earlier hard ban
+// on :free vision models by the user's explicit decision of 2026-11-05,
+// and the fallback is disclosed in the Privacy Policy.
 // IDs verified against OpenRouter's public models listing
 // (openrouter.ai/api/v1/models) on 2026-11-05: zero pricing and image in
 // architecture.input_modalities for both.
@@ -381,7 +511,9 @@ async function callOpenRouterVision<T>(
 export async function executeMultiProviderVision<T>(
   opts: VisionOptions
 ): Promise<ProviderExecutionResult<T>> {
-  await assertAiDailyBudget();
+  // P3-H3: the global cap counts this REQUEST once, here — not per
+  // provider attempt (see header). A cap trip throws
+  // AiGlobalCapExceededError before any provider is contacted.
   const errors: string[] = [];
   const overallTimeoutMs = opts.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS;
   const startTime = Date.now();
@@ -390,6 +522,7 @@ export async function executeMultiProviderVision<T>(
   if (opts.signal?.aborted) {
     throw new Error('Vision request was aborted by client');
   }
+  await assertAiDailyBudget();
 
   // Master controller enforcing the shared wall-clock deadline across ALL providers
   const masterController = new AbortController();
@@ -421,7 +554,10 @@ export async function executeMultiProviderVision<T>(
       for (const model of GROQ_VISION_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(GROQ_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(0, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(GROQ_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callGroqVision<T>(groqKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'groq', model };
@@ -429,6 +565,10 @@ export async function executeMultiProviderVision<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`Groq [${model}]: ${msg}`);
+          // P3-H3: invalid request — no later provider will accept it.
+          if (isClientErrorClassFailure(msg)) throw new AiClientErrorFailure(errors.join('\n'));
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     } else {
@@ -441,7 +581,10 @@ export async function executeMultiProviderVision<T>(
       for (const model of OPENROUTER_VISION_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(OPENROUTER_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(1, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(OPENROUTER_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callOpenRouterVision<T>(openRouterKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'openrouter', model };
@@ -449,6 +592,10 @@ export async function executeMultiProviderVision<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`OpenRouter [${model}]: ${msg}`);
+          // P3-H3: invalid request — no later provider will accept it.
+          if (isClientErrorClassFailure(msg)) throw new AiClientErrorFailure(errors.join('\n'));
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     }
@@ -459,7 +606,10 @@ export async function executeMultiProviderVision<T>(
       for (const model of GEMINI_VISION_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(GEMINI_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(2, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(GEMINI_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callGeminiVision<T>(geminiKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'gemini', model };
@@ -467,6 +617,10 @@ export async function executeMultiProviderVision<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`Gemini [${model}]: ${msg}`);
+          // P3-H3: invalid request — no later provider will accept it.
+          if (isClientErrorClassFailure(msg)) throw new AiClientErrorFailure(errors.join('\n'));
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     } else {
@@ -638,7 +792,7 @@ async function callOpenRouterText<T>(
 export async function executeMultiProviderText<T>(
   opts: TextOptions
 ): Promise<ProviderExecutionResult<T>> {
-  await assertAiDailyBudget();
+  // P3-H3: global cap counted once per request (see vision wrapper).
   const errors: string[] = [];
   const overallTimeoutMs = opts.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS;
   const startTime = Date.now();
@@ -647,6 +801,7 @@ export async function executeMultiProviderText<T>(
   if (opts.signal?.aborted) {
     throw new Error('Text request was aborted by client');
   }
+  await assertAiDailyBudget();
 
   // Master controller enforcing the shared wall-clock deadline across ALL providers
   const masterController = new AbortController();
@@ -678,7 +833,10 @@ export async function executeMultiProviderText<T>(
       for (const model of GROQ_TEXT_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(GROQ_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(0, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(GROQ_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callGroqText<T>(groqKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'groq', model };
@@ -686,6 +844,10 @@ export async function executeMultiProviderText<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`Groq [${model}]: ${msg}`);
+          // P3-H3: invalid request — no later provider will accept it.
+          if (isClientErrorClassFailure(msg)) throw new AiClientErrorFailure(errors.join('\n'));
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     } else {
@@ -698,7 +860,10 @@ export async function executeMultiProviderText<T>(
       for (const model of OPENROUTER_TEXT_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(OPENROUTER_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(1, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(OPENROUTER_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callOpenRouterText<T>(openRouterKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'openrouter', model };
@@ -706,6 +871,10 @@ export async function executeMultiProviderText<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`OpenRouter [${model}]: ${msg}`);
+          // P3-H3: invalid request — no later provider will accept it.
+          if (isClientErrorClassFailure(msg)) throw new AiClientErrorFailure(errors.join('\n'));
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     } else {
@@ -718,7 +887,10 @@ export async function executeMultiProviderText<T>(
       for (const model of GEMINI_TEXT_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(GEMINI_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(2, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(GEMINI_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callGeminiText<T>(geminiKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'gemini', model };
@@ -726,6 +898,10 @@ export async function executeMultiProviderText<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`Gemini [${model}]: ${msg}`);
+          // P3-H3: invalid request — no later provider will accept it.
+          if (isClientErrorClassFailure(msg)) throw new AiClientErrorFailure(errors.join('\n'));
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     } else {

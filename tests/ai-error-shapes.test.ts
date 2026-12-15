@@ -37,6 +37,7 @@ vi.mock('@/lib/ai-provider', () => ({
       this.name = 'AiGlobalCapExceededError';
     }
   },
+  AiGlobalCapUnavailableError: class AiGlobalCapUnavailableError extends Error {},
   executeMultiProviderText: vi.fn(async (args: { prompt: string }) => {
     if (behavior.mode === 'capture') {
       behavior.capturedPrompt = args.prompt;
@@ -64,6 +65,9 @@ vi.mock('@/lib/ai-quota', () => ({
     remaining: 9,
     resetMs: 0,
   })),
+  // P2-S3: routes resolve the actor early and claim after validation.
+  resolveAiActor: vi.fn(async () => ({ kind: 'guest', guestKey: 'test' })),
+  claimAiDailyQuota: vi.fn(async (actor: any) => ({ allowed: true, actor, limit: 10, remaining: 9, resetMs: 0 })),
   aiQuotaExceededResponse: vi.fn(() => new Response('quota', { status: 429 })),
   AiActorAuthError: class AiActorAuthError extends Error {},
 }));

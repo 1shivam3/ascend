@@ -64,7 +64,11 @@ describe('§12 the list write', () => {
     expect(storage.getItem(ARCHIVED_HISTORY_PREV_KEY)).toBeNull();
   });
 
-  it('a third append keeps exactly two generations', () => {
+  it('a third append keeps three generations (Batch 17: cap 2 -> 4, per-account retention)', () => {
+    // Pin updated Batch 17 (archive LOW): retention raised so a
+    // retry re-archive cannot evict another account's only copy;
+    // see tests/batch17a-sync-server.test.ts for the per-account
+    // eviction proof. Stronger retention, not a weaker pin.
     appendArchive(backupA);
     appendArchive(backupB);
     appendArchive(backupC);
@@ -72,6 +76,7 @@ describe('§12 the list write', () => {
     expect(parsed.archives.map((a: any) => a.archivedAt)).toEqual([
       backupC.archivedAt,
       backupB.archivedAt,
+      backupA.archivedAt,
     ]);
   });
 });
@@ -95,9 +100,11 @@ describe('§12 legacy reads + migration', () => {
     storage.setItem(ARCHIVED_HISTORY_PREV_KEY, JSON.stringify(backupB));
     expect(appendArchive(backupC)).toBe(true);
     const parsed = JSON.parse(storage.getItem(ARCHIVED_HISTORY_KEY)!);
+    // Batch 17 cap raise: both legacy generations migrate in.
     expect(parsed.archives.map((a: any) => a.archivedAt)).toEqual([
       backupC.archivedAt,
       backupA.archivedAt,
+      backupB.archivedAt,
     ]);
     expect(storage.getItem(ARCHIVED_HISTORY_PREV_KEY)).toBeNull();
   });

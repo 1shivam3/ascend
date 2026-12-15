@@ -4,6 +4,7 @@ import { useStore } from '@/lib/store';
 import { useToast } from '@/components/ui/Toast';
 import { useTranslation, type StringKey } from '@/lib/i18n';
 import type { DietPreference } from '@/lib/types';
+import { resolveDietForSuggestions } from '@/lib/nutrition-coach';
 
 /**
  * DietPreferencePicker — the diet preference control, shared by
@@ -25,7 +26,7 @@ export default function DietPreferencePicker() {
     <div className="space-y-2">
       <div>
         <span className="text-xs font-bold text-text-primary block">{t('settings.dietPreference')}</span>
-        <span className="text-2xs text-text-muted block mt-0.5">
+        <span className="text-xs text-text-muted block mt-0.5">
           {t('settings.dietHint')}
         </span>
       </div>
@@ -38,14 +39,16 @@ export default function DietPreferencePicker() {
             { id: 'vegan', labelKey: 'settings.dietVegan' },
           ] as { id: DietPreference; labelKey: StringKey }[]
         ).map((opt) => {
-          const active = (profile?.dietPreference || 'non_vegetarian') === opt.id;
+          // P3-P1: the seeded default is unanswered — no option shows
+          // active until the user actually picks one.
+          const active = resolveDietForSuggestions(profile) === opt.id;
           return (
             <button
               key={opt.id}
               type="button"
               onClick={() => {
                 if (!profile) return;
-                setProfile({ ...profile, dietPreference: opt.id });
+                setProfile({ ...profile, dietPreference: opt.id, dietPreferenceSource: 'user' });
                 toast.success(t('settings.dietSetMsg', { label: t(opt.labelKey) }), t('settings.preferencesTitle'));
               }}
               className={`p-2.5 min-h-[44px] flex items-center rounded-xl border text-xs font-semibold transition-all cursor-pointer text-left ${

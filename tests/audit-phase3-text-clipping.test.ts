@@ -51,7 +51,8 @@ describe('P1-2 generator (SuggestedWorkoutModal)', () => {
   });
 
   it('split card descriptions get two lines', () => {
-    expect(src).toContain('text-2xs text-text-muted line-clamp-2 mt-0.5');
+    // UX-8 (Batch 11b): split descriptions are content, promoted to 12px.
+    expect(src).toContain('text-xs text-text-muted line-clamp-2 mt-0.5');
   });
 });
 

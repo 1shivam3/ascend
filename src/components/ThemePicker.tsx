@@ -91,7 +91,7 @@ export default function ThemePicker({
                   </span>
                 )}
               </span>
-              <span className={`text-2xs font-bold ${selected ? 'text-text-primary' : 'text-text-muted'}`}>
+              <span className={`text-xs font-bold ${selected ? 'text-text-primary' : 'text-text-muted'}`}>
                 {swatch.name}
               </span>
             </button>
@@ -102,7 +102,7 @@ export default function ThemePicker({
       {/* Custom accent: hex input + preview panel (current mode only). */}
       <div className="space-y-2 pt-1 border-t border-border/60">
         <p className="text-xs font-bold text-text-primary pt-3">{t('settings.customAccent')}</p>
-        <p className="text-2xs text-text-muted leading-relaxed">{t('settings.customAccentHint')}</p>
+        <p className="text-xs text-text-muted leading-relaxed">{t('settings.customAccentHint')}</p>
         <div className="flex items-center gap-2">
           <input
             type="text"
@@ -116,19 +116,19 @@ export default function ThemePicker({
             type="button"
             onClick={onApplyCustom}
             disabled={!preview}
-            className="px-4 py-2.5 rounded-xl bg-accent text-accent-on text-xs font-bold cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+            className="px-4 py-2.5 min-h-[44px] rounded-xl bg-accent text-accent-on text-xs font-bold cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
           >
             {t('settings.applyTheme')}
           </button>
           <button
             type="button"
             onClick={onCancelCustom}
-            className="px-3 py-2.5 rounded-xl bg-bg-secondary border border-border text-xs font-bold text-text-secondary cursor-pointer"
+            className="px-3 py-2.5 min-h-[44px] rounded-xl bg-bg-secondary border border-border text-xs font-bold text-text-secondary cursor-pointer"
           >
             {t('settings.cancelTheme')}
           </button>
         </div>
-        {customError && <p className="text-2xs font-bold text-danger">{customError}</p>}
+        {customError && <p className="text-xs font-bold text-danger">{customError}</p>}
         {preview && (
           <div className="rounded-2xl border border-border bg-bg-secondary/60 p-4 space-y-3">
             <div className="flex items-center gap-2 flex-wrap">
@@ -153,7 +153,7 @@ export default function ThemePicker({
               <button
                 type="button"
                 aria-label={t('settings.previewFocus')}
-                className="px-3 py-1.5 rounded-xl text-2xs font-bold bg-bg-card border border-border focus:outline-none"
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-bg-card border border-border focus:outline-none"
                 onFocus={(e) => {
                   e.currentTarget.style.boxShadow = `0 0 0 2px ${preview.accent}`;
                 }}
@@ -167,7 +167,7 @@ export default function ThemePicker({
             <p className="text-sm" style={{ color: preview.text }}>
               {t('settings.previewText')}
             </p>
-            {previewNote && <p className="text-2xs font-bold text-text-secondary">{previewNote}</p>}
+            {previewNote && <p className="text-xs font-bold text-text-secondary">{previewNote}</p>}
           </div>
         )}
       </div>
@@ -175,7 +175,7 @@ export default function ThemePicker({
       <button
         type="button"
         onClick={onReset}
-        className="text-xs font-semibold text-accent-text hover:underline cursor-pointer"
+        className="text-xs font-semibold text-accent-text hover:underline min-h-[44px] inline-flex items-center cursor-pointer"
       >
         {t('settings.resetTheme')}
       </button>

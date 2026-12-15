@@ -92,12 +92,23 @@ describe('L1 summary screen ordering (static)', () => {
 
   it('the no-plan branch stages the profile instead of applying it', () => {
     const ob = src('src/components/Onboarding.tsx');
-    const finish = handlerBody(ob, 'handleFinishCalibration');
-    // The summary screen itself must be reachable from the else branch…
+    // FUNC-56 split the handler: handleFinishCalibration is the
+    // try/catch/finally wrapper (a throw used to strand the details
+    // screen in its loading state), finishCalibration holds the
+    // staging + navigation body. The L1 invariant follows the body.
+    const wrapper = handlerBody(ob, 'handleFinishCalibration');
+    expect(wrapper).toContain('await finishCalibration(details)');
+    expect(wrapper).toContain('finally');
+    const finish = handlerBody(ob, 'finishCalibration');
+    // The commit is staged, not applied…
+    expect(finish).toContain('setPendingCommit(');
+    expect(finish).toContain('stageOnboardingCommit({');
+    // …the summary screen itself must be reachable from the else branch…
     expect(finish).toContain("setCurrentScreen('summary')");
     // …but the profile must NOT be applied there (that unmounts
     // Onboarding via the page.tsx gate and the summary never paints).
     expect(finish).not.toContain('applyProfileWithAgeGuards(profileData)');
+    expect(finish).not.toContain('applyPendingProfile()');
   });
 
   it('Continue and Edit apply the staged profile', () => {
@@ -169,7 +180,10 @@ describe('L4 rest timer (static)', () => {
     // the pill is the collapsed timer, so it also hides while the
     // popover (which now carries the countdown) is open.
     expect(aw).toContain('Micro-fix L4 (round 2): one timer UI at a time');
-    expect(aw).toContain('{!completedSetSummary && !isRestPopoverOpen && (');
+    // Batch 13c (P2-P2): the pill moved into the RestTimerPill leaf;
+    // the same guard now reads the hasCompletedSetSummary prop.
+    expect(aw).toContain('{!hasCompletedSetSummary && !isRestPopoverOpen && (');
+    expect(aw).toContain('hasCompletedSetSummary={Boolean(completedSetSummary)}');
   });
 
   it('Escape and X dismiss the overlay and pause the timer', () => {
@@ -180,7 +194,9 @@ describe('L4 rest timer (static)', () => {
     // the mechanism is now the one rest-timer machine — the dismiss
     // callback pauses it. The old pins named the deleted ref/flag
     // implementation (restTargetEndTimeRef / setIsRestRunning).
-    expect(aw).toContain("if (restTimer.status === 'running') restTimer.pause();");
+    // Batch 13c (P2-P2): status is read imperatively from the
+    // external store so the root never subscribes to the tick.
+    expect(aw).toContain("if (restTimer.getSnapshot().status === 'running') restTimer.pause();");
     expect(aw).not.toContain('restTargetEndTimeRef');
     expect(aw).toContain('onClick={dismissSetComplete}');
   });

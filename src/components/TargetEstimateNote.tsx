@@ -33,14 +33,14 @@ export default function TargetEstimateNote({
   const list = missing.map((m) => t(INPUT_KEYS[m])).join(', ');
   return (
     <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-bg-secondary/50 px-3 py-2">
-      <p className="text-2xs text-text-muted leading-relaxed">
+      <p className="text-xs text-text-muted leading-relaxed">
         {t('targets.estimateNote', { missing: list })}
       </p>
       {onFix && (
         <button
           type="button"
           onClick={onFix}
-          className="shrink-0 min-h-[44px] px-2 text-2xs font-bold text-accent-text hover:underline cursor-pointer"
+          className="shrink-0 min-h-[44px] px-2 text-xs font-bold text-accent-text hover:underline cursor-pointer"
         >
           {t('targets.addDetails')}
         </button>

@@ -16,7 +16,14 @@ const mockClient = {
   from: (table: string) => ({
     upsert: async () => upsertByTable.get(table) ?? { error: null },
     select: () => ({
-      eq: async () => ({ data: [], error: null }),
+      // Batch 4: the push path now reads coach_blocks/user_state
+      // singletons via .eq().maybeSingle() before writing (stamp
+      // gate); other reads await .eq() directly. Support both.
+      eq: () => ({
+        maybeSingle: async () => ({ data: null, error: null }),
+        then: (resolve: (v: { data: never[]; error: null }) => void) =>
+          resolve({ data: [], error: null }),
+      }),
     }),
     delete: () => ({
       eq: () => ({
@@ -48,6 +55,10 @@ describe('F29: failed push must not report synced', () => {
     vi.clearAllMocks();
     upsertByTable.clear();
     useStore.getState().clearAllData();
+    // P3-N5: profile linked to the signed-in account — the ordinary
+    // returning-user state. (Unlinked profile + local data now
+    // correctly pauses for the merge choice instead of pushing.)
+    useStore.setState({ profile: { id: 'user_1' } as never });
     // Phase 2.1 (§1/§2): the engine's status/errorMessage fields
     // are gone — status is a projection of the one SyncState, read
     // via getStatus()/getState(). (This file used to poke the

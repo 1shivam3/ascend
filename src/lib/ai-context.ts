@@ -30,9 +30,13 @@ export function buildCompactUserContext(state: AppState): string {
   const unit = profile?.unit || 'kg';
   const todayStr = toLocalDateString(new Date());
 
-  // 1. User & Goals Summary
+  // 1. User & Goals Summary. LEG-1 (pre-Play audit): the user's name
+  // is NEVER sent to AI providers — the privacy policy promises no
+  // names/contact details/device identifiers leave for AI, and the
+  // model does not need a name to coach. Gender/bodyweight/injuries
+  // stay: functionally needed and disclosed precisely in §2.
   const userLines: string[] = [
-    `USER: Name=${profile?.name || 'Lifter'} Gender=${profile?.gender || 'male'} BW=${bw}${unit}`,
+    `USER: Gender=${profile?.gender || 'male'} BW=${bw}${unit}`,
     `TRAINING PROFILE: Goal=${trainingProfile.goal} Experience=${trainingProfile.experience} Days/Week=${trainingProfile.daysPerWeek} SessionDuration=${trainingProfile.preferredDurationMin}m Split=${trainingProfile.preferredSplit} Equipment=${trainingProfile.equipment}`,
   ];
 

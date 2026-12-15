@@ -148,7 +148,7 @@ describe('Stage 9 — touch targets, focus, layout', () => {
   });
 
   it('desktop rail, modal cap, and heatmap text equivalents hold', () => {
-    const page = read('src/app/page.tsx');
+    const page = read('src/components/ClientApp.tsx');
     expect(page).toContain('lg:ml-[232px]');
     const css = read('src/app/globals.css');
     expect(css).toContain('max-w-[520px]');

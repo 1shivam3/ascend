@@ -2,17 +2,19 @@
 
 import React, { useState, useRef } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
-import { useStore, getStorageWriteFailed, getLastImportNormalizedCount } from '@/lib/store';
+import { useStore, getStorageWriteFailed, getLastImportNormalizedCount, getLastImportSkippedCount } from '@/lib/store';
 import { useToast } from '@/components/ui/Toast';
-import { ensureDeleteWillPersist } from '@/lib/delete-persist-guard';
+import { ensureDeleteWillPersist, ensureImportWillPersist } from '@/lib/delete-persist-guard';
 import { parseWorkoutCSV } from '@/lib/workout-import';
 import { localizedUserMessage } from '@/lib/user-error';
 import { getLocalTodayStr, formatDate } from '@/lib/formatters';
-import { buildFullBackup, getCustomBarcodes } from '@/lib/storage';
+import { buildFullBackup, getCustomBarcodes, restoreBackupSideData, summarizeBackupForRestore, MAX_BACKUP_IMPORT_BYTES, backupExceedsImportCap, type BackupRestoreSummary } from '@/lib/storage';
+import ConfirmationModal from '@/components/ConfirmationModal';
 import { useSupabaseSync } from '@/lib/supabase/useSupabaseSync';
 import { dataLocationMessageKey, getDataLocationStatus, isPermanentAccount } from '@/lib/data-location';
 import { getLastBackupAt, recordBackupExported } from '@/lib/backup-nudge';
 import { useTranslation } from '@/lib/i18n';
+import { exportFile } from '@/lib/export-file';
 import {
   X,
   Download,
@@ -70,6 +72,11 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
   );
 
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  // REL-11: parsed backup awaiting overwrite confirmation.
+  const [pendingRestore, setPendingRestore] = useState<{
+    parsed: any;
+    summary: BackupRestoreSummary;
+  } | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(!!startAtDeleteConfirm);
   const [showFileAccessPrompt, setShowFileAccessPrompt] = useState(false);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
@@ -89,24 +96,29 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
     });
   };
 
-  // 1-Tap Data Export
-  const handleExportBackup = (): boolean => {
+  // 1-Tap Data Export. Async: on native this opens the share sheet
+  // and resolves only after the user completes it (AND-8). Returns
+  // true only on real success — callers that delete data afterwards
+  // MUST await this.
+  const handleExportBackup = async (): Promise<boolean> => {
     try {
       const backupData = generateBackupPayload();
       const jsonStr = JSON.stringify(backupData, null, 2);
-      const blob = new Blob([jsonStr], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-
       // Gauntlet DI-10: local date for the filename (toISOString is
       // UTC — near midnight IST the file was stamped with yesterday).
       const dateStr = getLocalTodayStr();
-      link.href = url;
-      link.download = `ascend_backup_${dateStr}.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      const res = await exportFile({
+        filename: `ascend_backup_${dateStr}.json`,
+        data: jsonStr,
+        mimeType: 'application/json',
+      });
+      if (!res.ok) {
+        if (!res.cancelled) {
+          toast.error(t('vault.exportFailToast'), t('vault.exportError'));
+          setMessage({ text: t('vault.exportFailMsg'), type: 'error' });
+        }
+        return false;
+      }
       // Task 2.4: remember the download — drives the vault's
       // last-backup line and stands the guest nudges down.
       recordBackupExported();
@@ -128,6 +140,11 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
         t('vault.exportedToast', { prs: prs.length, workouts: workouts.length }),
         t('vault.backupDownloaded')
       );
+      // FUNC-73: warn when the file just exported is over the one
+      // import cap — it could not be restored anywhere.
+      if (backupExceedsImportCap(jsonStr)) {
+        toast.info(t('vault.exportTooLargeMsg'), t('vault.exportTooLargeTitle'));
+      }
       setMessage({
         text: t('vault.exportedMsg', { prs: prs.length, workouts: workouts.length }),
         type: 'success',
@@ -156,8 +173,8 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Check file size (< 20MB)
-    if (file.size > 20 * 1024 * 1024) {
+    // FUNC-73: one shared cap for every import path.
+    if (file.size > MAX_BACKUP_IMPORT_BYTES) {
       toast.error(t('vault.tooLargeMsg'), t('vault.tooLargeTitle'));
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
@@ -168,34 +185,68 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
       try {
         const content = event.target?.result as string;
         const parsed = JSON.parse(content);
-
-        const success = importAllData(parsed);
-        if (success) {
-          toast.success(t('vault.restoredToast'), t('vault.dataRestored'));
-          // Gauntlet DI-07: tell the user when import had to fix dates.
-          const fixedDates = getLastImportNormalizedCount();
-          setMessage({
-            text:
-              t('vault.restoredMsg') +
-              (fixedDates > 0 ? ` ${t('vault.datesFixed', { count: fixedDates })}` : ''),
-            type: 'success',
-          });
-        } else {
-          toast.error(t('vault.invalidToast'), t('vault.invalidTitle'));
-          setMessage({ text: t('vault.invalidMsg'), type: 'error' });
-        }
+        // REL-11: confirm the overwrite (backup date + counts +
+        // undo existence) before anything is replaced.
+        setPendingRestore({ parsed, summary: summarizeBackupForRestore(parsed) });
       } catch {
         toast.error(t('vault.parseToast'), t('vault.parseTitle'));
         setMessage({ text: t('vault.parseMsg'), type: 'error' });
+        setTimeout(() => setMessage(null), 5000);
       } finally {
         if (fileInputRef.current) fileInputRef.current.value = '';
-        setTimeout(() => setMessage(null), 5000);
       }
     };
     reader.onerror = () => {
       toast.error(t('vault.accessToast'), t('vault.accessTitle'));
     };
     reader.readAsText(file);
+  };
+
+  // REL-11: the confirmed restore (overwrite dialog accepted).
+  const handleConfirmRestore = async () => {
+    if (!pendingRestore) return;
+    const { parsed } = pendingRestore;
+    setPendingRestore(null);
+    try {
+      // FUNC-74: follower-tab import must take over first, or the
+      // success toast lies (persist suppressed, leader overwrites).
+      if (!(await ensureImportWillPersist())) {
+        toast.error(t('vault.importNotSavedMsg'), t('vault.importNotSavedTitle'));
+        return;
+      }
+      const success = importAllData(parsed);
+      if (success) {
+        // FUNC-28: custom barcodes + progress photos live outside
+        // the store blob — without this the vault restore silently
+        // dropped them under a success toast (Settings already did).
+        // This write is also the authoritative photos-persist check
+        // for this path (REL-11).
+        if (!restoreBackupSideData(parsed)) {
+          toast.error(t('vault.sideRestoreMsg'), t('vault.sideRestoreTitle'));
+          setMessage({ text: t('vault.sideRestoreMsg'), type: 'error' });
+          return;
+        }
+        toast.success(t('vault.restoredToast'), t('vault.dataRestored'));
+        // Gauntlet DI-07: tell the user when import had to fix dates.
+        const fixedDates = getLastImportNormalizedCount();
+        const skippedRows = getLastImportSkippedCount();
+        setMessage({
+          text:
+            t('vault.restoredMsg') +
+            (fixedDates > 0 ? ` ${t('vault.datesFixed', { count: fixedDates })}` : '') +
+            (skippedRows > 0 ? ` ${t('vault.rowsSkipped', { count: skippedRows })}` : ''),
+          type: 'success',
+        });
+      } else {
+        toast.error(t('vault.invalidToast'), t('vault.invalidTitle'));
+        setMessage({ text: t('vault.invalidMsg'), type: 'error' });
+      }
+    } catch {
+      toast.error(t('vault.parseToast'), t('vault.parseTitle'));
+      setMessage({ text: t('vault.parseMsg'), type: 'error' });
+    } finally {
+      setTimeout(() => setMessage(null), 5000);
+    }
   };
 
   // CSV Workout History Import (Strong, Hevy, FitNotes, Generic)
@@ -206,15 +257,19 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
     // F12 (audit): pre-read cap, mirroring the JSON handler above —
     // without it a multi-hundred-MB CSV was fully read into memory
     // before any size check ran.
-    if (file.size > 20 * 1024 * 1024) {
+    if (file.size > MAX_BACKUP_IMPORT_BYTES) {
       toast.error(t('vault.tooLargeMsg'), t('vault.tooLargeTitle'));
       if (csvFileInputRef.current) csvFileInputRef.current.value = '';
       return;
     }
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
+        if (!(await ensureImportWillPersist())) {
+          toast.error(t('vault.importNotSavedMsg'), t('vault.importNotSavedTitle'));
+          return;
+        }
         const text = event.target?.result as string;
         const result = parseWorkoutCSV(text, { fallbackUnit: profile?.unit || 'kg' });
 
@@ -267,13 +322,16 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
       toast.error(t('toast.deleteNotSaved'), t('toast.titleDeleteNotSaved'));
       return;
     }
-    handleExportBackup();
-    setTimeout(() => {
-      clearAllData();
-      setShowDeleteConfirm(false);
-      toast.info(t('vault.resetToast'), t('vault.dataCleared'));
-      onClose();
-    }, 500);
+    // Await the backup: on native the share sheet must complete
+    // before anything is deleted. Previously this was fire-and-forget
+    // with a 500ms timer — on Android the blob download silently
+    // no-opped and the data was deleted anyway (AND-8 data loss).
+    const backedUp = await handleExportBackup();
+    if (!backedUp) return;
+    clearAllData();
+    setShowDeleteConfirm(false);
+    toast.info(t('vault.resetToast'), t('vault.dataCleared'));
+    onClose();
   };
 
   // Delete without backup
@@ -308,7 +366,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
             </div>
             <div>
               <h2 className="font-bold text-base text-text-primary leading-tight">{t('vault.title')}</h2>
-              <p className="text-2xs text-text-muted font-mono">{t('vault.subtitle')}</p>
+              <p className="text-xs text-text-muted font-mono">{t('vault.subtitle')}</p>
             </div>
           </div>
           <button
@@ -326,8 +384,8 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
           <div
             className={`p-3 rounded-xl flex items-center gap-2 text-xs font-mono animate-fade-in ${
               message.type === 'success'
-                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
+                ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 border border-emerald-500/30'
+                : 'bg-rose-500/10 text-rose-800 dark:text-rose-300 border border-rose-500/30'
             }`}
           >
             {message.type === 'success' ? (
@@ -344,7 +402,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
             honestly, here where the remedy (Download Backup) lives,
             instead of letting changes silently stop surviving restarts. */}
         {getStorageWriteFailed() && (
-          <div className="p-3 rounded-xl flex items-center gap-2 text-xs font-mono bg-amber-500/10 text-amber-400 border border-amber-500/30">
+          <div className="p-3 rounded-xl flex items-center gap-2 text-xs font-mono bg-amber-500/10 text-amber-800 dark:text-amber-400 border border-amber-500/30">
             <AlertTriangle className="w-4 h-4 flex-shrink-0" />
             <span>
               Device storage is full — your latest changes could not be saved on this device and may not
@@ -363,10 +421,10 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
                 {t('vault.allowAccess')}
               </h4>
             </div>
-            <p className="text-2xs text-text-secondary leading-relaxed">
+            <p className="text-xs text-text-secondary leading-relaxed">
               {t('vault.accessBody')}
             </p>
-            <p className="text-[0.6875rem] text-text-muted bg-bg-secondary/70 p-2 rounded border border-border/60 flex items-center gap-1.5">
+            <p className="text-xs text-text-muted bg-bg-secondary/70 p-2 rounded border border-border/60 flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5 text-accent shrink-0" />
               <span><strong>{t('vault.privacyNotice')}</strong> {t('vault.privacyBody')}</span>
             </p>
@@ -391,11 +449,11 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
         ) : showDeleteConfirm ? (
           /* Delete Confirmation Safeguard Sheet */
           <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-3 animate-fade-in">
-            <div className="flex items-center gap-2 text-rose-400">
+            <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300">
               <AlertTriangle className="w-5 h-5 flex-shrink-0" />
               <h4 className="font-bold text-sm">{t('vault.safeguardTitle')}</h4>
             </div>
-            <p className="text-2xs text-text-secondary leading-relaxed font-mono">
+            <p className="text-xs text-text-secondary leading-relaxed font-mono">
               {t('vault.safeguardBody')}
             </p>
 
@@ -403,7 +461,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
               <button
                 type="button"
                 onClick={handleDeleteWithBackup}
-                className="w-full py-2.5 px-3 rounded-lg bg-accent text-bg-primary font-bold text-xs flex items-center justify-center gap-2 hover:brightness-110 active:scale-98 transition-all shadow-sm font-mono"
+                className="w-full py-2.5 min-h-[44px] px-3 rounded-lg bg-accent text-accent-on font-bold text-xs flex items-center justify-center gap-2 hover:bg-accent-dim hover:text-accent-on-dim active:scale-98 transition-all shadow-sm font-mono"
               >
                 <Download className="w-4 h-4" />
                 <span>{t('vault.downloadDelete')}</span>
@@ -412,7 +470,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
               <button
                 type="button"
                 onClick={handleDeleteWithoutBackup}
-                className="w-full py-2 px-3 rounded-lg bg-rose-500/20 text-rose-400 border border-rose-500/40 hover:bg-rose-500/30 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all font-mono"
+                className="w-full py-2 px-3 rounded-lg bg-rose-500/20 text-rose-800 dark:text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all font-mono"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{t('vault.deleteNoBackup')}</span>
@@ -443,7 +501,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
                 >
                   <Download className="w-5 h-5 text-accent" />
                   <span className="text-xs font-semibold text-text-primary">{t('vault.downloadBackup')}</span>
-                  <span className="text-[0.625rem] text-text-muted font-mono">{t('vault.saveJson')}</span>
+                  <span className="text-2xs text-text-muted font-mono">{t('vault.saveJson')}</span>
                 </button>
 
                 <button
@@ -451,24 +509,29 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
                   onClick={handleRequestFileAccess}
                   className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl bg-bg-secondary hover:bg-bg-elevated border border-border text-center transition-all active:scale-[0.98]"
                 >
-                  <Upload className="w-5 h-5 text-emerald-400" />
+                  <Upload className="w-5 h-5 text-emerald-800 dark:text-emerald-400" />
                   <span className="text-xs font-semibold text-text-primary">{t('vault.restoreBackup')}</span>
-                  <span className="text-[0.625rem] text-text-muted font-mono">{t('vault.uploadJson')}</span>
+                  <span className="text-2xs text-text-muted font-mono">{t('vault.uploadJson')}</span>
                 </button>
               </div>
 
               <input
                 ref={fileInputRef}
+                aria-label={t('vault.restoreBackup')}
                 type="file"
                 accept=".json,application/json"
                 onChange={handleFileChange}
                 className="hidden"
               />
 
-              <p className="text-2xs text-text-muted text-center pt-1 font-mono">
+              {/* SEC-14: plaintext-export warning at the export site. */}
+              <p className="text-xs text-amber-800/90 dark:text-amber-400/90 leading-relaxed pt-1">
+                {t('vault.plaintextWarning')}
+              </p>
+              <p className="text-xs text-text-muted text-center pt-1 font-mono">
                 {t('vault.counts', { prs: prs.length, workouts: workouts.length, metrics: bodyMetrics.length })}
               </p>
-              <p className="text-2xs text-text-muted text-center font-mono">
+              <p className="text-xs text-text-muted text-center font-mono">
                 {lastBackupAt !== null
                   ? t('vault.lastBackup', {
                       date: formatDate(
@@ -484,7 +547,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
             <div className="space-y-2 p-3.5 rounded-xl bg-bg-secondary/70 border border-border/70">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-800 dark:text-emerald-400" />
                   <span className="text-2xs font-mono uppercase font-bold text-text-primary">
                     {t('vault.csvTitle')}
                   </span>
@@ -493,19 +556,20 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
                   Strong / Hevy / FitNotes
                 </span>
               </div>
-              <p className="text-2xs text-text-secondary leading-relaxed">
+              <p className="text-xs text-text-secondary leading-relaxed">
                 {t('vault.csvDesc')}
               </p>
               <button
                 type="button"
                 onClick={() => csvFileInputRef.current?.click()}
-                className="btn-secondary w-full py-2 px-3 text-xs font-semibold flex items-center justify-center gap-2 hover:border-emerald-500/40 hover:text-emerald-400"
+                className="btn-secondary w-full py-2 px-3 text-xs font-semibold flex items-center justify-center gap-2 hover:border-emerald-500/40 hover:text-emerald-800 dark:hover:text-emerald-400"
               >
-                <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                <Upload className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400" />
                 <span>{t('vault.uploadCsv')}</span>
               </button>
               <input
                 ref={csvFileInputRef}
+                aria-label={t('vault.uploadCsv')}
                 type="file"
                 accept=".csv,text/csv,text/plain"
                 onChange={handleCSVFileChange}
@@ -514,8 +578,8 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
             </div>
 
             {/* Privacy status — computed, never hardcoded (Task 1.2) */}
-            <div className="flex items-center gap-2 p-3 rounded-xl bg-bg-secondary/40 border border-border/40 text-2xs text-text-muted font-mono">
-              <Shield className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+            <div className="flex items-center gap-2 p-3 rounded-xl bg-bg-secondary/40 border border-border/40 text-xs text-text-muted font-mono">
+              <Shield className="w-4 h-4 text-emerald-800 dark:text-emerald-400 flex-shrink-0" />
               <span>{t(dataLocationKey)}</span>
             </div>
 
@@ -533,6 +597,35 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
           {t('common.done')}
         </button>
       </div>
+
+      {/* REL-11: overwrite confirmation with backup date + counts.
+          stopPropagation: backdrop-cancel must not also close the vault. */}
+      {pendingRestore && (
+        <div onClick={(e) => e.stopPropagation()}>
+        <ConfirmationModal
+          isOpen
+          onClose={() => setPendingRestore(null)}
+          onConfirm={handleConfirmRestore}
+          title={t('vault.restoreConfirmTitle')}
+          message={t(
+            pendingRestore.summary.exportedDate
+              ? 'vault.restoreConfirmMsg'
+              : 'vault.restoreConfirmMsgNoDate',
+            {
+              date: pendingRestore.summary.exportedDate ?? '',
+              workouts: pendingRestore.summary.workouts,
+              meals: pendingRestore.summary.meals,
+              prs: pendingRestore.summary.prs,
+              photos: pendingRestore.summary.progressPhotos,
+            },
+          )}
+          confirmText={t('vault.restoreConfirmAction')}
+          cancelText={t('common.cancel')}
+          variant="warning"
+          icon="alert"
+        />
+        </div>
+      )}
     </div>
   );
 }

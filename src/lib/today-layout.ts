@@ -23,7 +23,6 @@ export const TODAY_SECTION_IDS = [
   'hydration',
   'readiness',
   'level',
-  'steps',
   'challenge',
   'weekly-review-detail',
   'quote',
@@ -60,7 +59,6 @@ export const SIMPLE_DEFAULT_ORDER: readonly string[] = [
   'coach',
   'readiness',
   'level',
-  'steps',
   'challenge',
   'weekly-review-detail',
 ];
@@ -74,7 +72,6 @@ export const DETAILED_DEFAULT_ORDER: readonly string[] = [
   'hydration',
   'readiness',
   'level',
-  'steps',
   'challenge',
   'weekly-review-detail',
 ];
@@ -91,7 +88,6 @@ export const DENSITY_DEFAULT_VISIBLE: Record<Density, Record<string, boolean>> =
     hydration: true,
     readiness: false,
     level: false,
-    steps: false,
     challenge: false,
     'weekly-review-detail': false,
     quote: true,
@@ -104,7 +100,6 @@ export const DENSITY_DEFAULT_VISIBLE: Record<Density, Record<string, boolean>> =
     hydration: true,
     readiness: true,
     level: true,
-    steps: true,
     challenge: true,
     'weekly-review-detail': true,
     quote: true,
@@ -183,9 +178,14 @@ export function resolveTodayLayout(layout: TodayLayout, density: Density): Resol
     }
   }
   const canonical = [...TODAY_SECTION_IDS];
+  // LEGACY_TODAY_ORDER may name sections removed since (e.g. 'steps',
+  // dropped with Health Connect in v1): rawOrder has unknown ids
+  // filtered out, so compare against the legacy sequence filtered
+  // the same way or pre-removal blobs stop reading as pristine.
+  const legacyKnown = LEGACY_TODAY_ORDER.filter((id) => isTodaySectionId(id));
   const isPristine =
     rawOrder.length === 0 ||
-    rawOrder.join(',') === LEGACY_TODAY_ORDER.join(',') ||
+    rawOrder.join(',') === legacyKnown.join(',') ||
     rawOrder.join(',') === canonical.join(',');
   const order = isPristine
     ? [...(density === 'simple' ? SIMPLE_DEFAULT_ORDER : DETAILED_DEFAULT_ORDER)]

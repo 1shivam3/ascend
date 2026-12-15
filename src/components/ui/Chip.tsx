@@ -35,7 +35,7 @@ export default function Chip({ selected, onClick, children, ariaLabel, className
       aria-pressed={selected}
       aria-label={ariaLabel}
       onClick={onClick}
-      className={`px-2.5 py-1 rounded-full text-2xs font-semibold border transition-all cursor-pointer ${
+      className={`px-3 py-1 min-h-[44px] inline-flex items-center justify-center rounded-full text-2xs font-semibold border transition-all cursor-pointer ${
         selected
           ? 'bg-accent-subtle border-accent/50 text-accent-text font-bold'
           : 'bg-bg-secondary border-border text-text-secondary hover:text-text-primary'

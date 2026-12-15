@@ -3,8 +3,8 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
 import { tabListKeyDown } from '@/lib/tab-keyboard';
-import { useStore, shouldAutosaveDraft, isStaleDraft } from '@/lib/store';
-import { useRestTimer } from '@/lib/use-rest-timer';
+import { useStore, shouldAutosaveDraft, isStaleDraft, draftNeedsReplaceConfirm, getStorageWriteFailed } from '@/lib/store';
+import { useRestTimer, useRestTimerSnapshot, type RestTimer } from '@/lib/use-rest-timer';
 import { resolveDefaultCoachSegment } from '@/lib/coach-session';
 import { renderLocalizedSentence } from '@/lib/coach-i18n';
 import { useTranslation } from '@/lib/i18n';
@@ -12,7 +12,7 @@ import { validatePlanExercises } from '@/lib/plan-validation';
 import { useToday } from '@/lib/use-today';
 import { getScheduledPlanEntries, resolvePlannedDay } from '@/lib/scheduled-days';
 import { ensureDeleteWillPersist } from '@/lib/delete-persist-guard';
-import { getExerciseList, calculateOneRepMax, isMainCompoundLift, isBodyweightExercise, getEffectiveExerciseLoad, suggestLoad } from '@/lib/strength-standards';
+import { getExerciseList, isMainCompoundLift, isBodyweightExercise, suggestLoad } from '@/lib/strength-standards';
 import { generateTrainingDecision, calculateSetEffortDrift } from '@/lib/lifter-twin';
 import TrainingDecisionCard from '@/components/TrainingDecisionCard';
 import PolicyDecisionCard from '@/components/PolicyDecisionCard';
@@ -60,8 +60,6 @@ import {
   getProgressionRecommendation,
   getTodaySessionState,
   isSetCompleted,
-  finalizeWorkoutExercises,
-  getExecutedExercises,
   createWorkoutExercisesFromPlan,
   getExercisePrescription,
   getInjuryBannedFamilies,
@@ -70,7 +68,6 @@ import {
   isExerciseJointBanned,
   estimatePlanDurationMin,
 } from '@/lib/workout-engine';
-import { compareSetAdherence } from '@/lib/workout-adherence';
 import {
   buildPercentSuggestions,
   estimateE1rmKg,
@@ -93,6 +90,7 @@ import CoachWeeklyReviewModal from '@/components/CoachWeeklyReviewModal';
 import BlockDebriefModal from '@/components/BlockDebriefModal';
 import { AthleteGoal, ATHLETE_GOAL_CONFIGS, DayOfWeek, SetExecutionStatus, DEFAULT_GOALS, resolvePrimaryGoal, MAX_PLAN_NAME_LENGTH, dayPlanRef } from '@/lib/types';
 import { useToast } from '@/components/ui/Toast';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 
 import ActiveWorkoutScreen from '@/components/ActiveWorkoutScreen';
 import { resolveWorkoutMode } from '@/lib/workout-mode';
@@ -122,7 +120,7 @@ import {
 } from '@/lib/workout-schedule';
 import { plural, safeRandomId, getLocalTodayStr, formatLocalDate, parseLocalDate, formatNumber, formatDuration, formatDate, formatDateShort, formatMonthName } from '@/lib/formatters';
 import { calculateWorkoutVolumeKg } from '@/lib/volume';
-import { planPRChangesAfterSetEdit, computeSessionPRMarks, flaggedPRSets, isPRSet, type SessionPRMark } from '@/lib/pr-reevaluation';
+import { computeSessionPRMarks, flaggedPRSets, isPRSet, type SessionPRMark } from '@/lib/pr-reevaluation';
 import { getSessionDuration } from '@/lib/workout-elapsed';
 import { useAppNavigation } from '@/lib/navigation';
 import { kgToLbs, lbsToKg } from '@/lib/units';
@@ -282,7 +280,7 @@ function PlanModal({
             <h2 className="text-lg font-bold text-text-primary">
               {initial ? 'Edit Plan' : 'Build workout plan'}
             </h2>
-            <p className="text-2xs text-text-muted font-mono mt-0.5">
+            <p className="text-xs text-text-muted font-mono mt-0.5">
               {initial ? 'Modify your saved plan' : 'Build a reusable workout template'}
             </p>
           </div>
@@ -329,7 +327,7 @@ function PlanModal({
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-text-primary">{t('run.programName')}</p>
-                  <p className="text-2xs text-text-muted mt-0.5 leading-relaxed">
+                  <p className="text-xs text-text-muted mt-0.5 leading-relaxed">
                     {runProgram
                       ? runProgress.complete
                         ? t('run.programComplete')
@@ -374,12 +372,12 @@ function PlanModal({
                 ariaLabel={t('plan.intensityPercent')}
               />
             </div>
-            <p className="text-2xs text-text-muted leading-relaxed">{t('plan.intensityPercentHint')}</p>
+            <p className="text-xs text-text-muted leading-relaxed">{t('plan.intensityPercentHint')}</p>
             {intensityMode === 'percent' &&
               !planExercises.some(
                 (ex) => isMainCompound(ex.name) && estimateE1rmKg(ex.name, prs, workouts) !== null
               ) && (
-                <p className="text-2xs text-amber-400 leading-relaxed">{t('plan.intensityNoData')}</p>
+                <p className="text-xs text-amber-800 dark:text-amber-400 leading-relaxed">{t('plan.intensityNoData')}</p>
               )}
           </div>
 
@@ -402,7 +400,7 @@ function PlanModal({
                 <button
                   type="button"
                   onClick={addExercise}
-                  className="text-accent-text text-xs font-semibold flex items-center gap-1 hover:brightness-110"
+                  className="text-accent-text text-xs font-semibold flex items-center gap-1 hover:underline"
                 >
                   <Plus className="w-3.5 h-3.5" /> Add Exercise
                 </button>
@@ -433,7 +431,7 @@ function PlanModal({
                         setTargetExerciseIndex(i);
                         setIsSelectorOpen(true);
                       }}
-                      className="text-2xs text-accent-text hover:underline font-mono"
+                      className="text-xs text-accent-text hover:underline font-mono"
                     >
                       Pick from library
                     </button>
@@ -451,7 +449,7 @@ function PlanModal({
                   {/* Sets / Reps / Weight row */}
                   <div className="grid grid-cols-2 gap-2 mb-2">
                     <div>
-                      <label htmlFor={`plan-ex-${i}-sets`} className="text-2xs text-text-muted font-mono block mb-1">TARGET SETS</label>
+                      <label htmlFor={`plan-ex-${i}-sets`} className="text-xs text-text-muted font-mono block mb-1">TARGET SETS</label>
                       <input
                         id={`plan-ex-${i}-sets`}
                         type="number"
@@ -463,7 +461,7 @@ function PlanModal({
                       />
                     </div>
                     <div>
-                      <label htmlFor={`plan-ex-${i}-reps`} className="text-2xs text-text-muted font-mono block mb-1">TARGET REPS</label>
+                      <label htmlFor={`plan-ex-${i}-reps`} className="text-xs text-text-muted font-mono block mb-1">TARGET REPS</label>
                       <input
                         id={`plan-ex-${i}-reps`}
                         type="number"
@@ -478,7 +476,7 @@ function PlanModal({
 
                   {/* Optional Weight */}
                   <div>
-                    <label htmlFor={`plan-ex-${i}-weight`} className="text-2xs text-text-muted font-mono block mb-1">TARGET WEIGHT (OPTIONAL)</label>
+                    <label htmlFor={`plan-ex-${i}-weight`} className="text-xs text-text-muted font-mono block mb-1">TARGET WEIGHT (OPTIONAL)</label>
                     <div className="flex gap-2">
                       <input
                         id={`plan-ex-${i}-weight`}
@@ -490,7 +488,7 @@ function PlanModal({
                         className="flex-1 bg-bg-elevated border border-border rounded-lg p-1.5 text-text-primary text-sm outline-none focus:border-accent"
                       />
                       <select
-                        aria-label="Weight unit"
+                        aria-label={t('workout.weightUnit')}
                         value={ex.targetUnit ?? userUnit}
                         onChange={e => updateExercise(i, 'targetUnit', e.target.value)}
                         className="bg-bg-elevated border border-border rounded-lg p-1.5 text-text-primary text-xs outline-none focus:border-accent"
@@ -509,7 +507,7 @@ function PlanModal({
                     const weights = percentSetWeights(e1rmKg, ex.targetSets || 1, unit);
                     const e1rmDisplay = unit === 'lbs' ? Math.round(kgToLbs(e1rmKg)) : Math.round(e1rmKg);
                     return (
-                      <p className="mt-2 text-2xs font-mono text-accent-text">
+                      <p className="mt-2 text-xs font-mono text-accent-text">
                         {t('plan.suggestedFrom1rm', {
                           weight: weights[0],
                           unit,
@@ -523,7 +521,7 @@ function PlanModal({
                   {/* Target RPE — the plan schema carries it and sharing
                       now preserves it, but this editor never exposed it */}
                   <div className="mt-2">
-                    <label htmlFor={`plan-ex-${i}-rpe`} className="text-2xs text-text-muted font-mono block mb-1">TARGET RPE (OPTIONAL)</label>
+                    <label htmlFor={`plan-ex-${i}-rpe`} className="text-xs text-text-muted font-mono block mb-1">TARGET RPE (OPTIONAL)</label>
                     <input
                       id={`plan-ex-${i}-rpe`}
                       type="number"
@@ -547,7 +545,7 @@ function PlanModal({
 
                   {/* Notes */}
                   <div className="mt-2">
-                    <label htmlFor={`plan-ex-${i}-notes`} className="text-2xs text-text-muted font-mono block mb-1">NOTES (OPTIONAL)</label>
+                    <label htmlFor={`plan-ex-${i}-notes`} className="text-xs text-text-muted font-mono block mb-1">NOTES (OPTIONAL)</label>
                     <input
                       id={`plan-ex-${i}-notes`}
                       type="text"
@@ -666,7 +664,7 @@ function RunDistanceRow({ workout }: { workout: WorkoutEntry }) {
         <button
           type="button"
           onClick={() => setIsEditing(false)}
-          className="py-2 px-4 rounded-xl bg-bg-secondary border border-border text-xs font-bold text-text-secondary flex-1 cursor-pointer"
+          className="py-2 px-4 rounded-xl bg-bg-secondary border border-border text-xs font-bold text-text-secondary flex-1 min-h-[44px] cursor-pointer"
         >
           {t('common.cancel')}
         </button>
@@ -674,7 +672,7 @@ function RunDistanceRow({ workout }: { workout: WorkoutEntry }) {
           type="button"
           onClick={handleSave}
           disabled={!isValidDraft}
-          className="py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold flex-1 cursor-pointer disabled:cursor-not-allowed disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+          className="py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold flex-1 min-h-[44px] cursor-pointer disabled:cursor-not-allowed disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
         >
           {t('common.save')}
         </button>
@@ -764,29 +762,11 @@ function HistorySetChip({
         ? e
         : { ...e, sets: e.sets.map((s, si) => (si === setIndex ? editedSet : s)) },
     );
+    // FUNC-22: updateWorkout already reconciles derived PRs against
+    // the NEW history. The chip used to ALSO run the set-edit planner
+    // from the pre-update snapshot (stale prs/workouts), double-
+    // applying creates/deletes. One reconciliation path only.
     st.updateWorkout(fresh.id, { exercises: newExercises });
-
-    // PR re-evaluation for this exercise (all blocks of it in the
-    // session, as finish detection sees the whole session).
-    const name = fresh.exercises[exerciseIndex].name;
-    const aggregate = (exs: WorkoutExercise[]) =>
-      exs
-        .filter((e) => e.name.trim().toLowerCase() === name.trim().toLowerCase())
-        .flatMap((e) => e.sets);
-    const plan = planPRChangesAfterSetEdit({
-      exerciseName: name,
-      workoutDate: fresh.date,
-      editedWorkoutId: fresh.id,
-      oldSets: aggregate(oldExercises),
-      newSets: aggregate(newExercises),
-      prs: st.prs,
-      allWorkouts: st.workouts,
-      bodyweightKg: st.profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG,
-      userUnit: st.profile?.unit || 'kg',
-    });
-    if (plan.deleteId) st.deletePR(plan.deleteId);
-    if (plan.update) st.updatePR(plan.update.id, plan.update.fields);
-    if (plan.create) st.addPR({ id: safeRandomId('pr'), ...plan.create });
 
     setIsEditing(false);
     toast.success(t('history.setUpdated'));
@@ -800,7 +780,7 @@ function HistorySetChip({
         </p>
         <div className="flex gap-2">
           <label className="flex-1 block">
-            <span className="text-2xs font-semibold text-text-secondary">
+            <span className="text-xs font-semibold text-text-secondary">
               {t('workout.weight', { unit: set.unit })}
             </span>
             <input
@@ -817,7 +797,7 @@ function HistorySetChip({
             />
           </label>
           <label className="flex-1 block">
-            <span className="text-2xs font-semibold text-text-secondary">{t('workout.reps')}</span>
+            <span className="text-xs font-semibold text-text-secondary">{t('workout.reps')}</span>
             <input
               type="text"
               inputMode="numeric"
@@ -832,12 +812,12 @@ function HistorySetChip({
         </div>
         {set.rpe !== undefined && (
           <div>
-            <span className="text-2xs font-semibold text-text-secondary">{t('workout.effortRpe')}</span>
+            <span className="text-xs font-semibold text-text-secondary">{t('workout.effortRpe')}</span>
             <div className="flex flex-wrap gap-1.5 mt-1">
               <button
                 type="button"
                 onClick={() => setRpeDraft(undefined)}
-                className={`px-2.5 py-1.5 rounded-lg text-2xs font-bold border cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border min-h-[44px] cursor-pointer ${
                   rpeDraft === undefined
                     ? 'bg-accent/15 border-accent/50 text-accent-text'
                     : 'bg-bg-secondary border-border text-text-muted'
@@ -850,7 +830,7 @@ function HistorySetChip({
                   key={r}
                   type="button"
                   onClick={() => setRpeDraft(r)}
-                  className={`px-2.5 py-1.5 rounded-lg text-2xs font-mono font-bold border cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold border min-h-[44px] cursor-pointer ${
                     rpeDraft === r
                       ? 'bg-accent/15 border-accent/50 text-accent-text'
                       : 'bg-bg-secondary border-border text-text-secondary'
@@ -866,7 +846,7 @@ function HistorySetChip({
           <button
             type="button"
             onClick={() => setIsEditing(false)}
-            className="py-2 px-4 rounded-xl bg-bg-secondary border border-border text-xs font-bold text-text-secondary flex-1 cursor-pointer"
+            className="py-2 px-4 rounded-xl bg-bg-secondary border border-border text-xs font-bold text-text-secondary flex-1 min-h-[44px] cursor-pointer"
           >
             {t('common.cancel')}
           </button>
@@ -874,7 +854,7 @@ function HistorySetChip({
             type="button"
             onClick={handleSave}
             disabled={!isValidDraft}
-            className="py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold flex-1 cursor-pointer disabled:cursor-not-allowed disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+            className="py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold flex-1 min-h-[44px] cursor-pointer disabled:cursor-not-allowed disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
           >
             {t('common.save')}
           </button>
@@ -895,16 +875,16 @@ function HistorySetChip({
       <div className="flex items-center gap-1 shrink-0">
         {isSkipped && (
           <span
-            className="text-[0.5625rem] font-mono px-1 py-0.5 rounded bg-warning/20 text-warning font-bold"
-            title="Skipped Set"
+            className="text-2xs font-mono px-1 py-0.5 rounded bg-warning/20 text-warning font-bold"
+            title={t('workout.skippedSetTitle')}
           >
             SKIPPED
           </span>
         )}
         {isNotAttempted && (
           <span
-            className="text-[0.5625rem] font-mono px-1 py-0.5 rounded bg-bg-secondary text-text-muted border border-border/60 font-bold"
-            title="Not Attempted"
+            className="text-2xs font-mono px-1 py-0.5 rounded bg-bg-secondary text-text-muted border border-border/60 font-bold"
+            title={t('workout.notAttempted')}
           >
             NOT ATTEMPTED
           </span>
@@ -919,8 +899,8 @@ function HistorySetChip({
         )}
         {isDone && exercise && prMarks && (prFlaggedSets ? prFlaggedSets.has(set) : isPRSet(prMarks, workout.id, exercise.name, set)) && (
           <span
-            className="text-[0.5625rem] font-mono px-1 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold"
-            title="Personal Record Set"
+            className="text-2xs font-mono px-1 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-400 font-bold"
+            title={t('workout.personalRecordSet')}
           >
             PR
           </span>
@@ -1019,7 +999,7 @@ function PlanCard({ plan, onStart, onEdit, onDelete, onShare, onDuplicate, onOpe
             title={t('plan.usePercent')}
             aria-label={t('plan.usePercent')}
             aria-pressed={plan.intensityMode === 'percent'}
-            className={`px-2 py-1.5 min-h-[44px] rounded-lg text-2xs font-mono font-bold transition-colors cursor-pointer ${
+            className={`px-2 py-1.5 min-h-[44px] rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${
               plan.intensityMode === 'percent'
                 ? 'bg-accent text-accent-on'
                 : 'text-text-muted hover:text-accent-text hover:bg-accent/10'
@@ -1095,7 +1075,7 @@ function PlanCard({ plan, onStart, onEdit, onDelete, onShare, onDuplicate, onOpe
             <button
               type="button"
               onClick={() => unadoptPlanForCoaching(plan.id)}
-              className="text-2xs text-text-muted hover:text-danger cursor-pointer"
+              className="text-xs text-text-muted hover:text-danger min-h-[44px] inline-flex items-center cursor-pointer"
             >
               {t('coachBlock.stopCoaching')}
             </button>
@@ -1106,7 +1086,7 @@ function PlanCard({ plan, onStart, onEdit, onDelete, onShare, onDuplicate, onOpe
         <button
           type="button"
           onClick={() => adoptPlanForCoaching(plan.id)}
-          className="self-start text-2xs font-semibold text-accent-text hover:underline cursor-pointer"
+          className="self-start text-xs font-semibold text-accent-text hover:underline min-h-[44px] inline-flex items-center cursor-pointer"
         >
           {t('coachBlock.coachThisPlan')}
         </button>
@@ -1126,6 +1106,85 @@ function PlanCard({ plan, onStart, onEdit, onDelete, onShare, onDuplicate, onOpe
 }
 
 // ─── Main Component ──────────────────────────────────────────────────────────
+
+/**
+ * P2-P2 leaf (Batch 13c): contextual rest-timer bar. Subscribes
+ * to the timer here so the 1 s tick re-renders only this bar,
+ * not the whole Train page root.
+ */
+function RestTimerBar({
+  timer,
+  restTotalSeconds,
+  onStartPreset,
+  onTogglePause,
+}: {
+  timer: RestTimer;
+  restTotalSeconds: number;
+  onStartPreset: (seconds: number) => void;
+  onTogglePause: () => void;
+}) {
+  const snapshot = useRestTimerSnapshot(timer);
+  const restSecondsLeft = snapshot.secondsLeft;
+  const isRestRunning = snapshot.status === 'running';
+  const isTimerFinished = snapshot.status === 'finished';
+  const formatTimer = (secs: number) => {
+    const mins = Math.floor(secs / 60);
+    const remainder = secs % 60;
+    return `${String(mins).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+  };
+  return (
+    <>
+      {/* ── Contextual Rest Timer (Visible when timer is active) ── */}
+      {/* Open-items J2.5: hoisted above Your Plans — while a session
+          is active (the only time this renders), the live-session
+          UI comes before the plans list. It renders nothing when no
+          timer runs, so the no-session layout is unchanged. */}
+      {isRestRunning && (
+        <section className="px-3.5 py-2.5 rounded-xl bg-bg-card border border-border flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Timer className="w-4 h-4 text-accent shrink-0" />
+            <div className="flex items-baseline gap-2">
+              <span className="text-sm font-bold text-text-primary font-mono">
+                {isTimerFinished ? (
+                  <span className="text-emerald-800 dark:text-emerald-400">READY</span>
+                ) : (
+                  formatTimer(restSecondsLeft > 0 ? restSecondsLeft : restTotalSeconds)
+                )}
+              </span>
+              <span className="text-2xs text-text-muted hidden sm:inline">Rest Timer</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {[60, 90, 120, 180, 300].map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => onStartPreset(s)}
+                className={`px-2 py-1 min-h-[44px] cursor-pointer rounded-lg text-xs font-semibold border transition-all ${
+                  restTotalSeconds === s && restSecondsLeft > 0
+                    ? 'bg-accent text-accent-on border-accent'
+                    : 'bg-bg-secondary border-border text-text-muted hover:text-text-primary'
+                }`}
+              >
+                {s >= 60 ? `${s / 60}m` : `${s}s`}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={onTogglePause}
+              className="p-1.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer rounded-lg bg-accent text-accent-on hover:bg-accent-dim hover:text-accent-on-dim active:scale-95 transition-all"
+              title={isRestRunning ? 'Pause' : 'Start'}
+              aria-label={isRestRunning ? 'Pause' : 'Start'}
+            >
+              {isRestRunning ? <Pause className="w-3.5 h-3.5 fill-white" /> : <Play className="w-3.5 h-3.5 fill-white" />}
+            </button>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
 
 export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPageProps = {}) {
   const { t, language } = useTranslation();
@@ -1151,12 +1210,22 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
   }, [prMarks, workouts]);
   const addWorkout = useStore((state) => state.addWorkout);
   const deleteWorkout = useStore((state) => state.deleteWorkout);
-  const addPR = useStore((state) => state.addPR);
   const plannedWorkouts = useStore((state) => state.plannedWorkouts);
   const addPlannedWorkout = useStore((state) => state.addPlannedWorkout);
   const updatePlannedWorkout = useStore((state) => state.updatePlannedWorkout);
   const deletePlannedWorkout = useStore((state) => state.deletePlannedWorkout);
   const activeWorkoutDraft = useStore((state) => state.activeWorkoutDraft);
+  // FUNC-42: surface a quota/write failure on the resume bar itself —
+  // the draft autosave is debounced, so poll the health flag while a
+  // draft exists (it flips after the flush, not on the edit).
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  useEffect(() => {
+    if (!activeWorkoutDraft) { setDraftSaveFailed(false); return; }
+    const check = () => setDraftSaveFailed(getStorageWriteFailed());
+    check();
+    const id = setInterval(check, 2000);
+    return () => clearInterval(id);
+  }, [activeWorkoutDraft]);
   const saveWorkoutDraft = useStore((state) => state.saveWorkoutDraft);
   const clearWorkoutDraft = useStore((state) => state.clearWorkoutDraft);
   const goals = useStore((state) => state.goals && state.goals.length > 0 ? state.goals : DEFAULT_GOALS);
@@ -1285,12 +1354,19 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
   const activePolicyDecision = useMemo(() => {
     if (!targetExerciseForDecision) return null;
     const cleanTarget = targetExerciseForDecision.trim().toLowerCase();
-    const stored = Object.values(policyDecisionRecords || {}).find(
-      (d) =>
-        d.exerciseName.trim().toLowerCase() === cleanTarget ||
-        d.canonicalExerciseKey === cleanTarget
-    );
-    return stored || null;
+    // FUNC-51: newest PENDING record first — a stale resolved record
+    // must not shadow a decision still awaiting review.
+    const matches = Object.values(policyDecisionRecords || {})
+      .filter(
+        (d) =>
+          d.exerciseName.trim().toLowerCase() === cleanTarget ||
+          d.canonicalExerciseKey === cleanTarget
+      )
+      .sort((a, b) => {
+        const rank = (d: typeof a) => (d.status === 'pending' ? 0 : 1);
+        return rank(a) - rank(b) || String(b.createdAt).localeCompare(String(a.createdAt));
+      });
+    return matches[0] || null;
   }, [targetExerciseForDecision, policyDecisionRecords]);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -1318,9 +1394,8 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
       toast.info(t('toast.restReady'), t('toast.titleSetReady'));
     },
   });
-  const restSecondsLeft = restTimer.secondsLeft;
-  const isRestRunning = restTimer.status === 'running';
-  const isTimerFinished = restTimer.status === 'finished';
+  // P2-P2: tick state is read only inside RestTimerBar (leaf
+  // subscription); the page root must not re-render every second.
 
   useEffect(() => {
     setRestTotalSeconds(defaultRestSeconds);
@@ -1329,6 +1404,8 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
   // ── Exercise Library & AI State ───────────────────────────────────────────
   const [isExerciseLibraryOpen, setIsExerciseLibraryOpen] = useState(false);
   const [postWorkoutSummary, setPostWorkoutSummary] = useState<{
+    id?: string;
+    date?: string;
     name: string;
     // Optional (FE-04): a past-workout log may genuinely have no
     // duration — the take modal renders '--' rather than a fake 45.
@@ -1569,24 +1646,44 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
     toast.success(t('toast.workoutResumed'), t('toast.titleWorkoutRestored'));
   };
 
-  // "Start Workout" on Home saves a fresh draft and navigates here — a draft
-  // created seconds ago with zero completed sets is a session being STARTED,
-  // not resumed. Open it immediately instead of making the user hunt for a
-  // Resume button behind an alarming "IN-PROGRESS DETECTED" banner.
+  // "Start Workout" on Home saves a fresh draft with explicit
+  // autoStart intent and navigates here — open it immediately
+  // instead of making the user hunt for a Resume button behind an
+  // alarming "IN-PROGRESS DETECTED" banner. FUNC-13: intent only,
+  // never an age/no-work heuristic — a just-paused session also
+  // matches "young draft, no completed sets" and must stay paused.
   const autoStartRef = useRef<string | null>(null);
   useEffect(() => {
-    if (activeWorkoutDraft && !isModalOpen && autoStartRef.current !== activeWorkoutDraft.savedAt) {
-      const hasWork = activeWorkoutDraft.exercises.some((e) =>
-        (e.sets || []).some((s) => isSetCompleted(s) || s.status === 'skipped')
-      );
-      const ageMs = Date.now() - new Date(activeWorkoutDraft.savedAt).getTime();
-      if (!hasWork && ageMs < 120000) {
-        autoStartRef.current = activeWorkoutDraft.savedAt;
-        handleResumeWorkout();
+    if (
+      activeWorkoutDraft?.autoStart &&
+      !isModalOpen &&
+      autoStartRef.current !== activeWorkoutDraft.savedAt
+    ) {
+      autoStartRef.current = activeWorkoutDraft.savedAt;
+      // P2-F5: autoStart intent recorded long ago (app closed
+      // after tapping Start, reopened next day) must not bypass
+      // the 12h stale prompt — route through it instead. The ref
+      // is already claimed, so cancelling cannot re-trigger this.
+      if (isStaleDraft(activeWorkoutDraft, Date.now())) {
+        setIsStaleResumeConfirmOpen(true);
+        return;
       }
+      handleResumeWorkout();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeWorkoutDraft, isModalOpen]);
+
+  // FUNC-14: a start action that would replace a draft holding
+  // logged work asks first. The pending action runs only on confirm;
+  // cancelling leaves the draft (and its Resume banner) untouched.
+  const [pendingReplaceStart, setPendingReplaceStart] = useState<(() => void) | null>(null);
+  const guardDraftReplace = (incomingPlanId: string | null, start: () => void) => {
+    if (draftNeedsReplaceConfirm(useStore.getState().activeWorkoutDraft, incomingPlanId)) {
+      setPendingReplaceStart(() => start);
+      return;
+    }
+    start();
+  };
 
   const handleDiscardDraft = () => {
     // UX #1: discarding used to be instant and irreversible — a stray
@@ -1750,40 +1847,13 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
     );
   };
 
-  // ─── Open logger (blank) ─────────────────────────────────────────────────
-
-  const openBlankLogger = () => {
-    setStartedFromPlan(null);
-    setStartedFromPlanId(null);
-    setSessionStartTime(Date.now());
-    if (exercises.length === 0 || exercises.every(e => !e.name.trim())) {
-      const defaultW = userUnit === 'kg' ? 60 : 135;
-      setExercises([
-        {
-          name: 'Bench Press',
-          sets: [
-            {
-              reps: 8,
-              weight: defaultW,
-              unit: userUnit,
-              completed: false,
-              status: 'pending' as const,
-              rpe: 8,
-              prescribedWeight: defaultW,
-              prescribedReps: 8,
-              prescribedRpe: 8,
-              prescribedUnit: userUnit,
-            },
-          ],
-        },
-      ]);
-    }
-    setIsModalOpen(true);
-  };
-
   // ─── Start plan → pre-fill logger ────────────────────────────────────────
 
   const handleStartPlan = (plan: PlannedWorkout) => {
+    guardDraftReplace(plan.id, () => startPlanNow(plan));
+  };
+
+  const startPlanNow = (plan: PlannedWorkout) => {
     setSessionStartTime(Date.now());
     const userPrs = useStore.getState().prs;
     const applications = useStore.getState().policyDecisionApplications || [];
@@ -1832,13 +1902,6 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startPlanOnMount]);
 
-  // ─── Close logger ─────────────────────────────────────────────────────────
-
-  const closeLogger = () => {
-    setIsModalOpen(false);
-    setStartedFromPlan(null);
-  };
-
   // ─── Audio Beep ─────────────────────────────────────────────────────────
 
   const playBeep = () => {
@@ -1882,7 +1945,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
   };
 
   const togglePauseTimer = () => {
-    if (restSecondsLeft === 0) {
+    if (restTimer.getSnapshot().secondsLeft === 0) {
       startTimer(restTotalSeconds || 90);
     } else {
       restTimer.togglePause();
@@ -1905,141 +1968,6 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
     const mins = Math.floor(secs / 60);
     const remainder = secs % 60;
     return `${String(mins).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
-  };
-
-  // ─── Save Workout ─────────────────────────────────────────────────────────
-
-  const handleSaveWorkout = () => {
-    const { validExercises, hasCompletedSets, hasMeaningfulData } = finalizeWorkoutExercises(exercises);
-
-    if (!hasMeaningfulData) {
-      toast.error(t('toast.emptyWorkout'), t('toast.titleEmptyWorkout'));
-      return;
-    }
-
-    const workoutId = typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `w_${Date.now()}`;
-
-    // Record only what was actually performed or explicitly skipped.
-    // Never fall back to the full plan: an interrupted session with zero
-    // completed sets is saved with zero sets, not phantom planned ones.
-    const exercisesToSave = getExecutedExercises(validExercises);
-
-    // Honest denominator for adherence: count prescribed sets in the FULL
-    // session (before filtering to executed), so finishing 1 of 18 sets
-    // reports 1/18 — not a re-baselined 1/1 = 100%.
-    let plannedTotalSets: number | undefined;
-    {
-      let prescribed = 0;
-      for (const ex of validExercises) {
-        for (let idx = 0; idx < (ex.sets || []).length; idx++) {
-          try {
-            if (compareSetAdherence(ex.sets[idx], ex.name || '', idx).isPrescribed) prescribed++;
-          } catch { /* treat unparseable sets as unprescribed */ }
-        }
-      }
-      if (prescribed > 0) plannedTotalSets = prescribed;
-    }
-
-    // J2.3: same duration source as the Active screen's finish path
-    // (lib/workout-elapsed, from the persisted start timestamp).
-    const { durationSeconds: sessionDurationSeconds, durationMinutes: durationMin } =
-      getSessionDuration(sessionStartTime, Date.now());
-
-    const newWorkout: WorkoutEntry = {
-      id: workoutId,
-      date,
-      name: startedFromPlan || undefined,
-      planId: startedFromPlanId || undefined,
-      plannedTotalSets,
-      durationMinutes: durationMin,
-      durationSeconds: sessionDurationSeconds,
-      exercises: exercisesToSave,
-    };
-    addWorkout(newWorkout);
-
-    // Auto-PR Detection (only evaluates completed sets)
-    let newPRCount = 0;
-    if (hasCompletedSets) {
-      const userBW = profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG;
-      for (const ex of exercisesToSave) {
-        const exName = ex.name.trim();
-        const isBW = isBodyweightExercise(exName);
-        const existingPRs = prs.filter(p => p.exercise.toLowerCase() === exName.toLowerCase());
-        const currentBest1RMKg = existingPRs.length > 0 ? Math.max(...existingPRs.map(p => p.oneRepMax)) : 0;
-
-        let topSet = { weightKg: 0, weightLbs: 0, reps: 0, e1RMKg: 0, rawWeight: 0, unit: userUnit as 'kg' | 'lbs' };
-
-        for (const s of ex.sets) {
-          if (s.isWarmup || !isSetCompleted(s)) continue;
-          const wNum = typeof s.weight === 'number' && !isNaN(s.weight) ? s.weight : 0;
-          const rNum = s.reps;
-          if (rNum > 0 && (wNum > 0 || isBW)) {
-            const wKg = s.unit === 'lbs' ? lbsToKg(wNum) : wNum;
-            const wLbs = s.unit === 'lbs' ? wNum : kgToLbs(wNum);
-            const effectiveLoadKg = getEffectiveExerciseLoad(exName, wKg, userBW);
-            const e1RM = calculateOneRepMax(effectiveLoadKg, rNum);
-            if (e1RM > topSet.e1RMKg) {
-              topSet = {
-                weightKg: Math.round(wKg * 10) / 10,
-                weightLbs: Math.round(wLbs * 10) / 10,
-                reps: rNum,
-                e1RMKg: Math.round(e1RM * 10) / 10,
-                rawWeight: wNum,
-                unit: s.unit,
-              };
-            }
-          }
-        }
-
-        if (topSet.e1RMKg > currentBest1RMKg && topSet.e1RMKg > 0) {
-          const isFirstExposure = existingPRs.length === 0;
-          const prId = typeof crypto !== 'undefined' && crypto.randomUUID
-            ? crypto.randomUUID()
-            : `pr_${Date.now()}_${Math.random()}`;
-          addPR({
-            id: prId,
-            exercise: exName,
-            weightKg: topSet.weightKg,
-            weightLbs: topSet.weightLbs,
-            reps: topSet.reps,
-            oneRepMax: topSet.e1RMKg,
-            date,
-            notes: isFirstExposure ? 'Baseline established from first session' : 'Auto-detected from workout session',
-            // §23 (Phase 3.1): the baseline fact is the field.
-            isBaseline: isFirstExposure ? true : undefined,
-          });
-          // Only celebrate as a "New PR" when there's a baseline to beat.
-          // First-exposure sets establish the baseline silently.
-          if (!isFirstExposure) {
-            newPRCount++;
-          }
-        }
-      }
-    }
-
-    if (newPRCount > 0) {
-      toast.success(newPRCount === 1 ? t('toast.newPRsOne') : t('toast.newPRsMany', { count: newPRCount }), t('toast.titleNewPR'));
-    } else if (hasCompletedSets) {
-      toast.success(exercisesToSave.length === 1 ? t('toast.workoutLoggedOne') : t('toast.workoutLoggedMany', { count: exercisesToSave.length }), t('toast.titleWorkoutSaved'));
-    } else {
-      toast.info(exercisesToSave.length === 1 ? t('toast.interruptedSavedOne') : t('toast.interruptedSavedMany', { count: exercisesToSave.length }), t('toast.titleInterruptedSaved'));
-    }
-
-    setPostWorkoutSummary({
-      name: startedFromPlan || 'Workout Session',
-      durationMinutes: durationMin,
-      durationSeconds: sessionDurationSeconds,
-      exercises: exercisesToSave,
-    });
-
-    clearWorkoutDraft();
-    setIsModalOpen(false);
-    setStartedFromPlan(null);
-    setStartedFromPlanId(null);
-    setDate(getLocalTodayStr());
-    setExercises([]);
   };
 
   // ─── Plan CRUD handlers ───────────────────────────────────────────────────
@@ -2078,9 +2006,12 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
       const nameTaken = plannedWorkouts.some(
         (p) => p.name.toLowerCase() === planData.name.toLowerCase()
       );
-      addPlannedWorkout(newPlan);
+      // Creating your own plan schedules it today (explicit intent);
+      // duplicate/save-suggested/import paths do not (FUNC-32).
+      addPlannedWorkout(newPlan, { scheduleToday: true });
       toast.success(nameTaken ? t('toast.planCreatedCopy', { name: planData.name }) : t('toast.planCreated', { name: planData.name }), t('toast.titlePlanCreated'));
     }
+    warnIfSaveNotPersisted(toast, t); // P4-C4T plan save
     setEditingPlan(null);
   };
 
@@ -2151,6 +2082,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
     };
     addPlannedWorkout(duplicatedPlan);
     toast.success(t('toast.planDuplicated', { name: plan.name }), t('toast.titlePlanDuplicated'));
+    warnIfSaveNotPersisted(toast, t); // P4-C4T plan save
   };
 
   const openCreatePlan = () => {
@@ -2180,6 +2112,10 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
   // ─── Suggested Workout Handlers ───────────────────────────────────────────
 
   const handleStartSuggestedWorkout = (workoutName: string, suggestedExercises: PlannedExercise[]) => {
+    guardDraftReplace(null, () => startSuggestedWorkoutNow(workoutName, suggestedExercises));
+  };
+
+  const startSuggestedWorkoutNow = (workoutName: string, suggestedExercises: PlannedExercise[]) => {
     setSessionStartTime(Date.now());
     const userPrs = useStore.getState().prs;
     const applications = useStore.getState().policyDecisionApplications || [];
@@ -2279,6 +2215,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
       exercises: planData.exercises,
     };
     addPlannedWorkout(newPlan);
+    warnIfSaveNotPersisted(toast, t); // P4-C4T plan save
   };
 
   // ─── Sorted workout history ───────────────────────────────────────────────
@@ -2547,7 +2484,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
       </header>
 
       {/* ── Segmented Control: Plans + Coach + History ── */}
-      <div role="tablist" aria-label="Train navigation" className="segmented-control" onKeyDown={tabListKeyDown((i) => enterTrainSubTab((['plans', 'coach', 'history'] as const)[i]))}>
+      <div role="tablist" aria-label={t('workout.trainNavigation')} className="segmented-control" onKeyDown={tabListKeyDown((i) => enterTrainSubTab((['plans', 'coach', 'history'] as const)[i]))}>
         <button
           type="button"
           role="tab"
@@ -2595,6 +2532,11 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                 {activeWorkoutDraft.startedFromPlan ? `Plan: ${activeWorkoutDraft.startedFromPlan} • ` : ''}
                 {plural(activeWorkoutDraft.exercises.filter((e) => e.name.trim()).length, 'exercise')} saved
               </span>
+              {draftSaveFailed && (
+                <span className="text-xs text-danger font-semibold block" role="alert">
+                  {t('workout.draftSaveFailed')}
+                </span>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -2617,54 +2559,12 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
         </div>
       )}
 
-      {/* ── Contextual Rest Timer (Visible when timer is active) ── */}
-      {/* Open-items J2.5: hoisted above Your Plans — while a session
-          is active (the only time this renders), the live-session
-          UI comes before the plans list. It renders nothing when no
-          timer runs, so the no-session layout is unchanged. */}
-      {isRestRunning && (
-        <section className="px-3.5 py-2.5 rounded-xl bg-bg-card border border-border flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Timer className="w-4 h-4 text-accent shrink-0" />
-            <div className="flex items-baseline gap-2">
-              <span className="text-sm font-bold text-text-primary font-mono">
-                {isTimerFinished ? (
-                  <span className="text-emerald-500">READY</span>
-                ) : (
-                  formatTimer(restSecondsLeft > 0 ? restSecondsLeft : restTotalSeconds)
-                )}
-              </span>
-              <span className="text-2xs text-text-muted hidden sm:inline">Rest Timer</span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {[60, 90, 120, 180, 300].map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => startTimer(s)}
-                className={`px-2 py-1 rounded-lg text-2xs font-semibold border transition-all ${
-                  restTotalSeconds === s && restSecondsLeft > 0
-                    ? 'bg-accent text-accent-on border-accent'
-                    : 'bg-bg-secondary border-border text-text-muted hover:text-text-primary'
-                }`}
-              >
-                {s >= 60 ? `${s / 60}m` : `${s}s`}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={togglePauseTimer}
-              className="p-1.5 rounded-lg bg-accent text-accent-on hover:brightness-105 active:scale-95 transition-all"
-              title={isRestRunning ? 'Pause' : 'Start'}
-              aria-label={isRestRunning ? 'Pause' : 'Start'}
-            >
-              {isRestRunning ? <Pause className="w-3.5 h-3.5 fill-white" /> : <Play className="w-3.5 h-3.5 fill-white" />}
-            </button>
-          </div>
-        </section>
-      )}
+      <RestTimerBar
+        timer={restTimer}
+        restTotalSeconds={restTotalSeconds}
+        onStartPreset={startTimer}
+        onTogglePause={togglePauseTimer}
+      />
 
       {/* Weekly review row (PR-C) — block management now lives in the Coach tab */}
         {weeklyReviews.length > 0 && (
@@ -2677,10 +2577,10 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               <p className="text-xs font-bold text-text-primary flex items-center gap-1.5">
                 {t('weeklyReview.cardTitle')}
                 {!weeklyReviews[weeklyReviews.length - 1].seen && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-label="New" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-label={t('common.new')} />
                 )}
               </p>
-              <p className="text-2xs text-text-muted line-clamp-2">
+              <p className="text-xs text-text-muted line-clamp-2">
                 {renderLocalizedSentence(
                   t,
                   language,
@@ -2698,7 +2598,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-accent" />
-            <h2 className="section-title text-[0.6875rem] mb-0">{t('train.yourPlans').toUpperCase()}</h2>
+            <h2 className="section-title text-2xs mb-0">{t('train.yourPlans').toUpperCase()}</h2>
             {plannedWorkouts.length > 0 && (
               <span className="text-2xs bg-accent/15 text-accent-text font-bold px-1.5 py-0.5 rounded-md font-mono">
                 {plannedWorkouts.length}
@@ -2709,7 +2609,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
             type="button"
             onClick={openCreatePlan}
             className="text-text-secondary hover:text-text-primary text-xs font-semibold flex items-center gap-1 hover:underline cursor-pointer"
-            title="Create new workout plan"
+            title={t('workout.createPlanTitle')}
           >
             <Plus className="w-3.5 h-3.5 text-accent" />
             <span>New Plan</span>
@@ -2724,7 +2624,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-text-primary">{t('workout.emptyPlansTitle')}</p>
-                <p className="text-2xs text-text-muted">{t('workout.emptyPlansHint')}</p>
+                <p className="text-xs text-text-muted">{t('workout.emptyPlansHint')}</p>
               </div>
             </div>
             <div className="flex gap-2">
@@ -2742,7 +2642,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               <button
                 type="button"
                 onClick={handleSuggestedEntry}
-                className="py-2 px-4 text-xs font-bold flex items-center justify-center gap-1.5 flex-1 cursor-pointer rounded-xl bg-bg-secondary border border-border text-text-primary hover:border-accent/40 transition-colors"
+                className="py-2 px-4 text-xs font-bold flex items-center justify-center gap-1.5 flex-1 min-h-[44px] cursor-pointer rounded-xl bg-bg-secondary border border-border text-text-primary hover:border-accent/40 transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5 text-accent" />
                 <span>{t('workout.suggestOne')}</span>
@@ -2774,25 +2674,25 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
       <section className="space-y-2.5" aria-label={t('run.title')}>
         <div className="flex items-center gap-2">
           <Footprints className="w-4 h-4 text-accent" />
-          <h2 className="section-title text-[0.6875rem] mb-0">{t('run.title').toUpperCase()}</h2>
+          <h2 className="section-title text-2xs mb-0">{t('run.title').toUpperCase()}</h2>
         </div>
         <div className="card p-4 sm:p-5 space-y-3">
           {runProgress.complete ? (
             <>
               <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-400 flex items-center justify-center shrink-0">
                   <Trophy className="w-4 h-4" />
                 </span>
                 <div>
                   <p className="text-sm font-bold text-text-primary">{t('run.programName')}</p>
-                  <p className="text-2xs text-text-muted">{t('run.programComplete')}</p>
+                  <p className="text-xs text-text-muted">{t('run.programComplete')}</p>
                 </div>
               </div>
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => enrollRunProgram(getLocalTodayStr())}
-                  className="py-2 px-4 text-xs font-bold flex items-center justify-center gap-1.5 flex-1 cursor-pointer rounded-xl border border-accent/50 text-accent-text hover:bg-accent/10 transition-all"
+                  className="py-2 px-4 text-xs font-bold flex items-center justify-center gap-1.5 flex-1 min-h-[44px] cursor-pointer rounded-xl border border-accent/50 text-accent-text hover:bg-accent/10 transition-all"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>{t('run.restartProgram')}</span>
@@ -2800,7 +2700,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                 <button
                   type="button"
                   onClick={() => leaveRunProgram()}
-                  className="py-2 px-4 text-xs font-semibold text-text-muted hover:text-text-primary cursor-pointer"
+                  className="py-2 px-4 text-xs font-semibold text-text-muted hover:text-text-primary min-h-[44px] cursor-pointer"
                 >
                   {t('run.leaveProgram')}
                 </button>
@@ -2811,7 +2711,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-bold text-text-primary">{t('run.programName')}</p>
-                  <p className="text-2xs text-text-muted mt-0.5">
+                  <p className="text-xs text-text-muted mt-0.5">
                     {t('run.weekOf', { week: runProgress.currentWeek })} ·{' '}
                     {t('run.sessionsDone', { done: runProgress.completedCount, total: runProgress.totalCount })}
                   </p>
@@ -2819,7 +2719,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                 <button
                   type="button"
                   onClick={() => leaveRunProgram()}
-                  className="text-2xs font-semibold text-text-muted hover:text-text-primary cursor-pointer shrink-0"
+                  className="text-xs font-semibold text-text-muted hover:text-text-primary min-h-[44px] inline-flex items-center cursor-pointer shrink-0"
                 >
                   {t('run.leaveProgram')}
                 </button>
@@ -2839,7 +2739,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                       {' · '}
                       {Math.round(sessionTotalSeconds(runProgress.nextSession) / 60)} min
                     </p>
-                    <p className="text-2xs text-text-muted truncate">{describeSession(runProgress.nextSession)}</p>
+                    <p className="text-xs text-text-muted truncate">{describeSession(runProgress.nextSession)}</p>
                   </div>
                   <button
                     type="button"
@@ -2875,7 +2775,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                   : 'Body Part Split'
                 : 'Upper / Lower Split'}
             </span>
-            <span className="text-2xs text-text-muted block mt-0.5">
+            <span className="text-xs text-text-muted block mt-0.5">
               {weeklyTargetOverride === 0
                 ? `${weeklyScheduleStats.completedCount} completed this week`
                 : `${weeklyScheduleStats.completedCount} of ${weeklyTargetOverride ?? weeklyScheduleStats.targetDays} completed this week`}
@@ -2907,7 +2807,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               <button
                 type="button"
                 onClick={() => setIsSuggestedModalOpen(true)}
-                className="text-text-muted hover:text-accent font-medium transition-colors cursor-pointer"
+                className="text-text-muted hover:text-accent font-medium transition-colors min-h-[44px] inline-flex items-center cursor-pointer"
               >
                 {t('sg.customize')}
               </button>
@@ -2926,7 +2826,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
 
       {/* ── ASCEND AUDITABLE PRESCRIPTION: DECISION LEDGER (Advanced mode) ── */}
       {workoutMode === 'advanced' && (activePolicyDecision || (activeTrainingDecision && activeTrainingDecision.evidenceCount >= 1)) && (
-        <section className="space-y-2" aria-label="Progression Policy Recommendation">
+        <section className="space-y-2" aria-label={t('workout.policyRecommendation')}>
           <div
             className="flex items-center justify-between cursor-pointer p-3 rounded-xl bg-bg-card border border-border/70 hover:border-accent/40 transition-colors shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-accent"
             onClick={() => setIsDecisionExpanded((prev) => !prev)}
@@ -2939,11 +2839,11 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               }
             }}
             aria-expanded={isDecisionExpanded}
-            aria-label="Toggle progression policy recommendation"
+            aria-label={t('workout.togglePolicyRecommendation')}
           >
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-accent" />
-              <h2 className="section-title text-[0.6875rem] mb-0 font-mono">
+              <h2 className="section-title text-2xs mb-0 font-mono">
                 {activePolicyDecision
                   ? 'TRAINING DECISION POLICY RECOMMENDATION'
                   : 'WHY DID MY PRESCRIPTION CHANGE?'}
@@ -2963,7 +2863,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
           {isDecisionExpanded && (
             <div className="animate-fade-in space-y-2">
               {activePolicyDecision && (
-                <div className="p-2.5 rounded-lg bg-bg-secondary/60 border border-border/60 text-2xs text-text-muted flex items-start gap-1.5">
+                <div className="p-2.5 rounded-lg bg-bg-secondary/60 border border-border/60 text-xs text-text-muted flex items-start gap-1.5">
                   <Info className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
                   <span>
                     Audit Note: Decisions in this ledger record candidate progression. Accepting or overriding stores your decision in the ledger; it does not alter current workout draft targets or automatically rewrite future workout plans.
@@ -2972,6 +2872,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               )}
               {activePolicyDecision ? (
                 <PolicyDecisionCard
+                  key={activePolicyDecision.id}
                   decision={activePolicyDecision}
                   userUnit={userUnit}
                 />
@@ -2997,7 +2898,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-accent" />
-            <h2 className="section-title text-[0.6875rem] mb-0">RECENT WORKOUTS</h2>
+            <h2 className="section-title text-2xs mb-0">RECENT WORKOUTS</h2>
           </div>
           {sortedWorkouts.length > 0 && (
             <span className="text-2xs text-text-muted font-medium">
@@ -3011,7 +2912,8 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
             <input
               type="text"
-              placeholder="Search past workouts (e.g. Bench, Squat, Pull-ups)..."
+              placeholder={t('train.historySearchPlaceholder')}
+              aria-label={t('train.historySearchPlaceholder')}
               value={historyFilter}
               onChange={(e) => setHistoryFilter(e.target.value)}
               className="w-full bg-bg-card border border-border rounded-xl pl-9 pr-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent outline-none font-sans"
@@ -3025,16 +2927,16 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               <Dumbbell className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-sm font-bold text-text-primary">Your journey starts here.</p>
+              <p className="text-sm font-bold text-text-primary">{t('train.historyEmptyTitle')}</p>
               <p className="text-xs text-text-muted mt-1 max-w-xs mx-auto">
-                Completed training sessions, logged sets, and volume metrics will appear here.
+                {t('train.historyEmptyBody')}
               </p>
             </div>
           </div>
         ) : filteredWorkouts.length === 0 && historyFilter.trim() !== '' ? (
           <div className="card text-center py-6 px-4 space-y-1 text-text-muted text-xs">
-            <p className="font-semibold text-text-primary">No workouts found</p>
-            <p>No logged sessions matched &ldquo;{historyFilter}&rdquo;.</p>
+            <p className="font-semibold text-text-primary">{t('train.historyNoMatchTitle')}</p>
+            <p>{t('train.historyNoMatchBody', { filter: historyFilter })}</p>
           </div>
         ) : (
           <div className="flex flex-col gap-3">
@@ -3047,10 +2949,16 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               const totalSets = completedSetsCount > 0
                 ? completedSetsCount
                 : workout.exercises.reduce((sum, e) => sum + e.sets.length, 0);
-              const performedExercises = workout.exercises.filter(
-                (e) => e.sets.some((s) => isSetCompleted(s) || s.status === 'skipped')
+              // FUNC-22: keep each displayed exercise's index in the
+              // UNFILTERED array — a set edit must write the exercise
+              // the user tapped, not whichever sits at the filtered
+              // position.
+              const exercisePairs = workout.exercises.map((ex, exerciseIndex) => ({ ex, exerciseIndex }));
+              const performedPairs = exercisePairs.filter(
+                ({ ex }) => ex.sets.some((s) => isSetCompleted(s) || s.status === 'skipped')
               );
-              const displayExercises = performedExercises.length > 0 ? performedExercises : workout.exercises;
+              const displayPairs = performedPairs.length > 0 ? performedPairs : exercisePairs;
+              const displayExercises = displayPairs.map((p) => p.ex);
               // Audit phase 5, task 5.1(h): the collapsed row leads
               // with the workout's own title and carries volume +
               // duration — previously it showed only the date and an
@@ -3091,7 +2999,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                   {isExpanded && (
                     <div className="mt-4 flex flex-col gap-3 border-t border-border pt-4">
                       {workout.kind === 'run' && <RunDistanceRow workout={workout} />}
-                      {displayExercises.map((ex, i) => {
+                      {displayPairs.map(({ ex, exerciseIndex: i }) => {
                         const effortSummary = ex.sets.some((s) => s.rpe !== undefined)
                           ? calculateSetEffortDrift(ex.sets)
                           : null;
@@ -3110,7 +3018,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                                     <span
                                       className={`px-1.5 py-0.5 rounded ${
                                         effortSummary.withinSessionEffortTrend === 'high'
-                                          ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                                          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30'
                                           : 'bg-bg-primary text-text-muted border border-border'
                                       }`}
                                       title={`Within-session effort drift across sets: ${
@@ -3166,7 +3074,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                                 program session un-completes that session —
                                 say so before it happens. */}
                             {wouldUncompleteRunSession(workout, workouts, runProgram) && (
-                              <span className="text-xs text-amber-400">{t('run.deleteUncomplete')}</span>
+                              <span className="text-xs text-amber-800 dark:text-amber-400">{t('run.deleteUncomplete')}</span>
                             )}
                             <button
                               type="button"
@@ -3195,7 +3103,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                                   onAction: () => useStore.getState().insertWorkoutAt(snapshot, workoutIndex),
                                 });
                               }}
-                              className="min-h-[44px] px-3 py-2 bg-danger text-white rounded text-xs font-semibold hover:bg-danger/90 transition-colors"
+                              className="min-h-[44px] px-3 py-2 bg-danger text-danger-on rounded text-xs font-semibold hover:bg-danger/90 transition-colors"
                             >
                               Yes, Delete
                             </button>
@@ -3239,7 +3147,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               <button
                 type="button"
                 onClick={() => setShowAllHistory(false)}
-                className="text-2xs text-text-muted hover:text-accent-text mx-auto py-1.5 flex items-center gap-1 transition-colors cursor-pointer"
+                className="text-xs text-text-muted hover:text-accent-text mx-auto py-1.5 flex items-center gap-1 transition-colors min-h-[44px] cursor-pointer"
               >
                 <span>{t('workout.showRecentOnly')}</span>
                 <ChevronUp className="w-3 h-3" />
@@ -3311,6 +3219,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
             addWorkout(entry);
             setActiveRunSession(null);
             toast.success(t('run.saved'), entry.name);
+            warnIfSaveNotPersisted(toast, t); // P3-C4
           }}
           onCancel={() => setActiveRunSession(null)}
         />
@@ -3334,6 +3243,8 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
             const durationMin = workoutEntry.durationMinutes ?? fallbackDuration.durationMinutes;
             const durationSec = workoutEntry.durationSeconds ?? fallbackDuration.durationSeconds;
             setPostWorkoutSummary({
+              id: workoutEntry.id,
+              date: workoutEntry.date,
               name: startedFromPlan || 'Workout Session',
               durationMinutes: durationMin,
               durationSeconds: durationSec,
@@ -3348,6 +3259,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
             } else {
               toast.success(workoutEntry.exercises.length === 1 ? t('toast.workoutLoggedOne') : t('toast.workoutLoggedMany', { count: workoutEntry.exercises.length }), t('toast.titleWorkoutSaved'));
             }
+            warnIfSaveNotPersisted(toast, t); // P3-C4
           }}
           onPause={() => {
             setIsModalOpen(false);
@@ -3414,6 +3326,26 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
         icon="trash"
       />
 
+      {/* ── Replace In-Progress Draft Confirmation (FUNC-14) ─────────── */}
+      <ConfirmationModal
+        isOpen={!!pendingReplaceStart}
+        onClose={() => setPendingReplaceStart(null)}
+        onConfirm={() => {
+          const start = pendingReplaceStart;
+          setPendingReplaceStart(null);
+          // The user chose discard: clear the old draft now so
+          // cancelling the new session cannot resurrect it.
+          clearWorkoutDraft();
+          start?.();
+        }}
+        title={t('train.replaceDraftTitle')}
+        message={t('train.replaceDraftMsg')}
+        confirmText={t('train.replaceDraftConfirm')}
+        cancelText={t('train.keepDraft')}
+        variant="danger"
+        icon="alert"
+      />
+
       {/* ── First-plan progressive prompt (simplified onboarding) ──────── */}
       <PlanPrefsPrompt isOpen={isPlanPrefsOpen} onDone={handlePlanPrefsDone} />
 
@@ -3434,6 +3366,8 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
         onClose={() => setIsLogPastModalOpen(false)}
         onSaved={(entry) => {
           setPostWorkoutSummary({
+            id: entry.id,
+            date: entry.date,
             // FE-04 (audit-3): show the workout the user actually
             // logged — its real name and duration. This handler used
             // to substitute the literal 'Completed Workout' and a
@@ -3571,7 +3505,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                   </div>
                   <div>
                     <div className="text-xs font-semibold text-text-primary">{t('tools.formCoachTitle')}</div>
-                    <div className="text-2xs text-text-muted">{t('tools.formCoachHint')}</div>
+                    <div className="text-xs text-text-muted">{t('tools.formCoachHint')}</div>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-text-muted group-hover:text-text-primary transition-colors" />
@@ -3591,7 +3525,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('tools.plateTitle')}</h4>
-                    <p className="text-2xs text-text-muted">{t('tools.plateHint')}</p>
+                    <p className="text-xs text-text-muted">{t('tools.plateHint')}</p>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -3612,7 +3546,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('tools.scheduleTitle')}</h4>
-                    <p className="text-2xs text-text-muted">{t('tools.scheduleHint')}</p>
+                    <p className="text-xs text-text-muted">{t('tools.scheduleHint')}</p>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -3632,7 +3566,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('tools.libraryTitle')}</h4>
-                    <p className="text-2xs text-text-muted">{t('tools.libraryHint')}</p>
+                    <p className="text-xs text-text-muted">{t('tools.libraryHint')}</p>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -3652,7 +3586,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('tools.pastTitle')}</h4>
-                    <p className="text-2xs text-text-muted">{t('tools.pastHint')}</p>
+                    <p className="text-xs text-text-muted">{t('tools.pastHint')}</p>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -3672,7 +3606,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('tools.buildTitle')}</h4>
-                    <p className="text-2xs text-text-muted">{t('tools.buildHint')}</p>
+                    <p className="text-xs text-text-muted">{t('tools.buildHint')}</p>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -3685,7 +3619,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
             <div className="pt-3 border-t border-border/80 space-y-2">
               <div>
                 <span className="text-xs font-bold text-text-primary block">{t('workout.viewMode')}</span>
-                <span className="text-2xs text-text-muted">
+                <span className="text-xs text-text-muted">
                   {workoutMode === 'advanced' ? t('tools.viewAdvanced') : t('tools.viewSimple')}
                 </span>
               </div>

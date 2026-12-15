@@ -282,13 +282,13 @@ export default function PersonalDetailsScreen({
                 </span>
               )}
             </div>
-            <span className="block text-2xs text-text-muted">
+            <span className="block text-xs text-text-muted">
               {t('onboarding.dateOfBirthHint')}
             </span>
             <DobPicker id="details-dob" value={dob} onChange={setDob} min={bounds.min} max={bounds.max} />
             {/* F4-6: the picker bounds silently stop 13 years back —
                 state the rule where the missing years confuse. */}
-            <span className="block text-2xs text-text-muted">
+            <span className="block text-xs text-text-muted">
               {t('onboarding.dobAgeNote')}
             </span>
           </div>
@@ -307,7 +307,7 @@ export default function PersonalDetailsScreen({
                     key={u}
                     type="button"
                     onClick={() => switchStatsUnit(u)}
-                    className={`py-1 px-2.5 rounded-md text-2xs font-bold transition-all cursor-pointer ${
+                    className={`py-1 px-2.5 rounded-md text-xs font-bold transition-all min-h-[44px] cursor-pointer ${
                       statsUnit === u
                         ? 'bg-bg-card text-text-primary shadow-2xs border border-border'
                         : 'text-text-muted hover:text-text-primary'
@@ -318,10 +318,10 @@ export default function PersonalDetailsScreen({
                 ))}
               </div>
             </div>
-            <span className="block text-2xs text-text-muted">{t('onboarding.bodyStatsHint')}</span>
+            <span className="block text-xs text-text-muted">{t('onboarding.bodyStatsHint')}</span>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="details-weight" className="text-2xs font-semibold text-text-secondary">
+                <label htmlFor="details-weight" className="text-xs font-semibold text-text-secondary">
                   {t('onboarding.weightLabel')} ({statsUnit})
                 </label>
                 <input
@@ -338,7 +338,7 @@ export default function PersonalDetailsScreen({
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="details-height" className="text-2xs font-semibold text-text-secondary">
+                <label htmlFor="details-height" className="text-xs font-semibold text-text-secondary">
                   {t('onboarding.heightLabel')} ({statsUnit === 'lbs' ? 'in' : 'cm'})
                 </label>
                 <input
@@ -356,7 +356,7 @@ export default function PersonalDetailsScreen({
               </div>
             </div>
             {statsSkipped ? (
-              <p className="text-2xs text-text-muted">{t('onboarding.bodyStatsLaterNote')}</p>
+              <p className="text-xs text-text-muted">{t('onboarding.bodyStatsLaterNote')}</p>
             ) : (
               <button
                 type="button"
@@ -366,7 +366,7 @@ export default function PersonalDetailsScreen({
                   setHeightInput('');
                   setError(null);
                 }}
-                className="text-xs font-semibold text-accent-text hover:underline cursor-pointer"
+                className="text-xs font-semibold text-accent-text hover:underline min-h-[44px] inline-flex items-center cursor-pointer"
               >
                 {t('onboarding.addLater')}
               </button>
@@ -379,7 +379,7 @@ export default function PersonalDetailsScreen({
             <label htmlFor="injury-select" className="text-xs font-semibold block">
               {t('onboarding.injuriesTitle')}
             </label>
-            <p className="text-2xs text-text-muted -mt-1.5">{t('onboarding.injuriesHint')}</p>
+            <p className="text-xs text-text-muted -mt-1.5">{t('onboarding.injuriesHint')}</p>
             <select
               id="injury-select"
               aria-label={t('onboarding.injuriesTitle')}
@@ -407,7 +407,7 @@ export default function PersonalDetailsScreen({
                     onClick={() => removeLimitation(opt)}
                     aria-label={t('onboarding.injuriesRemove', { area: opt })}
                     title={t('onboarding.injuriesRemove', { area: opt })}
-                    className="px-4 py-2.5 rounded-full text-sm font-bold transition-all cursor-pointer border bg-accent border-accent text-accent-on"
+                    className="px-4 py-2.5 min-h-[44px] rounded-full text-sm font-bold transition-all cursor-pointer border bg-accent border-accent text-accent-on"
                   >
                     {opt} ×
                   </button>
@@ -423,7 +423,7 @@ export default function PersonalDetailsScreen({
           type="submit"
           form="personal-details-form"
           disabled={loading}
-          className="w-full py-4 px-6 rounded-xl bg-accent hover:bg-accent-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+          className="w-full py-4 px-6 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
         >
           {loading ? (
             <>

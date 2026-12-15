@@ -32,6 +32,7 @@ import PermissionHelp from '@/components/ui/PermissionHelp';
 import { useTranslation, weekdayNames } from '@/lib/i18n';
 import Switch from '@/components/ui/Switch';
 import Chip from '@/components/ui/Chip';
+import { apiFetch } from '@/lib/api-client';
 
 interface ReminderCenterModalProps {
   isOpen: boolean;
@@ -145,7 +146,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
           headers['Authorization'] = `Bearer ${session.access_token}`;
         }
       } catch {}
-      await fetch('/api/notifications/preferences', {
+      await apiFetch('/api/notifications/preferences', {
         method: 'POST',
         headers,
         body: JSON.stringify(next),
@@ -318,7 +319,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
               <h2 className="text-base sm:text-lg font-black text-text-primary tracking-tight font-display leading-tight">
                 {t('rem.title')}
               </h2>
-              <p className="text-2xs text-text-muted">
+              <p className="text-xs text-text-muted">
                 {prefs.enabled ? t('rem.on') : t('rem.off')}
               </p>
             </div>
@@ -344,7 +345,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
         {permissionState === 'unsupported' && (
           <div className="p-3 rounded-xl bg-bg-secondary border border-border flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-text-muted shrink-0 mt-0.5" />
-            <p className="text-2xs text-text-secondary leading-relaxed">
+            <p className="text-xs text-text-secondary leading-relaxed">
               {t('rem.unsupported')}
             </p>
           </div>
@@ -360,7 +361,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
           <div className="p-3 rounded-xl bg-warning/10 border border-warning/30 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <BellRing className="w-4 h-4 text-warning shrink-0" />
-              <div className="text-2xs text-text-secondary leading-relaxed">
+              <div className="text-xs text-text-secondary leading-relaxed">
                 <span className="font-bold block">{t('rem.permNeeded')}</span>
                 <span>{t('rem.permNeededBody')}</span>
               </div>
@@ -368,7 +369,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
             <button
               type="button"
               onClick={handleEnablePermission}
-              className="btn-primary shrink-0 text-2xs px-3 py-1.5 font-bold cursor-pointer"
+              className="btn-primary shrink-0 text-xs px-3 py-1.5 font-bold cursor-pointer"
             >
               {t('rem.enable')}
             </button>
@@ -377,7 +378,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
         {permissionState === 'granted' && (
           <div className="p-3 rounded-xl bg-success/10 border border-success/30 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
-            <p className="text-2xs text-text-secondary leading-relaxed">
+            <p className="text-xs text-text-secondary leading-relaxed">
               {isNative
                 ? t('rem.grantedNative')
                 : hasSubscription
@@ -402,7 +403,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-text-primary block">{t('rem.workout')}</span>
-                    <span className="text-2xs text-text-muted block">
+                    <span className="text-xs text-text-muted block">
                       {prefs.workoutReminders.enabled
                         ? t('rem.workoutOn', { time: formatTimeLabel(prefs.workoutReminders.preferredTime) })
                         : t('rem.workoutOff')}
@@ -425,9 +426,10 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
               {prefs.workoutReminders.enabled && (
                 <div className="pt-2 border-t border-border/60 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-2xs text-text-muted">{t('rem.reminderTime')}</span>
+                    <span className="text-xs text-text-muted">{t('rem.reminderTime')}</span>
                     <input
                       type="time"
+                      aria-label={t('rem.reminderTime')}
                       value={prefs.workoutReminders.preferredTime}
                       onChange={(e) =>
                         persist({
@@ -435,7 +437,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                           workoutReminders: { ...prefs.workoutReminders, preferredTime: e.target.value },
                         })
                       }
-                      className="bg-bg-secondary border border-border rounded-lg px-2 py-1 text-2xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      className="bg-bg-secondary border border-border rounded-lg px-2 py-1 text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                     />
                   </div>
                   <div>
@@ -450,7 +452,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                             key={item.day}
                             type="button"
                             onClick={() => handleToggleDay(item.day)}
-                            className={`flex-1 py-1.5 rounded-lg text-2xs font-mono font-bold transition-colors cursor-pointer ${
+                            className={`flex-1 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors min-h-[44px] cursor-pointer ${
                               isSelected
                                 ? 'bg-accent/20 text-accent-text border border-accent/40'
                                 : 'bg-bg-secondary text-text-muted border border-border'
@@ -474,7 +476,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-text-primary block">{t('rem.weeklyReport')}</span>
-                    <span className="text-2xs text-text-muted block">
+                    <span className="text-xs text-text-muted block">
                       {prefs.weeklyReport.enabled
                         ? t('rem.weeklyOn', {
                             day: weekdayNames(language, 'full')[(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const).indexOf(prefs.weeklyReport.reportDay)],
@@ -515,11 +517,12 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                   </div>
                   <input
                     type="time"
+                    aria-label={`${t('rem.weeklyReport')} — ${t('rem.reminderTime')}`}
                     value={prefs.weeklyReport.reportTime}
                     onChange={(e) =>
                       persist({ ...prefs, weeklyReport: { ...prefs.weeklyReport, reportTime: e.target.value } })
                     }
-                    className="bg-bg-secondary border border-border rounded-lg px-2 py-1 text-2xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                    className="bg-bg-secondary border border-border rounded-lg px-2 py-1 text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                   />
                 </div>
               )}
@@ -540,7 +543,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-text-primary block">{t('rem.meals')}</span>
-                    <span className="text-2xs text-text-muted block">
+                    <span className="text-xs text-text-muted block">
                       {prefs.mealReminders.enabled
                         ? t('rem.mealsOn', {
                             breakfast: formatTimeLabel(prefs.mealReminders.breakfastTime),
@@ -574,10 +577,11 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                     ] as const
                   ).map(({ key, label }) => (
                     <div key={key}>
-                      <label className="block text-2xs font-mono uppercase text-text-muted mb-1">
+                      <label htmlFor={`meal-reminder-${key}`} className="block text-2xs font-mono uppercase text-text-muted mb-1">
                         {label}
                       </label>
                       <input
+                        id={`meal-reminder-${key}`}
                         type="time"
                         value={prefs.mealReminders[key]}
                         onChange={(e) =>
@@ -586,7 +590,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                             mealReminders: { ...prefs.mealReminders, [key]: e.target.value },
                           })
                         }
-                        className="w-full bg-bg-secondary border border-border rounded-lg px-2 py-1 text-2xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                        className="w-full bg-bg-secondary border border-border rounded-lg px-2 py-1 text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                       />
                     </div>
                   ))}
@@ -609,7 +613,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-text-primary block">{t('rem.water')}</span>
-                    <span className="text-2xs text-text-muted block">
+                    <span className="text-xs text-text-muted block">
                       {prefs.waterReminders.enabled
                         ? t(prefs.waterReminders.intervalHours === 1 ? 'rem.waterOnOne' : 'rem.waterOn', { hours: prefs.waterReminders.intervalHours })
                         : t('rem.waterOff')}
@@ -631,7 +635,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
 
               {prefs.waterReminders.enabled && (
                 <div className="pt-2 border-t border-border/60 flex items-center justify-between">
-                  <span className="text-2xs text-text-muted">{t('rem.interval')}</span>
+                  <span className="text-xs text-text-muted">{t('rem.interval')}</span>
                   <div className="flex gap-1.5">
                     {[1, 2, 3].map((hours) => (
                       <Chip
@@ -673,7 +677,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-text-primary block">{t('rem.quiet')}</span>
-                    <span className="text-2xs text-text-muted block">
+                    <span className="text-xs text-text-muted block">
                       {prefs.quietHours.enabled
                         ? t('rem.quietOn', { start: formatTimeLabel(prefs.quietHours.start), end: formatTimeLabel(prefs.quietHours.end) })
                         : t('rem.quietOff')}
@@ -691,7 +695,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
 
               {quietHoursExpanded && prefs.quietHours.enabled && (
                 <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 text-2xs text-text-muted">
+                  <label className="flex items-center gap-2 text-xs text-text-muted">
                     {t('rem.from')}
                     <input
                       type="time"
@@ -700,10 +704,10 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                       onChange={(e) =>
                         persist({ ...prefs, quietHours: { ...prefs.quietHours, start: e.target.value } })
                       }
-                      className="bg-bg-secondary border border-border rounded-lg px-2 py-1 text-2xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      className="bg-bg-secondary border border-border rounded-lg px-2 py-1 text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                     />
                   </label>
-                  <label className="flex items-center gap-2 text-2xs text-text-muted">
+                  <label className="flex items-center gap-2 text-xs text-text-muted">
                     {t('rem.until')}
                     <input
                       type="time"
@@ -712,7 +716,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                       onChange={(e) =>
                         persist({ ...prefs, quietHours: { ...prefs.quietHours, end: e.target.value } })
                       }
-                      className="bg-bg-secondary border border-border rounded-lg px-2 py-1 text-2xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      className="bg-bg-secondary border border-border rounded-lg px-2 py-1 text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                     />
                   </label>
                 </div>
@@ -725,7 +729,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-text-primary block">{t('rem.lockPrivacy')}</span>
-                    <span className="text-2xs text-text-muted block">
+                    <span className="text-xs text-text-muted block">
                       {t('rem.lockPrivacyBody')}
                     </span>
                   </div>
@@ -745,12 +749,12 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
           type="button"
           onClick={handleSendTest}
           disabled={isSendingTest}
-          className="w-full py-3 rounded-xl border border-border bg-bg-card text-text-primary text-xs font-bold flex items-center justify-center gap-2 hover:border-accent/50 transition-colors cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+          className="w-full py-3 min-h-[44px] rounded-xl border border-border bg-bg-card text-text-primary text-xs font-bold flex items-center justify-center gap-2 hover:border-accent/50 transition-colors cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
         >
           <Send className="w-4 h-4 text-accent" />
           <span>{isSendingTest ? t('rem.sending') : t('rem.sendTest')}</span>
         </button>
-        <p className="text-2xs text-text-muted text-center font-mono">
+        <p className="text-xs text-text-muted text-center font-mono">
           {t('rem.footer')}
         </p>
       </div>

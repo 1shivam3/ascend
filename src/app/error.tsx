@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { redactSecrets } from '@/lib/server-security';
+import { redactSecrets } from '@/lib/redact';
+import { reportClientError } from '@/lib/error-report';
 import ErrorState from '@/components/ErrorState';
 
 interface ErrorProps {
@@ -18,6 +19,8 @@ export default function GlobalErrorBoundary({ error, reset }: ErrorProps) {
     // Log redacted error safely to console without leaking user credentials or tokens
     const safeMsg = redactSecrets(error?.message || 'Unknown runtime error');
     console.error('[ASCEND Production Recovery]', safeMsg, error?.digest ? `(digest: ${error.digest})` : '');
+    // REL-5: capture to Sentry when consented (no-op otherwise).
+    reportClientError(error, 'boundary', error?.digest);
   }, [error]);
 
   const handleReturnHome = () => {

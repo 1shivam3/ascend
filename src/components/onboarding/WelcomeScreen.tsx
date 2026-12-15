@@ -31,7 +31,7 @@ export default function WelcomeScreen({
         </span>
         {/* Language choice — first screen, optional, English by default */}
         <div className="w-52">
-          <span className="block text-center text-2xs font-semibold text-text-muted mb-1.5">
+          <span className="block text-center text-xs font-semibold text-text-muted mb-1.5">
             {t('onboarding.language')} · भाषा
           </span>
           <LanguagePicker variant="light" />
@@ -55,17 +55,17 @@ export default function WelcomeScreen({
             </div>
             <div className="flex-1">
               <p className="text-xs font-semibold text-text-primary">
-                Previous training history found on this device
+                {t('onboarding.restoreTitle')}
               </p>
-              <p className="text-2xs text-text-muted mt-0.5">
-                Restore your previous logs, split, and strength PRs instantly.
+              <p className="text-xs text-text-muted mt-0.5">
+                {t('onboarding.restoreBody')}
               </p>
               <button
                 type="button"
                 onClick={onRestoreBackup}
-                className="mt-2 text-xs font-semibold text-accent-text hover:underline cursor-pointer"
+                className="mt-2 text-xs font-semibold text-accent-text hover:underline min-h-[44px] inline-flex items-center cursor-pointer"
               >
-                Restore Saved Data &rarr;
+                {t('onboarding.restoreAction')} &rarr;
               </button>
             </div>
           </div>
@@ -77,7 +77,7 @@ export default function WelcomeScreen({
         <button
           type="button"
           onClick={onGetStarted}
-          className="w-full py-4 px-6 rounded-xl bg-accent hover:bg-accent-dim active:scale-[0.99] text-accent-on font-semibold text-base transition-all shadow-md cursor-pointer text-center"
+          className="w-full py-4 px-6 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-semibold text-base transition-all shadow-md cursor-pointer text-center"
         >
           {t('onboarding.getStarted')}
         </button>
@@ -101,7 +101,7 @@ export default function WelcomeScreen({
         {/* Task 1.2: the guest copy is the COMPUTED device-only status
             line (this button's path is guest by construction), not a
             hardcoded claim that could drift from behavior. */}
-        <p className="text-2xs text-text-muted text-center">
+        <p className="text-xs text-text-muted text-center">
           {t(dataLocationMessageKey(getDataLocationStatus(false)))}
         </p>
       </div>

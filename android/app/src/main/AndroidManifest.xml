@@ -16,18 +16,50 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- UX-16: portrait-locked (fitness logger; landscape leaves
+             ~180px of scroll viewport between the workout header and
+             action bar). Revisit only with a landscape layout pass. -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
+            android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize"
             android:exported="true">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Native OAuth return (AND-5): Supabase redirects the
+                 system browser to com.ascend.training://auth-callback
+                 after Google/Apple sign-in; Capacitor surfaces it as
+                 appUrlOpen (src/lib/native-auth.ts). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.ascend.training" android:host="auth-callback" />
+            </intent-filter>
+
+            <!-- AND-18: App Link for share links (https://ascendtonext
+                 .vercel.app/#plan=...). Root path only, so /privacy,
+                 /terms and deletion links still open in the browser.
+                 autoVerify checks public/.well-known/assetlinks.json —
+                 the owner must replace its placeholder with the Play
+                 signing SHA-256 fingerprint after the first upload,
+                 or Android falls back to the browser/chooser. The
+                 hash is forwarded to the web app in native-auth.ts. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https"
+                    android:host="ascendtonext.vercel.app"
+                    android:path="/" />
             </intent-filter>
 
         </activity>
@@ -51,57 +83,22 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Runtime permission for native speech recognition (voice workout logging) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- AND-17: Capacitor's WebChromeClient requests this together
+         with RECORD_AUDIO for any WebView audio capture and denies
+         the whole request if it is undeclared. Normal (install-time)
+         permission, no runtime prompt, no Play declaration. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Required for navigator.vibrate haptics inside the WebView -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- Health Connect (@capgo/capacitor-health): the plugin manifest
-         declares read+write for every data type. ASCEND only READS
-         steps, sleep and weight — strip everything else so the app
-         never asks for health data it does not use. -->
-    <uses-permission android:name="android.permission.health.WRITE_STEPS" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_DISTANCE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_DISTANCE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_ACTIVE_CALORIES_BURNED" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_HEART_RATE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_WEIGHT" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_SLEEP" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_RESPIRATORY_RATE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_RESPIRATORY_RATE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_OXYGEN_SATURATION" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_RESTING_HEART_RATE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE_VARIABILITY" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_VO2_MAX" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_VO2_MAX" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_BLOOD_PRESSURE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_BLOOD_PRESSURE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_BLOOD_GLUCOSE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_BLOOD_GLUCOSE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_BODY_TEMPERATURE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_BODY_TEMPERATURE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_HEIGHT" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_HEIGHT" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_FLOORS_CLIMBED" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_FLOORS_CLIMBED" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_BODY_FAT" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_BODY_FAT" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_BASAL_BODY_TEMPERATURE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_BASAL_BODY_TEMPERATURE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_BASAL_METABOLIC_RATE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_BASAL_METABOLIC_RATE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_TOTAL_CALORIES_BURNED" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_MINDFULNESS" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_MINDFULNESS" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_HYDRATION" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_HYDRATION" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_NUTRITION" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.WRITE_NUTRITION" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_EXERCISE" tools:node="remove" />
+    <!-- v1 ships without exact alarms (owner decision 2026-12-14):
+         @capacitor/local-notifications declares SCHEDULE_EXACT_ALARM;
+         strip it so no exact-alarm declaration is owed to Play.
+         Reminders/rest-timer alerts use inexact delivery
+         (allowWhileIdle=false in src/lib/local-notifications.ts). -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove" />
+
 
     <!-- Camera is used for barcode / meal scanning only; the app works fully without one -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />

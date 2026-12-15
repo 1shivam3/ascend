@@ -196,7 +196,14 @@ const NULL_SCHEDULE: WeeklySchedule = {
 function seedStore(overrides: Record<string, unknown> = {}) {
   useStore.setState({
     macroGoals: { ...GOALS },
-    profile: null,
+    // P3-K1: a null profile is unknown-age with no stats, so calorie
+    // writes now block — these executor tests are about an adult.
+    profile: {
+      id: 'u-coach-actions', name: 'Test', gender: 'male', age: 25,
+      bodyweightKg: 70, bodyweightLbs: 154.3, heightCm: 175,
+      bodyweightSource: 'user', heightSource: 'user',
+      unit: 'kg', createdAt: '2026-01-01T00:00:00.000Z',
+    },
     trainingProfile: null,
     plannedWorkouts: [],
     weeklySchedule: { ...NULL_SCHEDULE },
@@ -239,7 +246,10 @@ describe('executor: macro goals apply / undo / stale', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.receipt.previous).toEqual(GOALS);
-    expect(result.receipt.applied).toEqual({ ...GOALS, proteinG: 180 });
+    // Batch 17 P4-K1S: receipt.applied is the stored read-back
+    // (honest under minor/unknown clamping), so it carries the
+    // coach source stamp the store wrote.
+    expect(result.receipt.applied).toEqual({ ...GOALS, proteinG: 180, source: 'coach' });
     expectStoredNumbers({ ...GOALS, proteinG: 180 });
     expect(useStore.getState().macroGoals!.source).toBe('coach');
   });
@@ -449,7 +459,6 @@ describe('executor: pending-card lifecycle', () => {
 
 function bareUserData(overrides: Partial<CoachChatUserData>): CoachChatUserData {
   return {
-    userName: null,
     bodyweightKg: null,
     unit: 'kg',
     goal: null,

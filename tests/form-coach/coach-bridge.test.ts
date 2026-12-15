@@ -108,7 +108,6 @@ const sessionB = session({
 
 function emptyUser(): CoachChatUserData {
   return {
-    userName: null,
     bodyweightKg: null,
     unit: 'kg',
     goal: null,

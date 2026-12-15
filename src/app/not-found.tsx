@@ -44,7 +44,7 @@ export default function NotFound() {
         <div className="space-y-3 pt-2">
           <Link
             href="/"
-            className="btn-primary w-full py-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-md hover:brightness-110 active:scale-98 transition-all"
+            className="btn-primary w-full py-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-md active:scale-98 transition-all"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>{t('nf.return')}</span>
@@ -53,21 +53,21 @@ export default function NotFound() {
           <div className="grid grid-cols-3 gap-2 pt-2">
             <Link
               href="/?tab=home"
-              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-2xs font-mono text-text-muted hover:text-text-primary transition-colors"
+              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-xs font-mono text-text-muted hover:text-text-primary transition-colors"
             >
               <Home className="w-3.5 h-3.5 text-accent" />
               <span>{t('nf.home')}</span>
             </Link>
             <Link
               href="/?tab=prs"
-              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-2xs font-mono text-text-muted hover:text-text-primary transition-colors"
+              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-xs font-mono text-text-muted hover:text-text-primary transition-colors"
             >
               <Trophy className="w-3.5 h-3.5 text-accent" />
               <span>{t('nf.prs')}</span>
             </Link>
             <Link
               href="/?tab=meals"
-              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-2xs font-mono text-text-muted hover:text-text-primary transition-colors"
+              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-xs font-mono text-text-muted hover:text-text-primary transition-colors"
             >
               <UtensilsCrossed className="w-3.5 h-3.5 text-accent" />
               <span>{t('nf.nutrition')}</span>
@@ -76,7 +76,7 @@ export default function NotFound() {
         </div>
 
         {/* Footer info */}
-        <p className="text-[0.6875rem] font-mono text-text-muted pt-4 border-t border-border/40">
+        <p className="text-xs font-mono text-text-muted pt-4 border-t border-border/40">
           {t('nf.footer')}
         </p>
       </div>

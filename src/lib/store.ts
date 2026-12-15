@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
+import { persist, type StateStorage, type PersistStorage } from 'zustand/middleware';
+import {
+  createDebouncedPersistStorage,
+  registerMainStorePersist,
+  installPersistFlushTriggers,
+  flushMainStorePersist,
+  cancelMainStorePersist,
+} from './debounced-persist';
 import {
   UserProfile,
   PersonalRecord,
@@ -44,6 +51,7 @@ import {
   DayScheduleConfig,
   WeeklySchedule,
   isSetCompleted,
+  isActiveSetCompleted,
   normalizePersistedWorkoutSet,
   dayPlanRef,
   TrainingDecisionRecord,
@@ -57,12 +65,20 @@ import {
   MAX_ATHLETE_NAME_LENGTH,
 } from './types';
 import { DEFAULT_AI_TRAINING_PROFILE } from './ai-context';
+import {
+  sanitizeStateSlices,
+  sanitizeReportTotal,
+  withCorruptBlobQuarantine,
+  withPersistVersionGuard,
+  recordPersistHealthNotice,
+  type SanitizeReport,
+} from './persist-sanitize';
 import { sanitizeTodayLayout, DEFAULT_TODAY_LAYOUT } from './today-layout';
 import { resolveAccentWrite } from './accent-themes';
-import { purgeLocalAppData, purgeAppCaches, isRecognizedBackupData, buildFullBackup, getCustomBarcodes, getOrCreateGuestId } from './storage';
+import { purgeLocalAppData, purgeAppCaches, isRecognizedBackupData, buildFullBackup, getCustomBarcodes, getOrCreateGuestId, restoreBackupSideData } from './storage';
 import { appendArchive, readArchiveResult, hasRetainedHistory } from './history-fork';
 import { calculateHydrationTarget } from './habits';
-import { getTabLeaderGuard } from './tab-leader';
+import { getTabLeaderGuard, setTabPromotionHandler } from './tab-leader';
 import { dropTombstonedRows } from './tombstone-heal';
 import { tombstoneStampKey, type TombstoneCollection } from './supabase/reconcile';
 import type { Language } from './i18n/en';
@@ -86,7 +102,7 @@ import {
   type CoachBlocksState,
 } from './block-engine';
 import type { BlockIntake } from './block-intake';
-import { getInjuryBannedFamilies } from './workout-engine';
+import { getInjuryBannedFamilies, clampWorkoutWeight, clampWorkoutReps } from './workout-engine';
 import {
   buildWeeklyReview,
   isBlockEnded,
@@ -100,6 +116,7 @@ import { resolvePlannedDay } from './scheduled-days';
 import {
   evaluateTrainingDecisionPolicyV0,
   canPersistDecisionToLedger,
+  prunePolicyDecisionRecords,
   validatePolicyDecisionApplication,
 } from './training-decision-policy';
 import {
@@ -111,9 +128,11 @@ import { planDerivedPRsAfterHistoryChange } from './pr-reevaluation';
 import { clearLoggedOutLatch, isLoggedOutLatchSet, markLoggedOut } from './logged-out-latch';
 import { DEFAULT_BODYWEIGHT_KG } from './defaults';
 import { isBodyweightExercise } from './strength-standards';
+import { apiFetch } from './api-client';
 import {
   registerCustomExerciseMuscle,
   registerCustomExerciseMuscles,
+  replaceCustomExerciseMuscles,
   type MuscleGroup as LibraryMuscleGroup,
 } from './exercise-library';
 import {
@@ -137,6 +156,7 @@ import {
 import {
   sanitizePRUpdate,
   sanitizeMealUpdate,
+  sanitizeFoodItem,
   sanitizeWorkoutUpdate,
   sanitizePlannedWorkout,
 } from './update-sanitize';
@@ -168,14 +188,8 @@ import {
   calculateReadiness,
   type ManualCheckin,
 } from './coach-engine';
-import {
-  mergeHealthWeights,
-  buildHealthSignals,
-  type HealthDaySummary,
-  type HealthFetchResult,
-} from './health-connect';
-import { kgToLbs } from './units';
-import { enforceMinorMacroGoals, enforceUnknownAgeMacroGoals, hasKnownAge, isMinorAge } from './minor-targets';
+import { kgToLbs, convertWeight } from './units';
+import { calorieTargetWriteBlocked, enforceMinorMacroGoals, enforceStoredMacroGoals, enforceUnknownAgeMacroGoals, hasKnownAge, isMinorAge, isMinorOrUnknownAge, reconcileGramGoals } from './minor-targets';
 import { goalSource, snapshotGoalInputs, stampMacroGoals } from './macro-goal-state';
 
 /** N3: the goal-recompute diagnostics log is capped — it is a
@@ -188,7 +202,7 @@ function appendGoalDiagnostic(
   return [...(list ?? []), entry].slice(-GOAL_DIAGNOSTICS_CAP);
 }
 import { deriveNutritionPhase } from './nutrition-phase';
-import { calculateRecommendedMacroGoals } from './macros';
+import { calculateRecommendedMacroGoals, dietForProteinTarget } from './macros';
 import { hasRealBodyStats } from './body-stats';
 
 export * from './types';
@@ -221,12 +235,6 @@ export interface UiPreferences {
    * saves lack the field and resolve to 'normal' in the applier.
    */
   textScale: 'normal' | 'large' | 'xlarge';
-  /**
-   * Health Connect sync consent (Android). DEFAULT OFF — nothing is
-   * read until the user connects in Settings. Old saves lack the
-   * field; consumers must check `=== true`.
-   */
-  healthConnectEnabled: boolean;
   /**
    * The Muscle Volume + Recovery section on Progress. Default ON;
    * old saves lack the field, so consumers check `!== false`.
@@ -279,7 +287,6 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   weeklyTargetDays: null,
   language: 'en',
   textScale: 'normal',
-  healthConnectEnabled: false,
   showMuscleVolume: true,
   // UX redesign defaults (fresh stores = new accounts = Simple).
   accentTheme: 'vermilion',
@@ -434,17 +441,11 @@ export interface AppState {
   dailyCheckins: Record<string, ManualCheckin>;
   setDailyCheckin: (dateStr: string, checkin: ManualCheckin) => void;
 
-  // Health Connect (Android) — latest synced day summary + when it ran.
-  // healthSummary feeds readiness (sleep, steps) and the Home steps
-  // line; synced weights merge into bodyMetrics via applyHealthSync.
-  healthSummary: HealthDaySummary | null;
-  healthConnectLastSyncedAt: string | null;
-  applyHealthSync: (result: HealthFetchResult) => void;
   dismissCheckIn: (id: string) => void;
   recordCalorieAdjustment: (record: CalorieAdjustmentRecord) => void;
   acknowledgeStall: (exercise: string) => void;
   recordReadiness: (date: string, score: number, band: ReadinessHistoryEntry['band']) => void;
-  processCoachingAfterWorkout: () => void;
+  processCoachingAfterWorkout: (opts?: { recordReadiness?: boolean }) => void;
 
   // AI Training Profile & Plans
   trainingProfile: AITrainingProfile;
@@ -471,12 +472,13 @@ export interface AppState {
   toggleTheme: () => void;
   resetThemeToSystem: () => void;
   
-  addPR: (pr: PersonalRecord) => void;
+  /** FUNC-58: returns false when the record was rejected (invalid or
+   * duplicate) so callers can surface it instead of toasting success. */
+  addPR: (pr: PersonalRecord) => boolean;
   /** T4 (bug program Phase 4) Undo: re-insert a deleted PR at its
    *  original index (no-op if present) and clear its tombstone —
    *  PR deletion was the one delete path with no Undo. */
   insertPRAt: (pr: PersonalRecord, index: number) => void;
-  addMultiplePRs: (prs: PersonalRecord[]) => void;
   updatePR: (id: string, pr: Partial<PersonalRecord>) => void;
   deletePR: (id: string) => void;
   
@@ -544,7 +546,7 @@ export interface AppState {
   /** Returns true when the photo was actually persisted; false means
    *  storage quota — the photo survives only for this session. */
   addProgressPhoto: (photo: ProgressPhoto) => boolean;
-  removeProgressPhoto: (id: string) => void;
+  removeProgressPhoto: (id: string) => boolean;
   updateBodyMetrics: (
     weightKg: number,
     heightCm?: number,
@@ -555,7 +557,7 @@ export interface AppState {
     entryDate?: string
   ) => void;
 
-  addPlannedWorkout: (plan: PlannedWorkout) => void;
+  addPlannedWorkout: (plan: PlannedWorkout, opts?: { scheduleToday?: boolean }) => void;
   updatePlannedWorkout: (id: string, plan: PlannedWorkout) => void;
   deletePlannedWorkout: (id: string) => void;
   /** QA4-014 Undo: restore a plan deleted by deletePlannedWorkout at
@@ -669,7 +671,20 @@ export interface AppState {
   // would be lost silently instead of staying fork-protected.
   archiveRetainedHistory: () => boolean;
 
-  importAllData: (data: any, opts?: { archiveFirst?: boolean }) => boolean;
+  importAllData: (
+    data: any,
+    opts?: {
+      archiveFirst?: boolean;
+      /**
+       * FUNC-44: disaster-recovery imports keep the snapshot's own
+       * row stamps instead of re-stamping everything "now" — a
+       * stale snapshot must not win newest-wins against the server
+       * on the next push. User-initiated restore keeps the
+       * re-stamp (a restore IS the user's newest intent).
+       */
+      preserveStamps?: boolean;
+    },
+  ) => boolean;
 }
 
 function getLocalTodayStr(d: Date = new Date()): string {
@@ -677,6 +692,35 @@ function getLocalTodayStr(d: Date = new Date()): string {
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+/** FUNC-96: pinned/favorite foods sanitize at every write boundary
+ *  — negative or non-finite quantity/macros never persist.
+ *  P4-C2P (Batch 17): caps mirror persist-sanitize/update-sanitize
+ *  food caps (10,000 kcal, 2,000 g per macro, quantity 100,000) so
+ *  a custom food cannot store what reload would rewrite. Shared by
+ *  favorite AND custom foods — same numerics, same boundary. */
+function sanitizeFavoriteFood<
+  T extends Partial<FavoriteFood> & Partial<CustomFood>,
+>(food: T): T {
+  const capped = (v: unknown, max: number) =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0
+      ? Math.min(max, v)
+      : 0;
+  const out: T = { ...food };
+  if ('defaultQuantity' in out) {
+    out.defaultQuantity =
+      typeof out.defaultQuantity === 'number' &&
+      Number.isFinite(out.defaultQuantity) &&
+      out.defaultQuantity > 0
+        ? Math.min(100000, out.defaultQuantity)
+        : undefined;
+  }
+  if ('calories' in out) out.calories = capped(out.calories, 10000);
+  if ('proteinG' in out) out.proteinG = capped(out.proteinG, 2000);
+  if ('carbsG' in out) out.carbsG = capped(out.carbsG, 2000);
+  if ('fatG' in out) out.fatG = capped(out.fatG, 2000);
+  return out;
 }
 
 const DEFAULT_HYDRATION_CONFIG: HydrationConfig = {
@@ -861,7 +905,7 @@ export function syncWorkoutReminderDays(
           } = await supabase!.auth.getSession();
           if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`;
         } catch {}
-        await fetch('/api/notifications/preferences', {
+        await apiFetch('/api/notifications/preferences', {
           method: 'POST',
           headers,
           body: JSON.stringify(next),
@@ -897,7 +941,7 @@ export function syncWorkoutReminderDays(
  * Flat slices and collections are user data with no defaults to merge
  * and pass through untouched.
  */
-export const PERSIST_VERSION = 3;
+export const PERSIST_VERSION = 4;
 
 
 
@@ -948,6 +992,8 @@ export function sanitizeUiPreferences(
       : out.density === 'detailed'
         ? 'advanced'
         : 'beginner';
+  // Legacy Health Connect consent (removed in v1) never survives sanitize.
+  if ('healthConnectEnabled' in out) delete out.healthConnectEnabled;
   if (typeof out.pinnedProgressChart !== 'string') out.pinnedProgressChart = null;
   if (out.defaultMatrixView !== 'weekly' && out.defaultMatrixView !== 'monthly') {
     out.defaultMatrixView = 'weekly';
@@ -968,6 +1014,13 @@ export function migratePersistedState(
   version: number,
 ): Record<string, unknown> {
   const state = (persisted ?? {}) as Record<string, any>;
+  // FUNC-38: a missing/non-numeric version is version 0 (the
+  // storage guard normalizes the envelope, this is the belt);
+  // a FUTURE version passes through untouched — this build must
+  // not strip fields it does not know (the storage guard also
+  // refuses the rewrite, so the blob survives for the newer build).
+  if (typeof version !== 'number' || !Number.isFinite(version)) version = 0;
+  if (version > PERSIST_VERSION) return { ...state };
   const next: Record<string, any> = { ...state };
 
   if (state.uiPreferences && typeof state.uiPreferences === 'object') {
@@ -1033,6 +1086,12 @@ export function migratePersistedState(
     next.themeMode = themeModeFromLegacy(state.theme, state.hasCustomTheme);
   }
   if ('hasCustomTheme' in next) delete next.hasCustomTheme;
+  // v1 scope (persist v3 → v4): Health Connect was removed before
+  // Play launch. Strip its slices from old blobs so no stale device
+  // summary or consent flag lingers; body-metric rows it synced are
+  // user data and stay.
+  if ('healthSummary' in next) delete next.healthSummary;
+  if ('healthConnectLastSyncedAt' in next) delete next.healthConnectLastSyncedAt;
   // §26: the stored completion boolean is gone — completion is
   // derived from profile presence (selectHasCompletedOnboarding).
   if ('hasCompletedOnboarding' in next) delete next.hasCompletedOnboarding;
@@ -1184,6 +1243,59 @@ export function shouldAutosaveDraft(
  *  the user makes at a prompt, not a silent restore. */
 export const DRAFT_STALE_AGE_MS = 12 * 60 * 60 * 1000;
 
+/** FUNC-14: a draft holds logged work the user would lose if a new
+ *  session silently overwrote the slot. Draft semantics: typed reps
+ *  alone are not logged work. */
+export function draftHasLoggedWork(
+  draft: ActiveWorkoutDraft | null | undefined,
+): boolean {
+  if (!draft) return false;
+  return (draft.exercises || []).some((e) =>
+    (e.sets || []).some((s) => isActiveSetCompleted(s) || s.status === 'skipped'),
+  );
+}
+
+/** FUNC-14: starting `incomingPlanId` must ask before replacing the
+ *  draft slot when the existing draft has logged work from a
+ *  DIFFERENT session. Same-plan start is a resume, never a discard. */
+export function draftNeedsReplaceConfirm(
+  draft: ActiveWorkoutDraft | null | undefined,
+  incomingPlanId: string | null | undefined,
+): boolean {
+  if (!draftHasLoggedWork(draft)) return false;
+  const existingPlanId = draft!.startedFromPlanId || draft!.planId || null;
+  return !(incomingPlanId && existingPlanId && incomingPlanId === existingPlanId);
+}
+
+/** FUNC-13: autosave-worthy content — logged work, or a pre-first-set
+ *  edit that deviates from the prescription (entered/changed load,
+ *  reps, or RPE). A pristine template (prefilled prescriptions,
+ *  nothing attempted) is NOT meaningful: autosaving it created
+ *  phantom in-progress banners, and un-completing all work must
+ *  clear the draft instead of resurrecting it. */
+export function draftExercisesHaveMeaningfulContent(
+  exercises: WorkoutExercise[] | null | undefined,
+): boolean {
+  if (!exercises) return false;
+  return exercises.some((e) =>
+    (e.sets || []).some((s) => {
+      if (isActiveSetCompleted(s) || s.status === 'skipped') return true;
+      const hasPrescription =
+        s.prescribedWeight !== undefined ||
+        s.prescribedReps !== undefined ||
+        s.prescribedRpe !== undefined;
+      if (!hasPrescription) {
+        return typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight > 0;
+      }
+      return (
+        (s.prescribedWeight !== undefined && s.weight !== s.prescribedWeight) ||
+        (s.prescribedReps !== undefined && s.reps !== s.prescribedReps) ||
+        (s.prescribedRpe !== undefined && s.rpe !== s.prescribedRpe)
+      );
+    }),
+  );
+}
+
 export function isStaleDraft(
   draft: ActiveWorkoutDraft | null | undefined,
   nowMs: number,
@@ -1191,6 +1303,40 @@ export function isStaleDraft(
   if (!draft) return false;
   const savedAt = Date.parse(draft.savedAt || '');
   return Number.isFinite(savedAt) && nowMs - savedAt > DRAFT_STALE_AGE_MS;
+}
+
+/**
+ * P2-F5: what a Home "Start" tap may do with an existing draft.
+ * Plan IDs recur weekly, so same-plan is NOT automatically a
+ * resume: Monday's half-logged Push must not silently resume (and
+ * backdate) when today's Push is started, and tapping Start must
+ * never refresh savedAt — that defeated the 12h stale prompt
+ * forever. Silent resume is only for a same-plan draft from TODAY
+ * that is not stale; a same-plan draft that is stale, from another
+ * day, or undated routes through the stale-resume confirm; a
+ * different plan with logged work keeps the FUNC-14 replace
+ * confirm; anything without logged work starts fresh.
+ */
+export type HomeStartDraftAction =
+  | 'resume'
+  | 'stale-confirm'
+  | 'replace-confirm'
+  | 'start-fresh';
+
+export function homeStartDraftAction(
+  draft: ActiveWorkoutDraft | null | undefined,
+  incomingPlanId: string | null | undefined,
+  nowMs: number,
+  todayStr: string,
+): HomeStartDraftAction {
+  if (!incomingPlanId || !draftHasLoggedWork(draft)) return 'start-fresh';
+  const existingPlanId = draft!.startedFromPlanId || draft!.planId || null;
+  if (existingPlanId !== incomingPlanId) return 'replace-confirm';
+  if (isStaleDraft(draft, nowMs)) return 'stale-confirm';
+  // Same plan, young, but not today's session (or undated): the
+  // session date would backdate the finished workout — ask.
+  if (draft!.date !== todayStr) return 'stale-confirm';
+  return 'resume';
 }
 
 export function stampEditedRow<T>(row: T): T & { updatedAt: string } {
@@ -1217,6 +1363,109 @@ export function stampTombstoneDeletes(
   const next = { ...(stamps || {}) };
   for (const id of ids) next[tombstoneStampKey(collection, id)] = at;
   return next;
+}
+
+/**
+ * FUNC-57: undo/insert index clamp. A NaN index used to splice at
+ * 0 (Math.min(NaN, len) is NaN, splice(NaN) inserts at the head) —
+ * a restored row silently jumped to the front of history. A
+ * non-finite index now appends; finite indexes clamp as before.
+ */
+export function clampInsertIndex(index: number, length: number): number {
+  if (!Number.isFinite(index)) return length;
+  return Math.max(0, Math.min(Math.floor(index), length));
+}
+
+/**
+ * FUNC-57: derived decisions/policy after a history change
+ * (delete / update / insert of a workout). Decisions were only
+ * ever generated by addWorkout, so deleting or editing the session
+ * a decision was derived from left the stale prescription — and
+ * its policy record — standing. For each affected exercise the
+ * decision is regenerated from the REMAINING history (or dropped
+ * when no history remains); policy records anchored to a removed/
+ * edited workout id (the id embeds `_w_<workoutId>_`) are pruned
+ * with their applications, since their evidence no longer exists
+ * as evaluated. Pure over the slices it reads.
+ */
+export function recomputeDerivedDecisions(
+  state: {
+    workouts: WorkoutEntry[];
+    trainingDecisions: Record<string, TrainingDecision>;
+    decisionsLedgerHistory: TrainingDecision[];
+    policyDecisionRecords: Record<string, any>;
+    policyDecisionsLedgerHistory: any[];
+    policyDecisionApplications: any[];
+    profile?: { unit?: string } | null;
+    goals?: AthleteGoal[];
+  },
+  exerciseNames: string[],
+  staleWorkoutId?: string,
+): {
+  trainingDecisions: Record<string, TrainingDecision>;
+  decisionsLedgerHistory: TrainingDecision[];
+  policyDecisionRecords: Record<string, any>;
+  policyDecisionsLedgerHistory: any[];
+  policyDecisionApplications: any[];
+} {
+  const trainingDecisions = { ...state.trainingDecisions };
+  let decisionsLedgerHistory = [...state.decisionsLedgerHistory];
+  const unit = state.profile?.unit === 'lbs' ? 'lbs' : 'kg';
+  for (const name of exerciseNames) {
+    if (!name) continue;
+    const existingKey = Object.keys(trainingDecisions).find(
+      (k) => k.trim().toLowerCase() === name.trim().toLowerCase(),
+    );
+    const regenerated = generateTrainingDecision(
+      name,
+      state.workouts,
+      unit,
+      8.0,
+      state.goals,
+    );
+    if (existingKey && existingKey !== regenerated?.exerciseName) {
+      delete trainingDecisions[existingKey];
+    }
+    if (regenerated) {
+      trainingDecisions[regenerated.exerciseName] = regenerated;
+      decisionsLedgerHistory = [
+        regenerated,
+        ...decisionsLedgerHistory.filter((d) => d.id !== regenerated.id),
+      ].slice(0, 50);
+    }
+  }
+  let policyDecisionRecords = state.policyDecisionRecords;
+  let policyDecisionsLedgerHistory = state.policyDecisionsLedgerHistory;
+  let policyDecisionApplications = state.policyDecisionApplications;
+  if (staleWorkoutId) {
+    const anchor = `_w_${staleWorkoutId}_`;
+    const prunedIds = new Set(
+      Object.values(policyDecisionRecords)
+        .filter((r: any) => typeof r?.id === 'string' && r.id.includes(anchor))
+        .map((r: any) => r.id as string),
+    );
+    for (const r of policyDecisionsLedgerHistory) {
+      if (typeof r?.id === 'string' && r.id.includes(anchor)) prunedIds.add(r.id);
+    }
+    if (prunedIds.size > 0) {
+      policyDecisionRecords = Object.fromEntries(
+        Object.entries(policyDecisionRecords).filter(([id]) => !prunedIds.has(id)),
+      );
+      policyDecisionsLedgerHistory = policyDecisionsLedgerHistory.filter(
+        (r: any) => !prunedIds.has(r?.id),
+      );
+      policyDecisionApplications = policyDecisionApplications.filter(
+        (a: any) => !prunedIds.has(a?.decisionId),
+      );
+    }
+  }
+  return {
+    trainingDecisions,
+    decisionsLedgerHistory,
+    policyDecisionRecords,
+    policyDecisionsLedgerHistory,
+    policyDecisionApplications,
+  };
 }
 
 /** Drop stamps for tombstones sync has confirmed (or an edit has beaten). */
@@ -1436,8 +1685,6 @@ export function partializeAppState(state: AppState): Record<string, unknown> {
   runProgram: state.runProgram,
   coach: state.coach,
   dailyCheckins: state.dailyCheckins,
-  healthSummary: state.healthSummary,
-  healthConnectLastSyncedAt: state.healthConnectLastSyncedAt,
   policyDecisionRecords: state.policyDecisionRecords,
   policyDecisionsLedgerHistory: state.policyDecisionsLedgerHistory,
   policyDecisionApplications: state.policyDecisionApplications,
@@ -1468,7 +1715,16 @@ export function getMainStoreWriteFailed(): boolean {
   return mainStoreWriteFailed;
 }
 
-export const mainStoreStorage: StateStorage = {
+// FUNC-3: reads validate the persist envelope; a corrupt blob is
+// quarantined verbatim and boot proceeds from defaults + disaster
+// recovery instead of hasHydrated stuck false and the first set()
+// overwriting the only copy of the user's data.
+// FUNC-38: version guard outside the quarantine adapter — a
+// missing version normalizes to 0 so migrate runs; a future
+// version backs up verbatim and blocks writes (see
+// persist-sanitize) instead of being silently downgraded.
+const guardedMainStoreStorage = withPersistVersionGuard(
+  withCorruptBlobQuarantine({
   getItem: (name) => {
     // SSR/prerender: no storage exists — that is not a failure.
     if (typeof localStorage === 'undefined') return null;
@@ -1527,7 +1783,76 @@ export const mainStoreStorage: StateStorage = {
       // it does not lose new data.
     }
   },
-};
+  }),
+  PERSIST_VERSION,
+);
+export const mainStoreStorage: StateStorage = guardedMainStoreStorage;
+
+/**
+ * P3-C1: true while the on-disk blob is from a NEWER build and
+ * writes to it are refused (future-version guard). Save paths and
+ * the banner read this so a blocked save is never toasted as saved.
+ */
+export function isMainStoreWriteBlocked(): boolean {
+  try {
+    return guardedMainStoreStorage.isWriteBlocked('ascend_store');
+  } catch {
+    return false;
+  }
+}
+
+// PERF-3: debounced persist — zustand hands the value OBJECT to
+// this storage (no createJSONStorage), so both JSON.stringify and
+// the localStorage write move off the interaction path. Trailing
+// 400 ms / max-wait 2 s; flush on pagehide/visibility-hidden and on
+// critical actions (addWorkout, importAllData); cancel on purge /
+// direct-blob import so a pending write can never resurrect data.
+export const mainStorePersist = createDebouncedPersistStorage<{
+  state: Record<string, unknown>;
+  version?: number;
+}>(
+  // mainStoreStorage is synchronous by construction (localStorage);
+  // StateStorage's type also allows async implementations.
+  mainStoreStorage as {
+    getItem: (name: string) => string | null;
+    setItem: (name: string, value: string) => void;
+    removeItem: (name: string) => void;
+  },
+  {
+    // B1b class: a pending write whose chain began before a purge
+    // (marker key PURGE_MARKER_KEY, defined below) must abort at
+    // flush — this tab may have reclaimed leadership since, and
+    // the pending value predates the reset. P2-F9: judged from
+    // firstPendingAt, not the last edit, so continued editing in a
+    // tab that missed purge convergence cannot refresh pre-purge
+    // state past the marker. Chains begun after the marker carry
+    // post-purge state and proceed.
+    shouldAbortWrite: (firstPendingAt) => {
+      try {
+        if (typeof localStorage === 'undefined') return false;
+        const marker = Number(localStorage.getItem('ascend_purge_at'));
+        return !!marker && marker >= firstPendingAt;
+      } catch {
+        return true;
+      }
+    },
+    // P2-F9: mirror mainStoreStorage's leader suppression so a
+    // flush that would be suppressed keeps its pending value for
+    // the takeover decision instead of dropping the edit. The
+    // underlying adapter still re-checks before writing.
+    isWriteSuppressed: () => {
+      try {
+        const guard = getTabLeaderGuard();
+        return !!guard && (guard.shouldSuppressWrites() || guard.isOtherLeaderActive());
+      } catch {
+        return false;
+      }
+    },
+  },
+);
+registerMainStorePersist(mainStorePersist);
+export { flushMainStorePersist };
+installPersistFlushTriggers();
 
 /**
  * Fresh-history slate shared by Start fresh and logout-to-onboarding:
@@ -1585,7 +1910,6 @@ export function buildFreshHistoryState(): Partial<AppState> {
     tombstoneStamps: {},
     dailyCheckins: {},
     coach: getInitialCoachState(),
-    healthSummary: null,
     goals: [],
     activeWorkoutDraft: null,
     // Gauntlet DI-06: these account-attributable slices were missing from
@@ -1606,7 +1930,7 @@ export function buildFreshHistoryState(): Partial<AppState> {
 }
 
 export const useAppStore = create<AppState>()(
-  persist(
+  persist<AppState, [], [], Record<string, unknown>>(
     (set, get) => ({
       profile: null,
       prs: [],
@@ -1896,34 +2220,6 @@ export const useAppStore = create<AppState>()(
         dailyCheckins: { ...state.dailyCheckins, [dateStr]: checkin },
       })),
 
-      // Health Connect sync results. Weights merge under the rules in
-      // lib/health-connect (manual weigh-ins are never overwritten;
-      // HC entries refresh in place and stay user-editable/deletable).
-      healthSummary: null,
-      healthConnectLastSyncedAt: null,
-      applyHealthSync: (result) => set((state) => {
-        const { upserts } = mergeHealthWeights(state.bodyMetrics || [], result.weights || []);
-        let nextMetrics = state.bodyMetrics || [];
-        if (upserts.length > 0) {
-          // R1/DI-08: Health Connect writes are new data for these
-          // rows (a refresh carries a new weight) — stamp them so
-          // they compete honestly. Manual entries are never in this
-          // list (mergeHealthWeights never overwrites them), so no
-          // manual edit is clobbered by this stamp.
-          const stamped = upserts.map((u) => stampEditedRow(u));
-          const byId = new Map(stamped.map((u) => [u.id, u]));
-          const existingIds = new Set(nextMetrics.map((m) => m.id));
-          nextMetrics = [
-            ...stamped.filter((u) => !existingIds.has(u.id)),
-            ...nextMetrics.map((m) => byId.get(m.id) ?? m),
-          ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-        }
-        return {
-          healthSummary: result.summary,
-          healthConnectLastSyncedAt: new Date().toISOString(),
-          bodyMetrics: nextMetrics,
-        };
-      }),
       dismissCheckIn: (id) => set((state) => ({
         coach: { ...state.coach, dismissedCheckIns: [...state.coach.dismissedCheckIns, id] },
       })),
@@ -1945,7 +2241,7 @@ export const useAppStore = create<AppState>()(
           readinessHistory: [...state.coach.readinessHistory, { date, score, band }].slice(-90),
         },
       })),
-      processCoachingAfterWorkout: () => {
+      processCoachingAfterWorkout: (opts) => {
         const state = get();
         // Stall detection: flag exercises that haven't progressed
         try {
@@ -1953,33 +2249,42 @@ export const useAppStore = create<AppState>()(
           // QA4-024: local calendar day — a UTC key dates readiness
           // history to the wrong day around local midnight.
           const today = getLocalTodayStr();
-          const newFlags: Record<string, any> = { ...state.coach.stallFlags };
+          // FUNC-57: REBUILD the flag set from current history —
+          // the old merge-only version never cleared a flag whose
+          // stall a delete/edit had resolved. Acknowledgement and
+          // first-flagged date survive for exercises still stalled.
+          const newFlags: Record<string, any> = {};
           for (const stall of stalls) {
             const key = stall.exercise.toLowerCase();
-            if (!newFlags[key]) {
-              newFlags[key] = {
-                suggestion: stall.suggestion,
-                flaggedDate: today,
-                acknowledged: false,
-              };
-            }
+            const prior = state.coach.stallFlags[key];
+            newFlags[key] = prior
+              ? { ...prior, suggestion: stall.suggestion }
+              : {
+                  suggestion: stall.suggestion,
+                  flaggedDate: today,
+                  acknowledged: false,
+                };
           }
-          // Readiness: calculate and record today's score
-          const readiness = calculateReadiness(
-            state.workouts,
-            state.bodyMetrics,
-            undefined,
-            buildHealthSignals(state.healthSummary)
-          );
+          // Readiness: calculate and record today's score.
+          // FUNC-57: history-change refreshes (delete/update/
+          // insert) pass recordReadiness:false — they recompute
+          // coach state, they are not a new training day and must
+          // not append a readiness entry per edit.
+          const recordReadiness = opts?.recordReadiness !== false;
+          const readiness = recordReadiness
+            ? calculateReadiness(state.workouts, state.bodyMetrics, undefined)
+            : null;
           set((s) => ({
             coach: {
               ...s.coach,
               stallFlags: newFlags,
-              readinessHistory: [...s.coach.readinessHistory, {
-                date: today,
-                score: readiness.score,
-                band: readiness.band,
-              }].slice(-90),
+              readinessHistory: readiness
+                ? [...s.coach.readinessHistory, {
+                    date: today,
+                    score: readiness.score,
+                    band: readiness.band,
+                  }].slice(-90)
+                : s.coach.readinessHistory,
             },
           }));
         } catch { /* coaching is best-effort, never blocks */ }
@@ -2071,12 +2376,30 @@ export const useAppStore = create<AppState>()(
         //    profile, so an 18th birthday unlocks the goal's real
         //    target instead of leaving the maintenance clamp behind;
         //  - no band change: stored targets pass through untouched.
-        // Placeholder stats never derive (Task 1.1): without real
-        // body stats there is no honest maintenance to clamp to, and
-        // stored goals (the user's own numbers) stay as they are.
+        // P4-K1S (Batch 17): placeholder stats never derive (Task
+        // 1.1) — but a deficit target set as a placeholder-stat
+        // adult must not SURVIVE becoming a minor/unknown-age
+        // profile either. Without real stats there is no honest
+        // maintenance to clamp to, so stored goals enter the
+        // blocked state (null; surfaces prompt for stats) instead
+        // of displaying the deficit. Diagnostics-logged, never
+        // silent.
         let nextMacroGoals = state.macroGoals;
         let nextGoalDiagnostics = state.goalDiagnostics;
-        if (nextMacroGoals && hasRealBodyStats(profile) && profile.bodyweightKg && profile.bodyweightKg > 0) {
+        if (
+          nextMacroGoals &&
+          isMinorOrUnknownAge(profile) &&
+          calorieTargetWriteBlocked(profile)
+        ) {
+          nextGoalDiagnostics = appendGoalDiagnostic(state.goalDiagnostics, {
+            at: new Date().toISOString(),
+            kind: 'safety-clamp',
+            beforeKcal: nextMacroGoals.calories,
+            afterKcal: undefined,
+            reason: 'needs-body-stats',
+          });
+          nextMacroGoals = null;
+        } else if (nextMacroGoals && hasRealBodyStats(profile) && profile.bodyweightKg && profile.bodyweightKg > 0) {
           const activityLevel = state.trainingProfile?.activityLevel;
           // N1 (bug program Phase 2): the safety envelope (minor /
           // unknown-age maintenance) applies to EVERY target,
@@ -2089,13 +2412,18 @@ export const useAppStore = create<AppState>()(
           let changeKind: 'safety-clamp' | 'profile-recalc' | null = null;
           let changeReason: string | undefined;
           if (isMinorAge(profile.age)) {
-            nextMacroGoals = enforceMinorMacroGoals(nextMacroGoals, profile, activityLevel);
+            // P4-K1S: gram sums reconciled too — no hidden deficit.
+            nextMacroGoals = reconcileGramGoals(
+              enforceMinorMacroGoals(nextMacroGoals, profile, activityLevel)!,
+            );
             changeKind = 'safety-clamp';
             changeReason = 'minor-maintenance';
           } else if (!hasKnownAge(profile.age)) {
             // QA-hardening R5: age unknown (no DOB) — stored targets
             // may not sit off maintenance in either direction.
-            nextMacroGoals = enforceUnknownAgeMacroGoals(nextMacroGoals, profile, activityLevel);
+            nextMacroGoals = reconcileGramGoals(
+              enforceUnknownAgeMacroGoals(nextMacroGoals, profile, activityLevel)!,
+            );
             changeKind = 'safety-clamp';
             changeReason = 'unknown-age';
           } else if (mayRecalculate && (isMinorAge(state.profile?.age) || !hasKnownAge(state.profile?.age))) {
@@ -2108,7 +2436,8 @@ export const useAppStore = create<AppState>()(
               profile.gender ?? 'male',
               profile.heightCm ?? undefined,
               profile.age ?? undefined,
-              activityLevel
+              activityLevel,
+              dietForProteinTarget(profile)
             );
             changeKind = 'profile-recalc';
             changeReason = 'age-became-known';
@@ -2183,51 +2512,109 @@ export const useAppStore = create<AppState>()(
       },
       
       addPR: (pr) => {
+        // FUNC-58: boundary validation. addPR(null) used to crash in
+        // the dedup scan (or insert null into prs when it was empty);
+        // invalid reps/date/weight minted records every downstream
+        // analytic then trusted. Rejection is reported (false), never
+        // a silent success.
+        if (
+          !pr ||
+          typeof pr !== 'object' ||
+          typeof pr.exercise !== 'string' ||
+          !pr.exercise.trim() ||
+          !Number.isInteger(pr.reps) ||
+          pr.reps < 1 ||
+          pr.reps > 100 ||
+          typeof pr.weightKg !== 'number' ||
+          !Number.isFinite(pr.weightKg) ||
+          pr.weightKg < 0 ||
+          !isValidEntryDate(normalizeDateToLocalDay(pr.date || ''))
+        ) {
+          return false;
+        }
+        // P4-C2P (Batch 17): create boundary applies the SAME caps
+        // as update/persist (500 kg / 1102.3 lbs, oneRepMax capped
+        // at 500 kg like sanitizePRUpdate) — before, a 99,999 kg PR
+        // saved, synced, and survived reload while every workout
+        // set beside it was clamped.
+        const cappedWeightKg = clampWorkoutWeight(pr.weightKg, 'kg');
+        const record: PersonalRecord = {
+          ...pr,
+          exercise: pr.exercise.trim(),
+          date: normalizeDateToLocalDay(pr.date),
+          weightKg: cappedWeightKg,
+          // Derive a missing legacy weightLbs instead of storing 0.
+          weightLbs:
+            typeof pr.weightLbs === 'number' && Number.isFinite(pr.weightLbs) && pr.weightLbs > 0
+              ? clampWorkoutWeight(pr.weightLbs, 'lbs')
+              : Math.round(kgToLbs(cappedWeightKg) * 10) / 10,
+          oneRepMax:
+            typeof pr.oneRepMax === 'number' && Number.isFinite(pr.oneRepMax) && pr.oneRepMax >= 0
+              ? Math.min(500, pr.oneRepMax)
+              : 0,
+        };
         // Dedup: re-importing the same history (or re-saving the same PR)
         // must not stack duplicate records — or duplicate XP. Identity is
         // the id when present, else exercise + date + e1RM content.
         const isDuplicate = get().prs.some(
           (existing) =>
-            (pr?.id && existing.id === pr.id) ||
-            (existing.exercise.trim().toLowerCase() === pr.exercise.trim().toLowerCase() &&
-              existing.date === pr.date &&
-              Math.abs((existing.oneRepMax || 0) - (pr.oneRepMax || 0)) < 0.05)
+            (record.id && existing.id === record.id) ||
+            (existing.exercise.trim().toLowerCase() === record.exercise.toLowerCase() &&
+              existing.date === record.date &&
+              Math.abs((existing.oneRepMax || 0) - (record.oneRepMax || 0)) < 0.05)
         );
-        if (isDuplicate) return;
+        if (isDuplicate) return false;
         set((state) => ({
-          prs: [...state.prs, pr ? stampNewRow(pr) : pr],
+          prs: [...state.prs, stampNewRow(record)],
           // Explicitly re-adding a PR clears its deletion tombstone.
-          deletedPrIds: pr?.id
-            ? (state.deletedPrIds || []).filter((d) => d !== pr.id)
+          deletedPrIds: record.id
+            ? (state.deletedPrIds || []).filter((d) => d !== record.id)
             : state.deletedPrIds,
         }));
-        if (pr?.id) get().awardXpEvents([{ id: xpEventId('pr', pr.id), type: 'pr' }]);
+        if (record.id) get().awardXpEvents([{ id: xpEventId('pr', record.id), type: 'pr' }]);
+        return true;
       },
-      addMultiplePRs: (newPrs) => {
+      updatePR: (id, updatedFields) => {
+        // FUNC-57: missing target is a true no-op.
+        if (!get().prs.some((pr) => pr.id === id)) return;
         set((state) => ({
-          prs: [...state.prs, ...newPrs.map((p) => (p ? stampNewRow(p) : p))],
-          deletedPrIds: (state.deletedPrIds || []).filter(
-            (d) => !newPrs.some((p) => p?.id === d)
-          ),
+          // Gauntlet DI-15: clamp/validate at the store boundary.
+          prs: state.prs.map(pr => pr.id === id ? stampEditedRow(sanitizePRUpdate(pr, updatedFields)) : pr)
         }));
-        const events = (newPrs || []).filter((p) => p?.id).map((p) => ({ id: xpEventId('pr', p.id), type: 'pr' as const }));
-        if (events.length > 0) get().awardXpEvents(events);
+        get().refreshAthleteModel();
       },
-      updatePR: (id, updatedFields) => set((state) => ({
-        // Gauntlet DI-15: clamp/validate at the store boundary.
-        prs: state.prs.map(pr => pr.id === id ? stampEditedRow(sanitizePRUpdate(pr, updatedFields)) : pr)
-      })),
-      deletePR: (id) => set((state) => ({
-        prs: state.prs.filter(pr => pr.id !== id),
-        // Tombstone so a stale server copy can't resurrect this PR (QA4-001);
-        // the S1/S2 deletion stamp rides along via the §10 deletion API.
-        ...applyDeletionToState(state, 'personal_records', [id]),
-      })),
+      deletePR: (id) => {
+        // FUNC-57: deleting a nonexistent id must not mint a
+        // tombstone (it would delete a future/server row with
+        // that id and pollute the deletion ledger).
+        if (!get().prs.some((pr) => pr.id === id)) return;
+        set((state) => ({
+          prs: state.prs.filter(pr => pr.id !== id),
+          // Tombstone so a stale server copy can't resurrect this PR (QA4-001);
+          // the S1/S2 deletion stamp rides along via the §10 deletion API.
+          ...applyDeletionToState(state, 'personal_records', [id]),
+        }));
+        get().refreshAthleteModel();
+      },
       insertPRAt: (pr, index) => set((state) => {
         if (!pr?.id || state.prs.some((p) => p.id === pr.id)) return state;
         const nextPrs = [...state.prs];
+        // P4-C2P: undo-restore is a create boundary too — same caps.
+        const cappedPr: PersonalRecord = {
+          ...pr,
+          weightKg: clampWorkoutWeight(pr.weightKg, 'kg'),
+          weightLbs:
+            typeof pr.weightLbs === 'number' && Number.isFinite(pr.weightLbs)
+              ? clampWorkoutWeight(pr.weightLbs, 'lbs')
+              : pr.weightLbs,
+          oneRepMax:
+            typeof pr.oneRepMax === 'number' && Number.isFinite(pr.oneRepMax)
+              ? Math.min(500, Math.max(0, pr.oneRepMax))
+              : pr.oneRepMax,
+          reps: clampWorkoutReps(pr.reps) || 1,
+        };
         // §10 race fix: re-stamp the restore (see insertWorkoutAt).
-        nextPrs.splice(Math.max(0, Math.min(index, nextPrs.length)), 0, stampEditedRow(pr));
+        nextPrs.splice(clampInsertIndex(index, nextPrs.length), 0, stampEditedRow(cappedPr));
         // Undoing the deletion must also clear its tombstone
         // (QA4-001), or the next sync would delete the restored PR.
         return {
@@ -2236,9 +2623,19 @@ export const useAppStore = create<AppState>()(
         };
       }),
       
-      setPRTarget: (exercise, targetKg) => set((state) => ({
-        prTargets: { ...state.prTargets, [exercise]: targetKg }
-      })),
+      // P4-C2P: PR targets are kg loads — same 500 kg ceiling as
+      // every other load boundary; non-finite/negative is a no-op
+      // rather than a stored poison value.
+      setPRTarget: (exercise, targetKg) => {
+        if (!exercise?.trim()) return;
+        if (typeof targetKg !== 'number' || !Number.isFinite(targetKg) || targetKg <= 0) return;
+        set((state) => ({
+          prTargets: {
+            ...state.prTargets,
+            [exercise]: clampWorkoutWeight(targetKg, 'kg'),
+          },
+        }));
+      },
       deletePRTarget: (exercise) => set((state) => {
         const next = { ...state.prTargets };
         delete next[exercise];
@@ -2246,12 +2643,15 @@ export const useAppStore = create<AppState>()(
       }),
 
       addWorkout: (workout) => {
+        // FUNC-25: duplicate/invalid input is a true no-op — checked
+        // BEFORE set() so XP/coaching/streak side effects below can
+        // never run for a workout that was not added.
+        if (!workout?.id) return;
+        if (get().workouts.some((w) => w.id === workout.id)) return;
+        const normalizedDate = normalizeDateToLocalDay(workout.date);
+        if (!isValidEntryDate(normalizedDate)) return;
+        let sanitizedForXp: WorkoutEntry | null = null;
         set((state) => {
-        // Idempotency guard: If workout already exists, return current state
-        if (workout?.id && state.workouts.some((w) => w.id === workout.id)) {
-          return state;
-        }
-
         const sanitizedWorkout: WorkoutEntry = {
           ...workout,
           // R1/DI-08: new row — preserve an incoming stamp (none in
@@ -2262,25 +2662,64 @@ export const useAppStore = create<AppState>()(
           // ISO timestamp; without this, the row silently drops out of
           // streak (===), athlete-model (<= todayStr) and weekly-review
           // day matching.
-          date: normalizeDateToLocalDay(workout.date),
-          exercises: (workout.exercises || []).map((ex) => ({
-            ...ex,
-            sets: (ex.sets || []).map((s) => {
-              let cleanWeight: number | undefined = undefined;
-              if (typeof s.weight === 'number' && !isNaN(s.weight)) {
-                cleanWeight = s.weight;
-              } else if (typeof s.weight === 'string' && (s.weight as string).trim() !== '') {
-                const p = parseFloat(s.weight as string);
-                if (!isNaN(p)) cleanWeight = p;
-              }
-              return {
-                ...s,
-                weight: cleanWeight,
-              };
-            }),
-          })),
+          date: normalizedDate,
+          // FUNC-25: boundary sanitize — null/nameless exercises
+          // dropped; weight finite >= 0 (unit carried on the set),
+          // reps a non-negative integer, RPE clamped 1-10 or absent.
+          // P3-C2: create boundary now applies the SAME caps as
+          // update/persist (500 kg unit-aware, 100 reps) — before,
+          // Log Past 99,999 kg x 99,999 reps saved and synced, then
+          // silently became 500x100 on reload. Entry surfaces reject
+          // over-cap input with a toast (LogPast); this clamp is the
+          // backstop so no caller can store what reload would rewrite.
+          exercises: (workout.exercises || [])
+            .filter((ex) => ex && typeof ex.name === 'string' && ex.name.trim())
+            .map((ex) => ({
+              ...ex,
+              sets: (ex.sets || []).filter(Boolean).map((s) => {
+                const unit = s.unit === 'lbs' ? 'lbs' as const : 'kg' as const;
+                let cleanWeight: number | undefined = undefined;
+                if (typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight >= 0) {
+                  cleanWeight = clampWorkoutWeight(s.weight, unit);
+                } else if (typeof s.weight === 'string' && (s.weight as string).trim() !== '') {
+                  const p = parseFloat(s.weight as string);
+                  if (Number.isFinite(p) && p >= 0) cleanWeight = clampWorkoutWeight(p, unit);
+                }
+                const repsNum = Number(s.reps);
+                return {
+                  ...s,
+                  weight: cleanWeight,
+                  reps: Number.isFinite(repsNum) ? clampWorkoutReps(repsNum) : 0,
+                  unit,
+                  rpe:
+                    typeof s.rpe === 'number' && Number.isFinite(s.rpe)
+                      ? Math.min(10, Math.max(1, s.rpe))
+                      : undefined,
+                  prescribedWeight:
+                    typeof s.prescribedWeight === 'number' &&
+                    Number.isFinite(s.prescribedWeight) &&
+                    s.prescribedWeight >= 0
+                      ? clampWorkoutWeight(
+                          s.prescribedWeight,
+                          s.prescribedUnit === 'lbs' ? 'lbs' : unit,
+                        )
+                      : undefined,
+                  prescribedReps:
+                    typeof s.prescribedReps === 'number' &&
+                    Number.isFinite(s.prescribedReps)
+                      ? clampWorkoutReps(s.prescribedReps)
+                      : undefined,
+                  prescribedRpe:
+                    typeof s.prescribedRpe === 'number' &&
+                    Number.isFinite(s.prescribedRpe)
+                      ? Math.min(10, Math.max(1, s.prescribedRpe))
+                      : undefined,
+                };
+              }),
+            })),
         };
 
+        sanitizedForXp = sanitizedWorkout;
         const nextWorkouts = [...state.workouts, sanitizedWorkout];
         const nextProfile = generateLifterTwinProfile(nextWorkouts, state.profile?.unit || 'kg');
 
@@ -2288,6 +2727,7 @@ export const useAppStore = create<AppState>()(
         const updatedDecisions = { ...state.trainingDecisions };
         let updatedLedger = [...state.decisionsLedgerHistory];
 
+        const decisionGeneratedFor = new Set<string>();
         for (const ex of sanitizedWorkout.exercises) {
           const cleanExName = ex.name.trim().toLowerCase();
           const decisionKey = Object.keys(updatedDecisions).find(
@@ -2296,17 +2736,32 @@ export const useAppStore = create<AppState>()(
           const decision = decisionKey ? updatedDecisions[decisionKey] : undefined;
           const validSets = ex.sets.filter((s) => s.reps > 0 && !s.isWarmup && isSetCompleted(s));
 
-          if (decision && validSets.length > 0) {
+          // FUNC-25 merge semantics: a session older than the
+          // current decision must not evaluate/overwrite it (a
+          // retrospective log predating the decision is history,
+          // not its outcome). A session on/after the decision date
+          // is its outcome, whenever it was entered.
+          const sessionPredatesDecision =
+            !!decision &&
+            sanitizedWorkout.date < normalizeDateToLocalDay(decision.date || sanitizedWorkout.date);
+          if (decision && validSets.length > 0 && !sessionPredatesDecision) {
             const isBW = isBodyweightExercise(ex.name);
             const setsWithNumericWeight = validSets.filter(
               (s) => typeof s.weight === 'number' && Number.isFinite(s.weight)
             );
+            // FUNC-17: compare top set in canonical kg — raw comparison
+            // ranked 100 lbs above 60 kg. Recorded weight is expressed
+            // in the decision's unit (legacy unitless decisions: the
+            // current profile unit, matching old behavior).
+            const inKg = (s: (typeof validSets)[number]) =>
+              convertWeight(s.weight!, s.unit || 'kg', 'kg');
             const topSet = setsWithNumericWeight.length > 0
-              ? setsWithNumericWeight.reduce((prev, curr) => (curr.weight! >= prev.weight! ? curr : prev), setsWithNumericWeight[0])
+              ? setsWithNumericWeight.reduce((prev, curr) => (inKg(curr) >= inKg(prev) ? curr : prev), setsWithNumericWeight[0])
               : validSets.reduce((prev, curr) => (curr.reps >= prev.reps ? curr : prev), validSets[0]);
 
+            const decisionUnit = decision.unit ?? state.profile?.unit ?? 'kg';
             const recordedWeight = typeof topSet.weight === 'number' && Number.isFinite(topSet.weight)
-              ? topSet.weight
+              ? Math.round(convertWeight(topSet.weight, topSet.unit || 'kg', decisionUnit) * 10) / 10
               : (isBW ? 0 : undefined);
 
             // Only sets with a LOGGED Rpe count toward actual effort —
@@ -2342,15 +2797,25 @@ export const useAppStore = create<AppState>()(
             ].slice(0, 50);
           }
 
-          // Generate next pending training decision with updated history
-          const nextDecision = generateTrainingDecision(
+          // Generate next pending training decision with updated
+          // history. FUNC-25: only from a session with valid sets
+          // that does not predate the current decision, and once
+          // per exercise even with duplicate blocks.
+          const decisionNameKey = ex.name.trim().toLowerCase();
+          const nextDecision =
+            validSets.length > 0 &&
+            !sessionPredatesDecision &&
+            !decisionGeneratedFor.has(decisionNameKey)
+              ? generateTrainingDecision(
             ex.name,
             nextWorkouts,
             state.profile?.unit || 'kg',
             8.0,
-            state.goals
-          );
+                  state.goals
+                )
+              : null;
           if (nextDecision) {
+            decisionGeneratedFor.add(decisionNameKey);
             updatedDecisions[ex.name] = nextDecision;
             updatedLedger = [
               nextDecision,
@@ -2383,8 +2848,8 @@ export const useAppStore = create<AppState>()(
           workout.requestHold === true ||
           workout.athleteFlags?.requestHold === true;
 
-        for (let exIndex = 0; exIndex < workout.exercises.length; exIndex++) {
-          const ex = workout.exercises[exIndex];
+        for (let exIndex = 0; exIndex < sanitizedWorkout.exercises.length; exIndex++) {
+          const ex = sanitizedWorkout.exercises[exIndex];
           if (!ex || !ex.name) continue;
 
           // Target Planned Exercise Resolution:
@@ -2508,7 +2973,7 @@ export const useAppStore = create<AppState>()(
               }
             : null;
 
-          const sameCanonicalCount = workout.exercises.filter(
+          const sameCanonicalCount = sanitizedWorkout.exercises.filter(
             (e) => e && canonicalizeExerciseName(e.name) === canonicalizeExerciseName(ex.name)
           ).length;
           const sessionIndex = sameCanonicalCount > 1 ? exIndex : undefined;
@@ -2597,13 +3062,13 @@ export const useAppStore = create<AppState>()(
           lifterProfile: nextProfile,
           trainingDecisions: updatedDecisions,
           decisionsLedgerHistory: updatedLedger,
-          policyDecisionRecords: updatedPolicyRecords,
+          policyDecisionRecords: prunePolicyDecisionRecords(updatedPolicyRecords),
           policyDecisionsLedgerHistory: updatedPolicyHistory,
         };
         });
         // Award XP for the workout (idempotent — no double-counting on re-save).
         // Done outside set() so the XP ledger update is a separate, safe write.
-        if (workout?.id && xpForWorkout(workout) > 0) {
+        if (sanitizedForXp && xpForWorkout(sanitizedForXp) > 0) {
           get().awardXpEvents([{ id: xpEventId('workout', workout.id), type: 'workout' }]);
         }
         // Run coach engine: stall detection + readiness update (best-effort).
@@ -2618,15 +3083,28 @@ export const useAppStore = create<AppState>()(
         // never leave Today showing pre-save counts. Cheap (pure
         // recompute, counts only) and idempotent.
         get().refreshAthleteModel();
+        // PERF-3: a finished workout is a critical write — flush the
+        // debounced persist now instead of waiting out the timer.
+        flushMainStorePersist();
       },
       deleteWorkout: (id) => {
         const target = get().workouts.find((w) => w.id === id);
+        // FUNC-57: missing target — no tombstone, no derived churn.
+        if (!target) return;
+        const exerciseNames = (target.exercises || []).map((e) => e.name);
         set((state) => {
           const nextWorkouts = state.workouts.filter(w => w.id !== id);
           const nextProfile = generateLifterTwinProfile(nextWorkouts, state.profile?.unit || 'kg');
           return {
             workouts: nextWorkouts,
             lifterProfile: nextProfile,
+            // FUNC-57: decisions/policy derived from this session
+            // are regenerated/pruned against remaining history.
+            ...recomputeDerivedDecisions(
+              { ...state, workouts: nextWorkouts },
+              exerciseNames,
+              id,
+            ),
             // Tombstone so a stale server copy can't resurrect it (QA4-001);
             // the S1/S2 deletion stamp rides along via the §10 deletion API.
             ...applyDeletionToState(state, 'workouts', [id]),
@@ -2635,9 +3113,12 @@ export const useAppStore = create<AppState>()(
         // QA-hardening R1: the deleted session may have minted PRs —
         // re-base the derived records on the history that remains, or
         // the Library keeps showing a PR with no history behind it.
-        if (target) {
-          get().reconcileDerivedPRs((target.exercises || []).map((e) => e.name));
-        }
+        get().reconcileDerivedPRs(exerciseNames);
+        // FUNC-57: streak/model/coach are functions of history —
+        // refresh them here, not only on addWorkout.
+        get().refreshStreak();
+        get().refreshAthleteModel();
+        get().processCoachingAfterWorkout({ recordReadiness: false });
       },
       reconcileDerivedPRs: (exerciseNames) => {
         const state = get();
@@ -2648,11 +3129,18 @@ export const useAppStore = create<AppState>()(
           bodyweightKg: state.profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG,
           userUnit: state.profile?.unit || 'kg',
         });
-        if (plan.create.length === 0 && plan.deleteIds.length === 0) return;
+        if (plan.create.length === 0 && plan.deleteIds.length === 0 && plan.update.length === 0) return;
         set((s) => {
           let deletedPrIds = s.deletedPrIds || [];
           let tombstoneStamps = s.tombstoneStamps;
           let prs = s.prs || [];
+          // FUNC-90/89: baseline/attribution reconciliation on kept records.
+          if (plan.update.length > 0) {
+            const byId = new Map(plan.update.map((u) => [u.id, u.fields]));
+            prs = prs.map((pr) =>
+              byId.has(pr.id) ? stampEditedRow({ ...pr, ...byId.get(pr.id) }) : pr,
+            );
+          }
           if (plan.deleteIds.length > 0) {
             const deleteSet = new Set(plan.deleteIds);
             prs = prs.filter((pr) => !deleteSet.has(pr.id));
@@ -2686,10 +3174,15 @@ export const useAppStore = create<AppState>()(
           // the next pull's newest-wins check deletes the restored
           // row again (and push filters it out) — Undo of an
           // already-synced deletion was silently undone by sync.
-          nextWorkouts.splice(Math.max(0, Math.min(index, nextWorkouts.length)), 0, stampEditedRow(workout));
+          nextWorkouts.splice(clampInsertIndex(index, nextWorkouts.length), 0, stampEditedRow(workout));
           return {
             workouts: nextWorkouts,
             lifterProfile: generateLifterTwinProfile(nextWorkouts, state.profile?.unit || 'kg'),
+            // FUNC-57: decisions regenerate from restored history.
+            ...recomputeDerivedDecisions(
+              { ...state, workouts: nextWorkouts },
+              (workout.exercises || []).map((e) => e.name),
+            ),
             // Undoing a deletion must also clear its tombstone (QA4-001),
             // or the next sync would delete the restored workout again.
             ...applyRestoreToState(state, 'workouts', [workout.id]),
@@ -2697,24 +3190,45 @@ export const useAppStore = create<AppState>()(
         });
         // QA-hardening R1: restore the PRs the deletion recomputed away.
         get().reconcileDerivedPRs((workout.exercises || []).map((e) => e.name));
+        // FUNC-57: derived refresh (see deleteWorkout).
+        get().refreshStreak();
+        get().refreshAthleteModel();
+        get().processCoachingAfterWorkout({ recordReadiness: false });
       },
       updateWorkout: (id, updated) => {
         const before = get().workouts.find((w) => w.id === id);
-        set((state) => ({
+        // FUNC-57: missing target is a true no-op.
+        if (!before) return;
+        const names = new Set<string>();
+        for (const e of before.exercises || []) if (e?.name) names.add(e.name);
+        for (const e of updated.exercises || []) if (e?.name) names.add(e.name);
+        set((state) => {
           // Gauntlet DI-15: clamp/validate at the store boundary, exactly
           // like updateMeal / updatePR.
-          workouts: state.workouts.map(w => w.id === id ? stampEditedRow(sanitizeWorkoutUpdate(w, updated)) : w),
-        }));
+          const nextWorkouts = state.workouts.map(w => w.id === id ? stampEditedRow(sanitizeWorkoutUpdate(w, updated)) : w);
+          return {
+            workouts: nextWorkouts,
+            lifterProfile: generateLifterTwinProfile(nextWorkouts, state.profile?.unit || 'kg'),
+            // FUNC-57: decisions/policy anchored to the pre-edit
+            // session are regenerated/pruned.
+            ...recomputeDerivedDecisions(
+              { ...state, workouts: nextWorkouts },
+              [...names],
+              id,
+            ),
+          };
+        });
         // §23 (Phase 3.1): a set-level edit can mint or un-mint derived
         // PRs exactly like a delete can — reconcile the affected
         // exercises (old ∪ new names) against the new history, the
         // same recompute deleteWorkout/insertWorkoutAt already ran.
         // Before this, only the WorkoutPage editor's private planner
         // kept records honest; every other edit path left stale PRs.
-        const names = new Set<string>();
-        for (const e of before?.exercises || []) if (e?.name) names.add(e.name);
-        for (const e of updated.exercises || []) if (e?.name) names.add(e.name);
         if (names.size > 0) get().reconcileDerivedPRs([...names]);
+        // FUNC-57: derived refresh (see deleteWorkout).
+        get().refreshStreak();
+        get().refreshAthleteModel();
+        get().processCoachingAfterWorkout({ recordReadiness: false });
       },
 
       addMeal: (meal) => {
@@ -2724,35 +3238,69 @@ export const useAppStore = create<AppState>()(
         if (meal?.id && get().meals.some((m) => m.id === meal.id)) {
           return;
         }
+        // P3-C2: create-boundary validation, mirroring addWorkout —
+        // addMeal used to validate NOTHING (id-less / dateless /
+        // foods-not-an-array rows persisted and synced; absurd
+        // numerics survived until reload rewrote them). Invalid
+        // shape is a true no-op; food numerics clamp to the same
+        // caps update/persist apply (sanitizeFoodItem), so what is
+        // stored is what reload keeps. Entry surfaces reject absurd
+        // quantities with a toast before this backstop.
+        if (!meal?.id || typeof meal.id !== 'string') return;
+        const normalizedDate = normalizeDateToLocalDay(meal.date);
+        if (!isValidEntryDate(normalizedDate)) return;
+        if (!Array.isArray(meal.foods)) return;
+        const cleanFoods = meal.foods
+          .filter((f) => f && typeof f.name === 'string' && f.name.trim())
+          .map((f) => sanitizeFoodItem(f));
+        if (meal.foods.length > 0 && cleanFoods.length === 0) return;
+        const cleanMeal: MealEntry = {
+          ...meal,
+          name: typeof meal.name === 'string' && meal.name.trim() ? meal.name : 'Meal',
+          date: normalizedDate,
+          foods: cleanFoods,
+        };
         set((state) => ({
-          meals: [...state.meals, meal ? stampNewRow(meal) : meal],
+          meals: [...state.meals, stampNewRow(cleanMeal)],
           // Explicitly re-adding a meal clears its deletion tombstone.
-          deletedMealIds: meal?.id
-            ? (state.deletedMealIds || []).filter((d) => d !== meal.id)
-            : state.deletedMealIds,
+          deletedMealIds: (state.deletedMealIds || []).filter((d) => d !== meal.id),
         }));
-        if (meal?.id && xpForMeal(meal) > 0) {
+        if (xpForMeal(cleanMeal) > 0) {
           get().awardXpEvents([{ id: xpEventId('meal', meal.id), type: 'meal' }]);
         }
+        // P3-C4: a logged meal is a critical write like a finished
+        // workout — flush now so the save-time storage-health check
+        // (getPersistSaveFailed) reads the real outcome, not a
+        // debounce-pending hope.
+        flushMainStorePersist();
       },
-      deleteMeal: (id) => set((state) => ({
-        meals: state.meals.filter(meal => meal.id !== id),
-        // Tombstone so a stale server copy can't resurrect it (QA4-001);
-        // the S1/S2 deletion stamp rides along via the §10 deletion API.
-        ...applyDeletionToState(state, 'meals', [id]),
-      })),
-      insertMealAt: (meal, index) => set((state) => {
-        if (state.meals.some((m) => m.id === meal.id)) return state;
-        const nextMeals = [...state.meals];
-        // §10 race fix: re-stamp the restore (see insertWorkoutAt).
-        nextMeals.splice(Math.max(0, Math.min(index, nextMeals.length)), 0, stampEditedRow(meal));
-        // Undoing a deletion must also clear its tombstone (QA4-001),
-        // or the next sync would delete the restored meal again.
-        return {
-          meals: nextMeals,
-          ...applyRestoreToState(state, 'meals', [meal.id]),
-        };
-      }),
+      deleteMeal: (id) => {
+        // FUNC-57: missing target — no tombstone.
+        if (!get().meals.some((meal) => meal.id === id)) return;
+        set((state) => ({
+          meals: state.meals.filter(meal => meal.id !== id),
+          // Tombstone so a stale server copy can't resurrect it (QA4-001);
+          // the S1/S2 deletion stamp rides along via the §10 deletion API.
+          ...applyDeletionToState(state, 'meals', [id]),
+        }));
+        // FUNC-57: meals count toward streak active days.
+        get().refreshStreak();
+      },
+      insertMealAt: (meal, index) => {
+        set((state) => {
+          if (state.meals.some((m) => m.id === meal.id)) return state;
+          const nextMeals = [...state.meals];
+          // §10 race fix: re-stamp the restore (see insertWorkoutAt).
+          nextMeals.splice(clampInsertIndex(index, nextMeals.length), 0, stampEditedRow(meal));
+          // Undoing a deletion must also clear its tombstone (QA4-001),
+          // or the next sync would delete the restored meal again.
+          return {
+            meals: nextMeals,
+            ...applyRestoreToState(state, 'meals', [meal.id]),
+          };
+        });
+        get().refreshStreak();
+      },
       restoreFoodToMeal: (mealSnapshot, mealIndex, foodIndex) => set((state) => {
         const food = mealSnapshot.foods[foodIndex];
         if (!food) return state;
@@ -2761,7 +3309,7 @@ export const useAppStore = create<AppState>()(
           const nextMeals = state.meals.map((meal, i) => {
             if (i !== existingIdx) return meal;
             const foods = [...meal.foods];
-            foods.splice(Math.min(foodIndex, foods.length), 0, food);
+            foods.splice(clampInsertIndex(foodIndex, foods.length), 0, food);
             // Stamp the edit, mirroring deleteFoodFromMeal.
             return stampEditedRow({ ...meal, foods });
           });
@@ -2774,17 +3322,37 @@ export const useAppStore = create<AppState>()(
         // removed the whole meal — restore the snapshot in place.
         // §10 race fix: re-stamp the resurrection (see insertWorkoutAt).
         const nextMeals = [...state.meals];
-        nextMeals.splice(Math.max(0, Math.min(mealIndex, nextMeals.length)), 0, stampEditedRow(mealSnapshot));
+        nextMeals.splice(clampInsertIndex(mealIndex, nextMeals.length), 0, stampEditedRow(mealSnapshot));
         return {
           meals: nextMeals,
           ...applyRestoreToState(state, 'meals', [mealSnapshot.id]),
         };
       }),
-      updateMeal: (id, updated) => set((state) => ({
-        // Gauntlet DI-15: clamp/validate at the store boundary.
-        meals: state.meals.map(meal => meal.id === id ? stampEditedRow(sanitizeMealUpdate(meal, updated)) : meal),
-      })),
-      deleteFoodFromMeal: (mealId, foodIndex) => set((state) => {
+      updateMeal: (id, updated) => {
+        // FUNC-57: missing target is a true no-op.
+        if (!get().meals.some((meal) => meal.id === id)) return;
+        set((state) => ({
+          // Gauntlet DI-15: clamp/validate at the store boundary.
+          meals: state.meals.map(meal => meal.id === id ? stampEditedRow(sanitizeMealUpdate(meal, updated)) : meal),
+        }));
+        get().refreshStreak();
+        // P3-C4: flush so the save-time health check reads reality.
+        flushMainStorePersist();
+      },
+      deleteFoodFromMeal: (mealId, foodIndex) => {
+        // FUNC-57: missing meal / invalid index — no-op (the old
+        // path also swept up unrelated pre-existing empty meals
+        // and tombstoned them).
+        const targetMeal = get().meals.find((meal) => meal.id === mealId);
+        if (
+          !targetMeal ||
+          !Number.isInteger(foodIndex) ||
+          foodIndex < 0 ||
+          foodIndex >= targetMeal.foods.length
+        ) {
+          return;
+        }
+        set((state) => {
         const nextMeals = state.meals
           .map((meal) => {
             if (meal.id !== mealId) return meal;
@@ -2794,7 +3362,7 @@ export const useAppStore = create<AppState>()(
               foods: nextFoods,
             });
           })
-          .filter((meal) => meal.foods.length > 0);
+          .filter((meal) => meal.id !== mealId || meal.foods.length > 0);
         // Removing a meal's last food deletes the meal itself — tombstone
         // it too, or the next sync pull resurrects the emptied meal.
         const removedIds = state.meals
@@ -2808,7 +3376,9 @@ export const useAppStore = create<AppState>()(
             ? applyDeletionToState(state, 'meals', removedIds)
             : {}),
         };
-      }),
+        });
+        get().refreshStreak();
+      },
 
       copyMealsFromDate: (sourceDate, targetDate) => {
         const tgt = targetDate || getLocalTodayStr();
@@ -2856,11 +3426,43 @@ export const useAppStore = create<AppState>()(
           if (!goals) return { macroGoals: null };
           const activityLevel = state.trainingProfile?.activityLevel;
           const stamped = stampMacroGoals(goals, source, state.profile, activityLevel);
-          const enforced = enforceUnknownAgeMacroGoals(
+          // P3-K1 (Batch 15): minor / unknown-age profile with
+          // placeholder body stats — there is no honest maintenance
+          // figure to clamp to, so a calorie-target write is BLOCKED
+          // (stored goals untouched, read-back returns them) instead
+          // of passing through unclamped via the skip-stats path.
+          // Gram-only writes that keep the stored calorie target are
+          // not calorie-target writes and still land. The refusal is
+          // diagnostics-logged (N3), never silent; UI surfaces
+          // pre-check the same predicate to explain it honestly.
+          if (
+            calorieTargetWriteBlocked(state.profile) &&
+            (!state.macroGoals || stamped.calories !== state.macroGoals.calories)
+          ) {
+            stored = state.macroGoals;
+            return {
+              goalDiagnostics: appendGoalDiagnostic(state.goalDiagnostics, {
+                at: new Date().toISOString(),
+                kind: 'safety-clamp',
+                beforeKcal: stamped.calories,
+                afterKcal: state.macroGoals?.calories,
+                reason: 'needs-body-stats',
+              }),
+            };
+          }
+          const clamped = enforceUnknownAgeMacroGoals(
             enforceMinorMacroGoals(stamped, state.profile, activityLevel),
             state.profile,
             activityLevel
           );
+          // P4-K1S (Batch 17): gram-only writes for a minor /
+          // unknown-age profile are reconciled — maintenance
+          // calories with near-zero carbs/fat is a hidden deficit
+          // prescribed through the gram cards.
+          const enforced =
+            clamped && isMinorOrUnknownAge(state.profile)
+              ? reconcileGramGoals(clamped)
+              : clamped;
           stored = enforced;
           if (!enforced || enforced.calories === stamped.calories) {
             return { macroGoals: enforced };
@@ -2904,12 +3506,18 @@ export const useAppStore = create<AppState>()(
           ...applyDeletionToState(afterUndelete, 'body_metrics', replacedIds),
         };
       }),
-      deleteBodyMetric: (id) => set((state) => ({
-        bodyMetrics: state.bodyMetrics.filter(m => m.id !== id),
-        // Tombstone so a stale server copy can't resurrect it (QA4-001).
-        // The S1/S2 deletion stamp rides along via the §10 deletion API.
-        ...applyDeletionToState(state, 'body_metrics', [id]),
-      })),
+      deleteBodyMetric: (id) => {
+        // FUNC-57: missing target — no tombstone.
+        if (!get().bodyMetrics.some((m) => m.id === id)) return;
+        set((state) => ({
+          bodyMetrics: state.bodyMetrics.filter(m => m.id !== id),
+          // Tombstone so a stale server copy can't resurrect it (QA4-001).
+          // The S1/S2 deletion stamp rides along via the §10 deletion API.
+          ...applyDeletionToState(state, 'body_metrics', [id]),
+        }));
+        // FUNC-57: readiness/coach read body metrics.
+        get().processCoachingAfterWorkout({ recordReadiness: false });
+      },
       // Progress photos are downscaled (~800px JPEG) before storage; cap the
       // count so localStorage stays healthy. Persisted to their own key
       // (not the zustand blob) — see PROGRESS_PHOTOS_KEY.
@@ -2919,11 +3527,14 @@ export const useAppStore = create<AppState>()(
         set({ progressPhotos: next });
         return persisted;
       },
-      removeProgressPhoto: (id) => set((state) => {
-        const next = state.progressPhotos.filter(p => p.id !== id);
-        persistProgressPhotos(next);
-        return { progressPhotos: next };
-      }),
+      removeProgressPhoto: (id) => {
+        const next = get().progressPhotos.filter(p => p.id !== id);
+        // REL-11: report quota failure — a silently unpersisted
+        // removal resurrects the photo on reload.
+        const persisted = persistProgressPhotos(next);
+        set({ progressPhotos: next });
+        return persisted;
+      },
       updateBodyMetrics: (weightKg, heightCm, bodyFatPct, chestIn, waistIn, hipsIn, entryDate) => set((state) => {
         // P0-1/D1: the entry date is caller-supplied (the modal's date
         // field); it defaults to today for callers that don't pass one
@@ -2991,7 +3602,7 @@ export const useAppStore = create<AppState>()(
         };
       }),
 
-      addPlannedWorkout: (plan) => set((state) => {
+      addPlannedWorkout: (plan, opts) => set((state) => {
         // Never silently overwrite an existing plan: on a name collision,
         // auto-rename to "X (Copy)" / "X (Copy 2)" instead of deleting the original.
         const existingNames = new Set(state.plannedWorkouts.map(p => p.name.toLowerCase()));
@@ -3007,13 +3618,25 @@ export const useAppStore = create<AppState>()(
         const nextPlans = [finalPlan, ...state.plannedWorkouts.filter(p => p.id !== finalPlan.id)];
         const currentSched = state.weeklySchedule;
         const todayDay = getTodayDayOfWeek();
-        
+
+        // FUNC-32: adding a plan never rewrites the user's week by
+        // itself. Scheduling today (and the builtin-template refresh
+        // that rides with it) happens only on explicit scheduleToday
+        // intent — shared-plan "Save to my plans" must not replace
+        // today's scheduled workout.
+        if (!opts?.scheduleToday) {
+          return {
+            plannedWorkouts: nextPlans,
+            weeklySchedule: currentSched,
+            deletedPlanIds: state.deletedPlanIds.filter((d) => d !== finalPlan.id),
+          };
+        }
+
         // Base schedule or default
         const baseSchedule: WeeklySchedule = currentSched && Object.keys(currentSched).length > 0
           ? { ...currentSched }
           : buildDefaultWeeklySchedule(nextPlans, state.trainingProfile?.daysPerWeek || 4);
 
-        // Always set today's day to the newly created/added plan so the user immediately sees their plan on Home & Train!
         baseSchedule[todayDay] = {
           workoutPlanId: finalPlan.id,
           customTitle: finalPlan.name,
@@ -3041,7 +3664,10 @@ export const useAppStore = create<AppState>()(
         };
       }),
 
-      updatePlannedWorkout: (id, plan) => set((state) => {
+      updatePlannedWorkout: (id, plan) => {
+        // FUNC-57: missing target is a true no-op.
+        if (!get().plannedWorkouts.some((p) => p.id === id)) return;
+        set((state) => {
         // Gauntlet DI-15: clamp prescription numbers at the boundary.
         plan = sanitizePlannedWorkout(plan);
         const nextPlans = state.plannedWorkouts.map(p => p.id === id ? stampEditedRow(plan) : p);
@@ -3065,14 +3691,20 @@ export const useAppStore = create<AppState>()(
           plannedWorkouts: nextPlans,
           weeklySchedule: nextSchedule,
         };
-      }),
+        });
+        // FUNC-57: plan content feeds the athlete model.
+        get().refreshAthleteModel();
+      },
 
       clearDeletedPlanIds: (ids) => set((state) => ({
         deletedPlanIds: state.deletedPlanIds.filter((d) => !ids.includes(d)),
         tombstoneStamps: clearTombstoneStamps(state.tombstoneStamps, 'planned_workouts', ids),
       })),
 
-      deletePlannedWorkout: (id) => set((state) => {
+      deletePlannedWorkout: (id) => {
+        // FUNC-57: missing target — no tombstone, no schedule rewire.
+        if (!get().plannedWorkouts.some((p) => p.id === id)) return;
+        set((state) => {
         const nextPlans = state.plannedWorkouts.filter(p => p.id !== id);
         let nextSchedule = state.weeklySchedule;
         if (nextSchedule) {
@@ -3105,12 +3737,14 @@ export const useAppStore = create<AppState>()(
           // The S1/S2 deletion stamp rides along via the §10 deletion API.
           ...applyDeletionToState(state, 'planned_workouts', [id]),
         };
-      }),
+        });
+        get().refreshAthleteModel();
+      },
 
       restorePlannedWorkout: (plan, index, prevSchedule, prevDeletedPlanIds) => set((state) => {
         if (state.plannedWorkouts.some((p) => p.id === plan.id)) return state;
         const nextPlans = [...state.plannedWorkouts];
-        nextPlans.splice(Math.max(0, Math.min(index, nextPlans.length)), 0, plan);
+        nextPlans.splice(clampInsertIndex(index, nextPlans.length), 0, plan);
         return {
           plannedWorkouts: nextPlans,
           // deletePlannedWorkout rewired schedule refs to a fallback
@@ -3142,7 +3776,7 @@ export const useAppStore = create<AppState>()(
       addFavoriteFood: (food) => set((state) => ({
         favoriteFoods: [
           {
-            ...food,
+            ...sanitizeFavoriteFood(food),
             id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `fav_${Date.now()}`
           },
           ...state.favoriteFoods.filter(f => f.name.toLowerCase() !== food.name.toLowerCase())
@@ -3150,7 +3784,9 @@ export const useAppStore = create<AppState>()(
       })),
 
       updateFavoriteFood: (id, updated) => set((state) => ({
-        favoriteFoods: state.favoriteFoods.map((f) => (f.id === id ? { ...f, ...updated } : f)),
+        favoriteFoods: state.favoriteFoods.map((f) =>
+          f.id === id ? sanitizeFavoriteFood({ ...f, ...updated }) : f,
+        ),
       })),
 
       deleteFavoriteFood: (id) => set((state) => ({
@@ -3160,11 +3796,14 @@ export const useAppStore = create<AppState>()(
       clearAllFavoriteFoods: () => set({ favoriteFoods: [] }),
 
       addCustomFood: (food) => {
-        const created: CustomFood = {
+        // P4-C2P: custom-food numerics capped at create (same caps
+        // as favorite/persist) — the returned record is the capped
+        // one actually stored.
+        const created: CustomFood = sanitizeFavoriteFood({
           ...food,
           id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `custom_${Date.now()}`,
           createdAt: new Date().toISOString(),
-        };
+        });
         set((state) => ({
           // Same name (case-insensitive) replaces the older version —
           // "my dal" should evolve, not duplicate.
@@ -3179,7 +3818,9 @@ export const useAppStore = create<AppState>()(
       },
 
       updateCustomFood: (id, updated) => set((state) => ({
-        customFoods: state.customFoods.map((f) => (f.id === id ? { ...f, ...updated } : f)),
+        customFoods: state.customFoods.map((f) =>
+          f.id === id ? sanitizeFavoriteFood({ ...f, ...updated }) : f,
+        ),
       })),
 
       deleteCustomFood: (id) => set((state) => ({
@@ -3204,7 +3845,7 @@ export const useAppStore = create<AppState>()(
             return { favoriteFoods: state.favoriteFoods.filter(f => f.id !== existing.id) };
           } else {
             isAdded = true;
-            const newFav: FavoriteFood = {
+            const newFav: FavoriteFood = sanitizeFavoriteFood({
               id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `fav_${Date.now()}`,
               name: food.name,
               defaultQuantity: food.quantity,
@@ -3213,7 +3854,7 @@ export const useAppStore = create<AppState>()(
               proteinG: food.proteinG || 0,
               carbsG: food.carbsG || 0,
               fatG: food.fatG || 0,
-            };
+            });
             return { favoriteFoods: [newFav, ...state.favoriteFoods] };
           }
         });
@@ -3966,13 +4607,25 @@ export const useAppStore = create<AppState>()(
           if (!existing || existing.status !== 'pending') {
             return state;
           }
+          // FUNC-51: validate at the store boundary. 0 is a valid
+          // bodyweight override; negative/NaN/Infinity/huge is not.
+          const unit = existing.proposedPrescription.unit;
+          const maxWeight = unit === 'lbs' ? 1102 : 500;
+          const cw = override?.customWeight;
+          const cr = override?.customReps;
+          if (
+            (cw !== undefined && (!Number.isFinite(cw) || cw < 0 || cw > maxWeight)) ||
+            (cr !== undefined && (!Number.isFinite(cr) || cr < 1 || cr > 100))
+          ) {
+            return state;
+          }
 
           const updated: TrainingDecisionRecord = {
             ...existing,
             status: 'overridden',
             userOverride: {
-              customWeight: override?.customWeight,
-              customReps: override?.customReps,
+              customWeight: cw === undefined ? undefined : Math.round(cw * 10) / 10,
+              customReps: cr === undefined ? undefined : Math.floor(cr),
               overrideReason: override?.reason,
               overriddenAt: new Date().toISOString(),
             },
@@ -4202,57 +4855,26 @@ export const useAppStore = create<AppState>()(
       },
 
       clearAllData: (options?: { convergeOnly?: boolean }) => {
+        // FUNC-12: spread the shared fresh-history slate instead of
+        // hand-listing slices. The hand list omitted
+        // activeWorkoutDraft / weeklySchedule / goals / dailyCheckins
+        // / gymLogs / userPortionPreferences / customExerciseMuscles,
+        // so purgeLocalAppData removed the blob and the NEXT persist
+        // write re-serialized the previous user's draft + schedule
+        // from memory. buildFreshHistoryState is the single slate
+        // Start-fresh / logout / account-switch already share; the
+        // explicit fields below are the ones it deliberately leaves
+        // to callers. themeMode + notificationPreferences stay:
+        // device preferences, kept by every reset path by design.
         set({
+          ...buildFreshHistoryState(),
           profile: null,
-          prs: [],
-          workouts: [],
-          meals: [],
-          bodyMetrics: [],
           progressPhotos: [],
-          prTargets: {},
-          macroGoals: null,
-          autoRecalculateGoals: true,
-          goalRecalcPromptSeen: false,
-          goalDiagnostics: [],
-          plannedWorkouts: [],
-          deletedPlanIds: [],
-          deletedPrIds: [],
-          deletedWorkoutIds: [],
-          deletedMealIds: [],
-          deletedBodyMetricIds: [],
-          tombstoneStamps: {},
           uiPreferences: { ...DEFAULT_UI_PREFERENCES },
+          userMode: 'beginner',
           lastActiveTab: 'home',
           lastProgressSubTab: 'overview',
           lastTrainSubTab: 'plans',
-          favoriteFoods: DEFAULT_FAVORITE_FOODS,
-          customFoods: [],
-          mealDayKinds: {},
-          waterLogs: {},
-          waterBatches: {},
-          hydrationConfig: DEFAULT_HYDRATION_CONFIG,
-          creatineLogs: {},
-          creatineConfig: DEFAULT_CREATINE_CONFIG,
-          creatineSupply: DEFAULT_CREATINE_SUPPLY,
-          dayTypeOverrides: {},
-          trainingProfile: DEFAULT_AI_TRAINING_PROFILE,
-          trainingDecisions: {},
-          decisionsLedgerHistory: [],
-          lifterProfile: null,
-          athleteModel: null,
-          coachBlocks: getInitialCoachBlocksState(),
-          weeklyReviews: [],
-          xp: getInitialXpState(),
-          streak: getInitialStreakXState(),
-          challenges: getInitialChallengesXState(),
-          friendChallenges: getInitialFriendChallengesState(),
-          runProgram: null,
-          coach: getInitialCoachState(),
-          healthSummary: null,
-          healthConnectLastSyncedAt: null,
-          policyDecisionRecords: {},
-          policyDecisionsLedgerHistory: [],
-          policyDecisionApplications: [],
         });
         // Truly purge everything the app stored (see purgeLocalAppData).
         // Converge-only callers (purge broadcast from another tab)
@@ -4270,7 +4892,9 @@ export const useAppStore = create<AppState>()(
         // and stays follower; the broadcast steps it down instantly
         // where BroadcastChannel is available.
         try {
-          getTabLeaderGuard()?.takeOver();
+          // P3-N2 opt-out: disk was just purged; the fresh slate
+          // in memory is the truth, rehydrating would resurrect.
+          getTabLeaderGuard()?.takeOver({ skipPromotionHandler: true });
         } catch {
           // The guard must never break the reset.
         }
@@ -4315,42 +4939,46 @@ export const useAppStore = create<AppState>()(
         }
 
         if (options?.clearLocalData) {
+          // P2-F4: spread the canonical fresh-history slate, exactly
+          // like clearAllData — the hand list this replaces omitted
+          // activeWorkoutDraft / weeklySchedule / goals /
+          // dailyCheckins / gymLogs / tombstoneStamps /
+          // deletedWorkoutIds (and xp/streak/challenges/runProgram/
+          // portion prefs/custom muscles), so they survived in
+          // memory and the next set() re-persisted them under the
+          // next profile. The explicit fields are the ones the
+          // slate deliberately leaves to callers, mirroring
+          // clearAllData; themeMode + notificationPreferences stay
+          // (device preferences, kept by every reset path).
           set({
+            ...buildFreshHistoryState(),
             profile: null,
-            prs: [],
-            workouts: [],
-            meals: [],
-            bodyMetrics: [],
-            prTargets: {},
-            macroGoals: null,
-            autoRecalculateGoals: true,
-            goalRecalcPromptSeen: false,
-            goalDiagnostics: [],
-            plannedWorkouts: [],
-            favoriteFoods: DEFAULT_FAVORITE_FOODS,
-            customFoods: [],
-            mealDayKinds: {},
-            waterLogs: {},
-            waterBatches: {},
-            hydrationConfig: DEFAULT_HYDRATION_CONFIG,
-            creatineLogs: {},
-            creatineConfig: DEFAULT_CREATINE_CONFIG,
-            creatineSupply: DEFAULT_CREATINE_SUPPLY,
-            dayTypeOverrides: {},
-            trainingProfile: DEFAULT_AI_TRAINING_PROFILE,
-            trainingDecisions: {},
-            decisionsLedgerHistory: [],
-            lifterProfile: null,
-            athleteModel: null,
-            coachBlocks: getInitialCoachBlocksState(),
-            weeklyReviews: [],
-            policyDecisionRecords: {},
-            policyDecisionsLedgerHistory: [],
-            policyDecisionApplications: [],
+            progressPhotos: [],
+            uiPreferences: { ...DEFAULT_UI_PREFERENCES },
+            userMode: 'beginner',
+            lastActiveTab: 'home',
+            lastProgressSubTab: 'overview',
+            lastTrainSubTab: 'plans',
           });
+          // PERF-3: cancel the pending debounced write so it cannot
+          // recreate the blob this logout just removed.
+          cancelMainStorePersist();
           if (typeof window !== 'undefined') {
             try {
               localStorage.removeItem('ascend_store');
+              // Live-data mirrors outside the blob: photos load
+              // synchronously at store creation and the legacy
+              // mirrors feed disaster recovery, so leaving them
+              // resurrects the cleared user on next boot. The
+              // retained-history ARCHIVE is deliberately untouched
+              // (pinned behaviour: this action never archives and
+              // never deletes a previous archive; the full purge
+              // paths — clearAllData / account deletion — own that).
+              localStorage.removeItem(PROGRESS_PHOTOS_KEY);
+              localStorage.removeItem('ascend_workouts');
+              localStorage.removeItem('ascend_prs');
+              localStorage.removeItem('ascend_meals');
+              localStorage.removeItem('ascend_custom_barcodes');
             } catch {}
           }
           return;
@@ -4494,6 +5122,8 @@ export const useAppStore = create<AppState>()(
           heightSource: 'default',
           unit: 'kg',
           dietPreference: 'non_vegetarian',
+          // P3-P1: seeded, unanswered — safe suggestion pool.
+          dietPreferenceSource: 'default',
           createdAt: new Date().toISOString(),
           goals: [...DEFAULT_GOALS],
           userMode: 'beginner',
@@ -4518,9 +5148,16 @@ export const useAppStore = create<AppState>()(
 
       // FND-06: restore the Start-fresh archive over the current live
       // state (the user confirms first, in Settings → Data & Account).
-      // Store fields go through importAllData's validated path; photos
-      // and barcodes — which importAllData does not carry — are
-      // restored to their keys directly, mirroring importFullBackupJSON.
+      // Store fields go through importAllData's validated path; the
+      // side slices importAllData does not carry (photos, barcodes,
+      // coach chat, Form Coach, AI-report log) go through the shared
+      // restoreBackupSideData, exactly like a backup-file restore.
+      // P4-M2A (Batch 17): this used to hand-restore only photos +
+      // barcodes, silently leaving the CURRENT coach chat / Form
+      // Coach sessions in place over the archived history — and an
+      // archived empty chat must replace (no resurrection). Archive
+      // creation (archiveRetainedHistory → buildFullBackup) already
+      // includes those slices, explicitly empty when absent.
       // The archive itself is kept, so a restore is repeatable.
       restoreArchivedHistory: () => {
         if (typeof window === 'undefined') return false;
@@ -4539,26 +5176,11 @@ export const useAppStore = create<AppState>()(
           // is derived from profile presence, and the archive
           // carries the profile it was written with, so a restore
           // lands exactly as onboarded as the archive was.
-          if (Array.isArray(parsed.progressPhotos)) {
-            const valid = parsed.progressPhotos
-              .filter(
-                (p: any) =>
-                  p &&
-                  typeof p === 'object' &&
-                  typeof p.id === 'string' &&
-                  typeof p.dataUrl === 'string' &&
-                  p.dataUrl.startsWith('data:image/')
-              )
-              .slice(0, 24);
-            try {
-              localStorage.setItem(PROGRESS_PHOTOS_KEY, JSON.stringify(valid));
-            } catch {}
-            set({ progressPhotos: valid });
-          }
-          if (parsed.customBarcodes && typeof parsed.customBarcodes === 'object') {
-            try {
-              localStorage.setItem('ascend_custom_barcodes', JSON.stringify(parsed.customBarcodes));
-            } catch {}
+          // Shallow copy: restoreBackupSideData deletes the side
+          // keys it consumes, and `parsed` must stay whole.
+          if (!restoreBackupSideData({ ...parsed })) {
+            // REL-11: caller surfaces this instead of full success.
+            lastImportPhotosPersistFailed = true;
           }
           return true;
         } catch {
@@ -4575,7 +5197,28 @@ export const useAppStore = create<AppState>()(
           // to "restore" successfully). Partial imports carrying at
           // least one recognized field still apply.
           if (!isRecognizedBackupData(data)) return false;
+          // FUNC-27: a backup from a NEWER app version may carry
+          // shapes this build cannot render — reject it honestly
+          // instead of importing a crash loop. Backup versions are
+          // '2.0.0'-style; anything past major 2 is from the future.
+          if (
+            typeof data.version === 'string' &&
+            Number.parseInt(data.version, 10) > 2
+          ) {
+            return false;
+          }
+          // FUNC-27: shape-sanitize every slice before anything is
+          // applied. Corrupt rows (meal.foods: "x", workouts: {},
+          // NaN macro goals…) used to restore verbatim, persist,
+          // and crash rendering on every load. Now they are dropped
+          // or repaired here, counted, and reported to the user via
+          // getLastImportSkippedCount(); the rest of the backup
+          // still restores.
+          const sanitizedImport = sanitizeStateSlices(data);
+          data = sanitizedImport.state;
+          lastImportSanitizeReport = sanitizedImport.report;
           lastImportNormalizedCount = 0;
+          lastImportPhotosPersistFailed = false;
           // Gauntlet R4: an import replaces every slice the backup
           // carries, with no undo. Archive the current state first so
           // Settings → Restore archived can undo the import. Gated on
@@ -4639,6 +5282,20 @@ export const useAppStore = create<AppState>()(
             importNormalizedCount += deduped.normalizedCount;
             normalizedBodyMetrics = deduped.rows;
           }
+
+          // FUNC-44: stamp policy for restored rows. A user restore
+          // re-stamps "now" (newest intent); disaster recovery
+          // (preserveStamps) keeps each row's own valid stamp and
+          // drops invalid ones to stamp-less (the push gate then
+          // skips rows the server already holds newer).
+          const preserveStamps = opts?.preserveStamps === true;
+          const importStamp = (row: any): { updatedAt: string | undefined } => {
+            if (!preserveStamps) return { updatedAt: new Date().toISOString() };
+            return typeof row?.updatedAt === 'string' &&
+              Number.isFinite(Date.parse(row.updatedAt))
+              ? { updatedAt: row.updatedAt }
+              : { updatedAt: undefined };
+          };
 
           // Validate profile data before merging into store — only allow
           // well-formed fields with correct types to prevent injection of
@@ -4714,6 +5371,30 @@ export const useAppStore = create<AppState>()(
                         ? data.profile.age
                         : undefined,
                     unit: data.profile.unit === 'kg' || data.profile.unit === 'lbs' ? data.profile.unit : undefined,
+                    // FUNC-28: DOB + provenance + avatar were dropped
+                    // by validation — DOB loss re-triggered the macro
+                    // clamp on the restored profile.
+                    dateOfBirth:
+                      typeof data.profile.dateOfBirth === 'string' &&
+                      isValidEntryDate(data.profile.dateOfBirth)
+                        ? data.profile.dateOfBirth
+                        : undefined,
+                    bodyweightSource:
+                      data.profile.bodyweightSource === 'user' ||
+                      data.profile.bodyweightSource === 'default'
+                        ? data.profile.bodyweightSource
+                        : undefined,
+                    heightSource:
+                      data.profile.heightSource === 'user' ||
+                      data.profile.heightSource === 'default'
+                        ? data.profile.heightSource
+                        : undefined,
+                    avatar:
+                      typeof data.profile.avatar === 'string' &&
+                      data.profile.avatar.startsWith('data:image/') &&
+                      data.profile.avatar.length <= 2_000_000
+                        ? data.profile.avatar
+                        : undefined,
                     // QA4A-009: dietPreference was missing from the
                     // validated profile — a backup restore silently lost
                     // it. Validate against the DietPreference literals,
@@ -4724,6 +5405,13 @@ export const useAppStore = create<AppState>()(
                       data.profile.dietPreference === 'non_vegetarian' ||
                       data.profile.dietPreference === 'vegan'
                         ? data.profile.dietPreference
+                        : undefined,
+                    // P3-P1: diet provenance survives restore too —
+                    // a restored seeded default stays unanswered.
+                    dietPreferenceSource:
+                      data.profile.dietPreferenceSource === 'user' ||
+                      data.profile.dietPreferenceSource === 'default'
+                        ? data.profile.dietPreferenceSource
                         : undefined,
                     goals: Array.isArray(data.profile.goals)
                       ? data.profile.goals.filter(
@@ -4741,7 +5429,8 @@ export const useAppStore = create<AppState>()(
                         : new Date().toISOString(),
                     // A restore is the user's newest intent — stamp it so
                     // sync's last-write-wins doesn't undo it (QA4A-001).
-                    updatedAt: new Date().toISOString(),
+                    // FUNC-44: disaster recovery keeps the snapshot stamp.
+                    ...importStamp(data.profile),
                   }
                 : state.profile;
             return {
@@ -4750,12 +5439,12 @@ export const useAppStore = create<AppState>()(
               // R1/DI-08: a restore is the user's newest intent (same
               // rule as the profile stamp above) — stamp every
               // imported row so sync doesn't undo the restore.
-              ? normalizedPrs.map((e: any) => (e && typeof e === 'object' ? { ...e, updatedAt: new Date().toISOString() } : e))
+              ? normalizedPrs.map((e: any) => (e && typeof e === 'object' ? { ...e, ...importStamp(e) } : e))
               : state.prs,
             workouts: normalizedWorkouts
               ? normalizedWorkouts.map((w: any) => ({
                   ...w,
-                  updatedAt: new Date().toISOString(),
+                  ...importStamp(w),
                   exercises: Array.isArray(w.exercises)
                     ? w.exercises.map((ex: any) => ({
                         ...ex,
@@ -4783,7 +5472,7 @@ export const useAppStore = create<AppState>()(
                 }))
               : state.workouts,
             meals: normalizedMeals
-              ? normalizedMeals.map((e: any) => (e && typeof e === 'object' ? { ...e, updatedAt: new Date().toISOString() } : e))
+              ? normalizedMeals.map((e: any) => (e && typeof e === 'object' ? { ...e, ...importStamp(e) } : e))
               : state.meals,
             // F12 (preview-fix) + gauntlet DI-07: restore must not
             // bypass the entry-date rule. Dates were normalized above
@@ -4794,19 +5483,47 @@ export const useAppStore = create<AppState>()(
                   m && typeof m === 'object'
                     ? {
                         ...m,
-                        updatedAt: new Date().toISOString(),
+                        ...importStamp(m),
                       }
                     : m,
                 )
               : state.bodyMetrics,
-            prTargets: data.prTargets || state.prTargets,
-            macroGoals: data.macroGoals !== undefined ? data.macroGoals : state.macroGoals,
+            // P4-C2P: restored PR targets capped like setPRTarget;
+            // junk entries dropped, never stored verbatim.
+            prTargets: (() => {
+              if (!data.prTargets || typeof data.prTargets !== 'object') {
+                return state.prTargets;
+              }
+              const restored: Record<string, number> = {};
+              for (const [exercise, target] of Object.entries(data.prTargets)) {
+                if (
+                  typeof target === 'number' &&
+                  Number.isFinite(target) &&
+                  target > 0
+                ) {
+                  restored[exercise] = clampWorkoutWeight(target, 'kg');
+                }
+              }
+              return restored;
+            })(),
+            // P4-K1S (Batch 17): a restored deficit target must not
+            // land verbatim on a minor/unknown-age profile — the
+            // backup's own validated profile (or the kept current
+            // one) governs: clamp to maintenance with real stats,
+            // blocked (null) without. Applies whether the goals
+            // came from the backup or were already on device.
+            macroGoals: enforceStoredMacroGoals(
+              data.macroGoals !== undefined ? data.macroGoals : state.macroGoals,
+              validatedProfile || state.profile,
+              data.trainingProfile?.activityLevel ??
+                state.trainingProfile?.activityLevel,
+            ),
             theme: restoredThemeMode
               ? resolveTheme(restoredThemeMode, systemThemeNow())
               : state.theme,
             themeMode: restoredThemeMode ?? state.themeMode,
             plannedWorkouts: Array.isArray(data.plannedWorkouts)
-              ? data.plannedWorkouts.map((e: any) => (e && typeof e === 'object' ? { ...e, updatedAt: new Date().toISOString() } : e))
+              ? data.plannedWorkouts.map((e: any) => (e && typeof e === 'object' ? { ...e, ...importStamp(e) } : e))
               : state.plannedWorkouts,
             deletedPlanIds: restoredTombstones(state.deletedPlanIds, data.deletedPlanIds, data.plannedWorkouts),
             deletedPrIds: restoredTombstones(state.deletedPrIds, data.deletedPrIds, data.prs),
@@ -4816,7 +5533,11 @@ export const useAppStore = create<AppState>()(
             favoriteFoods: Array.isArray(data.favoriteFoods) ? data.favoriteFoods : state.favoriteFoods,
             customFoods: (() => {
               if (!Array.isArray(data.customFoods)) return state.customFoods;
-              const num = (v: any) => (typeof v === 'number' && !isNaN(v) && v >= 0 ? v : 0);
+              // P4-C2P: same food caps as create/persist.
+              const num = (v: any, max: number) =>
+                typeof v === 'number' && Number.isFinite(v) && v >= 0
+                  ? Math.min(max, v)
+                  : 0;
               return data.customFoods
                 .filter(
                   (f: any) =>
@@ -4830,13 +5551,15 @@ export const useAppStore = create<AppState>()(
                 .map((f: any) => ({
                   id: f.id,
                   name: f.name.trim().slice(0, 120),
-                  calories: num(f.calories),
-                  proteinG: num(f.proteinG),
-                  carbsG: num(f.carbsG),
-                  fatG: num(f.fatG),
+                  calories: num(f.calories, 10000),
+                  proteinG: num(f.proteinG, 2000),
+                  carbsG: num(f.carbsG, 2000),
+                  fatG: num(f.fatG, 2000),
                   defaultQuantity:
-                    typeof f.defaultQuantity === 'number' && f.defaultQuantity > 0
-                      ? f.defaultQuantity
+                    typeof f.defaultQuantity === 'number' &&
+                    Number.isFinite(f.defaultQuantity) &&
+                    f.defaultQuantity > 0
+                      ? Math.min(100000, f.defaultQuantity)
                       : undefined,
                   unit: typeof f.unit === 'string' ? f.unit.slice(0, 20) : 'g',
                   baseFoodKey: typeof f.baseFoodKey === 'string' ? f.baseFoodKey : undefined,
@@ -4968,9 +5691,22 @@ export const useAppStore = create<AppState>()(
             // Backups from the unified exporter carry these; older backups
             // silently defaulted them, losing the user's schedule prefs,
             // customization toggles and progress photos on restore.
+            // P3-N6: restore REPLACES (the confirm copy says so) — the
+            // backup's prefs over product defaults, validated, never
+            // merged over the current device's prefs (a pref the
+            // backup turned off / never had used to survive restore).
+            // Absent slice (old backup) keeps current, like every
+            // other slice here.
             uiPreferences:
               data.uiPreferences && typeof data.uiPreferences === 'object'
-                ? { ...state.uiPreferences, ...data.uiPreferences }
+                ? (sanitizeUiPreferences(
+                    data.uiPreferences,
+                    Boolean(
+                      data.profile ||
+                        (Array.isArray(data.workouts) && data.workouts.length > 0) ||
+                        (Array.isArray(data.meals) && data.meals.length > 0),
+                    ),
+                  ) as unknown as UiPreferences)
                 : state.uiPreferences,
             customExerciseMuscles: (() => {
               if (!data.customExerciseMuscles || typeof data.customExerciseMuscles !== 'object') {
@@ -4987,13 +5723,58 @@ export const useAppStore = create<AppState>()(
                   restored[name.toLowerCase()] = muscle as LibraryMuscleGroup;
                 }
               }
-              registerCustomExerciseMuscles(restored);
-              return { ...state.customExerciseMuscles, ...restored };
+              // P3-N6: replace, don't merge — muscles/check-ins the
+              // backup does not carry must not survive a restore the
+              // user confirmed as replacing current data. Registry
+              // replaced too, or removed customs keep classifying
+              // in-session. Absent slice keeps current (old backups).
+              replaceCustomExerciseMuscles(restored);
+              return restored;
             })(),
             dailyCheckins:
               data.dailyCheckins && typeof data.dailyCheckins === 'object'
-                ? { ...state.dailyCheckins, ...data.dailyCheckins }
+                ? { ...data.dailyCheckins }
                 : state.dailyCheckins,
+            // FUNC-28: coach was exported but never restored.
+            coach:
+              data.coach && typeof data.coach === 'object' && !Array.isArray(data.coach)
+                ? { ...getInitialCoachState(), ...data.coach }
+                : state.coach,
+            // FUNC-28: slices added to the backup field list.
+            autoRecalculateGoals:
+              typeof data.autoRecalculateGoals === 'boolean'
+                ? data.autoRecalculateGoals
+                : state.autoRecalculateGoals,
+            goalRecalcPromptSeen:
+              typeof data.goalRecalcPromptSeen === 'boolean'
+                ? data.goalRecalcPromptSeen
+                : state.goalRecalcPromptSeen,
+            goalDiagnostics: Array.isArray(data.goalDiagnostics)
+              ? data.goalDiagnostics.filter(
+                  (d: any) => d && typeof d === 'object' && !Array.isArray(d)
+                )
+              : state.goalDiagnostics,
+            tombstoneStamps:
+              data.tombstoneStamps &&
+              typeof data.tombstoneStamps === 'object' &&
+              !Array.isArray(data.tombstoneStamps)
+                ? (Object.fromEntries(
+                    Object.entries(data.tombstoneStamps).filter(
+                      ([, v]) => typeof v === 'string'
+                    )
+                  ) as Record<string, string>)
+                : state.tombstoneStamps,
+            // FUNC-61: a restore replaces the draft slot too — the
+            // backup's draft (already shape/timestamp-sanitized)
+            // or NONE. Keeping the current draft across a restore
+            // resurrects a session from the pre-restore account/
+            // history over the restored state.
+            activeWorkoutDraft:
+              data.activeWorkoutDraft &&
+              typeof data.activeWorkoutDraft === 'object' &&
+              Array.isArray(data.activeWorkoutDraft.exercises)
+                ? data.activeWorkoutDraft
+                : null,
             friendChallenges:
               data.friendChallenges !== undefined
                 ? sanitizeFriendChallengesState(data.friendChallenges)
@@ -5076,7 +5857,12 @@ export const useAppStore = create<AppState>()(
                     p.dataUrl.startsWith('data:image/')
                 )
                 .slice(0, MAX_PROGRESS_PHOTOS);
-              persistProgressPhotos(valid);
+              // REL-11: surface quota failure via the module flag —
+              // ignoring this boolean claimed success while restored
+              // photos vanished on reload.
+              if (!persistProgressPhotos(valid)) {
+                lastImportPhotosPersistFailed = true;
+              }
               return valid;
             })(),
           }});
@@ -5084,6 +5870,9 @@ export const useAppStore = create<AppState>()(
           // (sanitized workouts, merged check-ins, stored readiness).
           get().refreshAthleteModel();
           lastImportNormalizedCount = importNormalizedCount;
+          // PERF-3: an import is a critical write — the blob on disk
+          // must carry the restored state before anything reads it.
+          flushMainStorePersist();
           return true;
         } catch {
           return false;
@@ -5092,9 +5881,24 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'ascend_store',
-      storage: createJSONStorage(() => mainStoreStorage),
+      storage: mainStorePersist as unknown as PersistStorage<Record<string, unknown>>,
 
-      onRehydrateStorage: () => (state) => {
+      onRehydrateStorage: () => (state, error) => {
+        // FUNC-3: zustand calls this with (undefined, error) when
+        // rehydration throws. The old handler ignored both, leaving
+        // _hasHydrated false all session (theme/language/age effects
+        // gated, splash on fallback). Corrupt JSON no longer reaches
+        // here (quarantine adapter), but any residual throw must
+        // still unblock the app on defaults rather than wedge it.
+        if (error || !state) {
+          if (error && typeof console !== 'undefined') {
+            console.warn('[ascend] Persist rehydration failed; continuing on defaults.', error);
+          }
+          try {
+            useAppStore.getState().setHasHydrated(true);
+          } catch {}
+          return;
+        }
         if (state) {
           state.setHasHydrated(true);
 
@@ -5164,6 +5968,12 @@ export const useAppStore = create<AppState>()(
           // Disaster Recovery: If profile is missing or PRs/workouts are empty, check fallbacks
           if (typeof window !== 'undefined') {
             queueMicrotask(() => {
+              // P3-C1: disaster recovery restores a SUBSET (snapshot /
+              // legacy keys carry no water/XP/streak/schedule/
+              // check-ins/draft) — track whether it actually restored
+              // anything so the banner can say so honestly instead of
+              // the subset silently becoming "your data".
+              let disasterRecovered = false;
               try {
                 if (isLoggedOutLatchSet()) {
                   // Athlete explicitly logged out. Do not resurrect old profile session.
@@ -5181,7 +5991,12 @@ export const useAppStore = create<AppState>()(
                     (Array.isArray(snapState?.prs) && snapState.prs.length > 0)
                   ) {
                     if (!state.profile || (!state.workouts?.length && snapState.workouts?.length)) {
-                      state.importAllData(snapState);
+                      // FUNC-44: disaster recovery is not a user
+                      // restore — keep the snapshot's own stamps so
+                      // a stale snapshot cannot win newest-wins
+                      // against the server on the next push.
+                      state.importAllData(snapState, { preserveStamps: true });
+                      disasterRecovered = true;
                     }
                   }
                 }
@@ -5195,6 +6010,7 @@ export const useAppStore = create<AppState>()(
                       const parsedProfile = JSON.parse(rawProfile);
                       if (parsedProfile?.name) {
                         useAppStore.setState({ profile: parsedProfile });
+                        disasterRecovered = true;
                       }
                     } catch {
                       // Ignore malformed profile backup
@@ -5210,6 +6026,7 @@ export const useAppStore = create<AppState>()(
                       const parsedW = JSON.parse(rawW);
                       if (Array.isArray(parsedW) && parsedW.length > 0) {
                         useAppStore.setState({ workouts: parsedW });
+                        disasterRecovered = true;
                       }
                     } catch {
                       // Ignore malformed workouts backup
@@ -5225,6 +6042,7 @@ export const useAppStore = create<AppState>()(
                       const parsedPRs = JSON.parse(rawPRs);
                       if (Array.isArray(parsedPRs) && parsedPRs.length > 0) {
                         useAppStore.setState({ prs: parsedPRs });
+                        disasterRecovered = true;
                       }
                     } catch {
                       // Ignore malformed PRs backup
@@ -5240,6 +6058,7 @@ export const useAppStore = create<AppState>()(
                       const parsedMeals = JSON.parse(rawMeals);
                       if (Array.isArray(parsedMeals) && parsedMeals.length > 0) {
                         useAppStore.setState({ meals: parsedMeals });
+                        disasterRecovered = true;
                       }
                     } catch {
                       // Ignore malformed meals backup
@@ -5347,6 +6166,10 @@ export const useAppStore = create<AppState>()(
                 }
               } catch (recoveryErr) {
                 console.warn('Disaster recovery check error:', recoveryErr);
+              } finally {
+                if (disasterRecovered) {
+                  recordPersistHealthNotice('disaster-recovery');
+                }
               }
             });
           }
@@ -5381,12 +6204,17 @@ export const useAppStore = create<AppState>()(
       // density 'simple' (see above).
       version: PERSIST_VERSION,
       migrate: (persistedState: unknown, version: number) =>
-        migratePersistedState(persistedState, version) as unknown as AppState,
+        migratePersistedState(persistedState, version) as unknown as Record<string, unknown>,
       // UX redesign §5.4: validate preference VALUES on read (the
       // default merge only fills missing keys). Otherwise identical
       // to zustand's default shallow merge.
+      // FUNC-7: shape-coerce every slice before the spread — valid
+      // JSON with wrong shapes (workouts: {}, draft.exercises: {})
+      // used to crash boot/recovery. A corrupt slice falls back to
+      // its empty/default shape; the rest of the data survives.
       merge: (persistedState, currentState) => {
-        const persisted = (persistedState ?? {}) as Record<string, any>;
+        const rawPersisted = (persistedState ?? {}) as Record<string, any>;
+        const { state: persisted } = sanitizeStateSlices(rawPersisted);
         const merged = { ...(currentState as unknown as Record<string, unknown>), ...persisted } as Record<
           string,
           unknown
@@ -5395,6 +6223,18 @@ export const useAppStore = create<AppState>()(
           persisted.uiPreferences ?? (currentState as AppState).uiPreferences,
           blobHasUserData(persisted),
         );
+        // P4-K1S (Batch 17): a persisted deficit target beside a
+        // minor/unknown-age profile (age edited on another build,
+        // crafted blob) is clamped/blocked on the way in, same as
+        // restore/pull — never displayed verbatim after reload.
+        if (merged.macroGoals) {
+          merged.macroGoals = enforceStoredMacroGoals(
+            merged.macroGoals as MacroGoals,
+            merged.profile as UserProfile | null,
+            (merged.trainingProfile as { activityLevel?: never } | undefined)
+              ?.activityLevel,
+          );
+        }
         return merged as unknown as AppState;
       },
     }
@@ -5513,6 +6353,19 @@ export function getStorageWriteFailed(): boolean {
 }
 
 /**
+ * P3-C4: save-time persistence verdict for meal/workout saves —
+ * true when the MAIN blob write failed (quota) or is refused
+ * (future-version write block, P3-C1), i.e. this save will not
+ * survive a restart. Deliberately excludes the emergency-snapshot
+ * mirror: its failure alone does not lose the save, and warning
+ * "not saved" then would be its own dishonesty. Callers flush
+ * first (addMeal/addWorkout already do) so the flag is current.
+ */
+export function getPersistSaveFailed(): boolean {
+  return mainStoreWriteFailed || isMainStoreWriteBlocked();
+}
+
+/**
  * Gauntlet DI-07: how many row dates the most recent importAllData
  * had to normalize (slash formats, future dates, malformed values).
  * The Data Vault reads this after a restore to tell the user.
@@ -5520,6 +6373,31 @@ export function getStorageWriteFailed(): boolean {
 let lastImportNormalizedCount = 0;
 export function getLastImportNormalizedCount(): number {
   return lastImportNormalizedCount;
+}
+
+/**
+ * REL-11: true when the most recent importAllData / archive restore
+ * could not persist progress photos (quota) — the photos are in
+ * memory for this session only and vanish on reload. Restore
+ * surfaces must check this instead of claiming full success.
+ */
+let lastImportPhotosPersistFailed = false;
+export function getLastImportPhotosPersistFailed(): boolean {
+  return lastImportPhotosPersistFailed;
+}
+
+/**
+ * FUNC-27: shape-sanitize report from the most recent importAllData
+ * — rows dropped/repaired because they could not render. The Data
+ * Vault / Settings restore surfaces the total so a partial restore
+ * is never presented as a complete one.
+ */
+let lastImportSanitizeReport: SanitizeReport | null = null;
+export function getLastImportSanitizeReport(): SanitizeReport | null {
+  return lastImportSanitizeReport;
+}
+export function getLastImportSkippedCount(): number {
+  return lastImportSanitizeReport ? sanitizeReportTotal(lastImportSanitizeReport) : 0;
 }
 
 /**
@@ -5663,4 +6541,23 @@ if (typeof window !== 'undefined') {
       // A broadcast must never break the app shell.
     }
   });
+}
+
+// P3-N2: follower→leader promotion (banner takeover, leader-exit
+// auto-promotion, stale-record claim) rehydrates from disk before
+// this tab can write — its in-memory state is stale and its first
+// edit/persist/sync-push used to overwrite the leader's newer
+// blob. The guard invokes this synchronously at promotion; the
+// rehydrate's storage read cancels any suppressed pending persist
+// write (debounced-persist getItem) in the same task. Optional
+// call: unit-test doubles for tab-leader may not provide the
+// registrar.
+try {
+  setTabPromotionHandler?.(() =>
+    // Return the promise: the guard suppresses writes until the
+    // rehydrate lands (Batch 17 same-tick edit guard).
+    useAppStore.persist.rehydrate(),
+  );
+} catch {
+  // The guard must never break the app shell.
 }

@@ -29,25 +29,25 @@ describe('QA4-015 touch targets ≥40px in workout flows', () => {
     const src = read('src/components/VoiceWorkoutLoggerModal.tsx');
     expect(src).not.toContain('w-6 h-6 rounded bg-bg-secondary');
     expect(src).toContain('w-10 h-10 min-w-[44px] min-h-[44px]');
-    // RPE pills reach 44px tall too (label floor: text-3xs retired by
-    // the UX redesign, now text-2xs at 11px)
-    expect(src).toContain('py-2 min-h-[44px] rounded text-2xs font-mono font-bold');
+    // RPE pills reach 44px tall too. UX-8 (Batch 11b): button labels are
+    // content, promoted 11px -> text-xs (12px); pin strengthened, not relaxed.
+    expect(src).toContain('py-2 min-h-[44px] rounded text-xs font-mono font-bold');
   });
 
-  it('SuggestedWorkoutModal steppers carry the tap-40 hit area (were 28px)', () => {
+  it('SuggestedWorkoutModal steppers carry the tap-44 hit area (were 28px, then tap-40; Batch 13c P2-U4)', () => {
     const src = read('src/components/SuggestedWorkoutModal.tsx');
     expect(src).not.toContain('className="w-7 h-7 flex items-center justify-center rounded text-text-muted');
-    expect(src).toContain('w-7 h-7 tap-40 flex items-center justify-center');
+    expect(src).toContain('w-7 h-7 tap-44 flex items-center justify-center');
   });
 
   it('ActiveWorkoutScreen header buttons are 44px (were 32px)', () => {
     const src = read('src/components/ActiveWorkoutScreen.tsx');
     expect(src).not.toContain('className="w-8 h-8 rounded-lg bg-bg-secondary hover:bg-bg-tertiary');
     expect(src).toContain('w-11 h-11 min-w-[44px] min-h-[44px] rounded-lg bg-bg-secondary hover:bg-bg-tertiary');
-    // Skip-set chip in the RPE row: 36 -> 44 (label floor: text-3xs
-    // retired by the UX redesign, now text-2xs at 11px)
+    // Skip-set chip in the RPE row: 36 -> 44. UX-8 (Batch 11b): button
+    // label promoted 11px -> text-xs (12px).
     expect(src).not.toContain('py-2 min-h-[36px] rounded-lg text-2xs');
-    expect(src).toContain('py-2 min-h-[44px] rounded-lg text-2xs');
+    expect(src).toContain('py-2 min-h-[44px] rounded-lg text-xs');
     // Discard button: 36 -> 40
     expect(src).not.toContain('min-h-[36px] min-w-[36px]');
   });
@@ -132,17 +132,21 @@ describe('QA4-030 micro-type floors', () => {
   it('ScanMealModal carries no 9px text and its macro labels are 11px', () => {
     const src = read('src/components/ScanMealModal.tsx');
     expect(src).not.toContain('text-[9px]');
-    // Gauntlet UX-15 converted px arbitrary values to rem
-    // (0.6875rem === 11px at the default root) so Large/XLarge text
-    // settings scale micro-type too. Same floor, relative unit.
-    expect(src).toContain('text-[0.6875rem] font-mono uppercase text-text-muted block">Calories</label>');
+    // Gauntlet UX-15 converted px arbitrary values to rem; UX-8
+    // (Batch 11b) normalized the 11px arbitrary to the text-2xs token
+    // (0.6875rem, rem-based so Large/XLarge settings still scale it).
+    // Same 11px floor for eyebrow macro labels, canonical token.
+    expect(src).toContain('text-2xs font-mono uppercase text-text-muted block">Calories</label>');
+    expect(src).not.toContain('text-[0.6875rem]');
   });
 
-  it('ErrorState diagnostics render full-opacity at 11px (no /60 muted)', () => {
+  it('ErrorState diagnostics render full-opacity at 12px (no /60 muted)', () => {
+    // UX-8 (Batch 11b): diagnostic paragraphs are content, promoted from
+    // 11px arbitrary to text-xs (12px); full-opacity pin unchanged.
     const src = read('src/components/ErrorState.tsx');
     expect(src).not.toContain('text-text-muted/60');
-    expect(src).toContain('text-[0.6875rem] font-mono text-text-secondary break-words');
-    expect(src).toContain('text-[0.6875rem] font-mono text-text-secondary pt-0.5');
+    expect(src).toContain('text-xs font-mono text-text-secondary break-words');
+    expect(src).toContain('text-xs font-mono text-text-secondary pt-0.5');
   });
 });
 

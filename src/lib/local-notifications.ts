@@ -383,7 +383,7 @@ export async function syncLocalNotifications(now: Date = new Date()): Promise<nu
           id: n.id,
           title: n.title,
           body: n.body,
-          schedule: { at: n.at, allowWhileIdle: true },
+          schedule: { at: n.at, allowWhileIdle: false },
         })),
       });
     }
@@ -407,7 +407,7 @@ export async function sendTestLocalNotification(): Promise<boolean> {
           id: TEST_NOTIFICATION_ID,
           title: 'ASCEND',
           body: 'Test notification — your reminders are working.',
-          schedule: { at: new Date(Date.now() + 2000), allowWhileIdle: true },
+          schedule: { at: new Date(Date.now() + 2000), allowWhileIdle: false },
         },
       ],
     });
@@ -424,8 +424,11 @@ export async function sendTestLocalNotification(): Promise<boolean> {
 export const REST_TIMER_NOTIFICATION_ID = notificationIdFor('ascend|rest-timer-done');
 
 /**
- * Schedules the one-shot rest-timer alert for the exact countdown end,
+ * Schedules the one-shot rest-timer alert for the countdown end,
  * covering the locked/background case the Web Audio chime cannot reach.
+ * Delivery is INEXACT (allowWhileIdle: false): v1 ships without the
+ * SCHEDULE_EXACT_ALARM permission, so Android may defer the alert
+ * while the device dozes. The in-app chime/countdown is unaffected.
  *
  * No-ops cleanly (returns false) on web, when `at` is not in the future,
  * or when notification permission has not been granted — the rest timer
@@ -452,7 +455,7 @@ export async function scheduleRestDoneNotification(
           id: REST_TIMER_NOTIFICATION_ID,
           title,
           body,
-          schedule: { at, allowWhileIdle: true },
+          schedule: { at, allowWhileIdle: false },
         },
       ],
     });

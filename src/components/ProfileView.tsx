@@ -109,7 +109,9 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
       if (pr.weightKg > prev) bestByExercise.set(key, pr.weightKg);
     }
     const levels = Array.from(bestByExercise.entries()).map(([exercise, best1RMKg]) =>
-      getLiftLevel(exercise, best1RMKg, profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG, profile?.gender || 'male')
+      // FUNC-78: bestByExercise holds pr.weightKg — for bodyweight
+      // lifts that is ADDED load, not total mass. Say so explicitly.
+      getLiftLevel(exercise, best1RMKg, profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG, profile?.gender || 'male', { basis: 'added' })
     );
     // Lifts with no published standard are estimates and are excluded
     // from the overall level — the profile must SAY so (the PR page
@@ -144,8 +146,11 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
     return profile?.age ? `${profile.age}` : '—';
   };
 
+  // AND-11: .page owns top/bottom safe-area padding; pt-3/pb-24
+  // utilities used to override it. page-bottom-safe keeps the
+  // 96px tab-bar floor and adds the bottom inset back.
   return (
-    <div className="page animate-fade-in space-y-5 pb-24 max-w-md mx-auto px-5 pt-3">
+    <div className="page animate-fade-in space-y-5 page-bottom-safe max-w-md mx-auto px-5">
       {/* ── Top Header ────────────────────────────────────────────────────── */}
       <header className="flex items-center justify-between pt-1">
         <div className="flex items-center gap-2">
@@ -208,7 +213,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
                   {t('profile.strengthTier', { tier: athleteTier.title })}
                 </span>
                 {athleteTier.estimatedCount > 0 && (
-                  <p className="text-2xs text-amber-500 mt-1 leading-relaxed">
+                  <p className="text-xs text-amber-800 dark:text-amber-400 mt-1 leading-relaxed">
                     {t('profile.estimatedLifts', {
                       estimated: athleteTier.estimatedCount,
                       total: athleteTier.totalLifts,
@@ -219,11 +224,11 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
                     "excluded" copy above while actually being INCLUDED.
                     Say so plainly, plus the tables' real basis. */}
                 {athleteTier.isEstimate && (
-                  <p className="text-2xs text-amber-500 mt-1 leading-relaxed">
+                  <p className="text-xs text-amber-800 dark:text-amber-400 mt-1 leading-relaxed">
                     {t('profile.allEstimated')}
                   </p>
                 )}
-                <p className="text-2xs text-text-muted mt-1 leading-relaxed">
+                <p className="text-xs text-text-muted mt-1 leading-relaxed">
                   {t('profile.levelTablesNote')}
                 </p>
               </div>
@@ -290,7 +295,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('profile.personalDetails')}</p>
-                <p className="text-2xs text-text-muted">{t('profile.personalDetailsHint')}</p>
+                <p className="text-xs text-text-muted">{t('profile.personalDetailsHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -308,7 +313,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('profile.fitnessGoals')}</p>
-                <p className="text-2xs text-text-muted">
+                <p className="text-xs text-text-muted">
                   {goals.length > 0
                     ? goals.map((g) => ATHLETE_GOAL_CONFIGS[g]?.label || g).join(', ')
                     : t('profile.defaultGoal')}
@@ -330,7 +335,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('profile.reminders')}</p>
-                <p className="text-2xs text-text-muted">{t('profile.remindersHint')}</p>
+                <p className="text-xs text-text-muted">{t('profile.remindersHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -348,7 +353,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('profile.dataStorage')}</p>
-                <p className="text-2xs text-text-muted">{t('profile.dataStorageHint')}</p>
+                <p className="text-xs text-text-muted">{t('profile.dataStorageHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -366,7 +371,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('profile.appSettings')}</p>
-                <p className="text-2xs text-text-muted">{t('profile.appSettingsHint')}</p>
+                <p className="text-xs text-text-muted">{t('profile.appSettingsHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -392,7 +397,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('profile.shareSplit')}</p>
-                <p className="text-2xs text-text-muted">{t('profile.shareSplitHint')}</p>
+                <p className="text-xs text-text-muted">{t('profile.shareSplitHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -410,7 +415,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('profile.weeklyCard')}</p>
-                <p className="text-2xs text-text-muted">{t('profile.weeklyCardHint')}</p>
+                <p className="text-xs text-text-muted">{t('profile.weeklyCardHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -428,7 +433,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('profile.feedback')}</p>
-                <p className="text-2xs text-text-muted">{t('profile.feedbackHint')}</p>
+                <p className="text-xs text-text-muted">{t('profile.feedbackHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -514,7 +519,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
                   className="w-full text-left p-3 rounded-xl bg-bg-secondary border border-border/70 hover:border-accent/60 transition-all cursor-pointer"
                 >
                   <span className="block text-sm font-bold text-text-primary">{p.name}</span>
-                  <span className="block text-2xs text-text-muted mt-0.5">
+                  <span className="block text-xs text-text-muted mt-0.5">
                     {t(p.exercises.length === 1 ? 'profile.exercisesCountOne' : 'profile.exercisesCount', { count: p.exercises.length })}
                   </span>
                 </button>
@@ -523,7 +528,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
             <button
               type="button"
               onClick={() => setIsSharePickerOpen(false)}
-              className="w-full py-2.5 rounded-xl bg-bg-secondary text-text-secondary text-sm font-semibold cursor-pointer"
+              className="w-full py-2.5 min-h-[44px] rounded-xl bg-bg-secondary text-text-secondary text-sm font-semibold cursor-pointer"
             >
               {t('common.cancel')}
             </button>

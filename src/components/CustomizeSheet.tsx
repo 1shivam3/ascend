@@ -127,7 +127,7 @@ export default function CustomizeSheet({
                     {section.title}
                   </span>
                   {section.locked && (
-                    <span className="block text-2xs text-text-muted">
+                    <span className="block text-xs text-text-muted">
                       {t('customize.alwaysShown')}
                     </span>
                   )}

@@ -58,11 +58,16 @@ describe('P2-5 upload copy — pointer-aware', () => {
 });
 
 describe('P2-5 privacy line — no tech jargon', () => {
-  it('the privacy copy is exactly the plain-language sentence, en+hi', () => {
+  it('the privacy copy is exactly the plain-language disclosure, en+hi', () => {
+    // Batch 13D (P2-L3): the old one-liner implied results never
+    // leave the device; summaries join AI coach-chat context and
+    // first use downloads the model, so the pin now carries the
+    // full disclosure (still no tech jargon).
     expect(en['formCoach.privacyLine']).toBe(
-      'Your video is analyzed on your phone and never uploaded.'
+      'Your video is analyzed on your phone and never uploaded. Only measured summaries are kept on this device; if you use AI coach chat, those summaries are included in its context. First use downloads the analysis model (about 28 MB) from ASCEND servers.'
     );
     expect(hi['formCoach.privacyLine']).toBeDefined();
+    expect(hi['formCoach.privacyLine']).toContain('28 MB');
   });
 
   it('no user-facing WebAssembly wording remains in the modal UI', () => {

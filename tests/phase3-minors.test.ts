@@ -23,6 +23,7 @@ import {
   calculateRecommendedMacroGoals,
 } from '../src/lib/macros';
 import {
+  calorieTargetWriteBlocked,
   clampGoalsToMinorMaintenance,
   enforceMinorMacroGoals,
   isMinorAge,
@@ -167,8 +168,10 @@ describe('calculateRecommendedMacroGoals: minor clamp in the engine', () => {
   });
 
   it('protein stays goal-driven for minors (it is not an energy target)', () => {
-    expect(calculateRecommendedMacroGoals(BW, 'build_muscle', 'male', HEIGHT, 15, 'light').proteinG).toBe(108);
-    expect(calculateRecommendedMacroGoals(BW, 'lose_fat', 'male', HEIGHT, 15, 'light').proteinG).toBe(132);
+    // Batch 17 diet LOW: diet answered non-vegetarian so the
+    // goal factor (not the unknown-diet 1.8 cap) is what is pinned.
+    expect(calculateRecommendedMacroGoals(BW, 'build_muscle', 'male', HEIGHT, 15, 'light', 'non_vegetarian').proteinG).toBe(108);
+    expect(calculateRecommendedMacroGoals(BW, 'lose_fat', 'male', HEIGHT, 15, 'light', 'non_vegetarian').proteinG).toBe(132);
   });
 });
 
@@ -210,13 +213,31 @@ describe('minor-targets helpers', () => {
     expect(clampGoalsToMinorMaintenance(goals, m)).toBe(goals);
   });
 
-  it('enforce passes adults, placeholder-stat minors, and null through verbatim', () => {
+  it('enforce passes adults and null through verbatim', () => {
     const goals: MacroGoals = { calories: 3000, proteinG: 150, carbsG: 300, fatG: 90 };
     expect(enforceMinorMacroGoals(goals, makeProfile({ age: 25 }), 'light')).toBe(goals);
-    expect(
-      enforceMinorMacroGoals(goals, makeProfile({ age: 16, heightSource: 'default' }), 'light')
-    ).toBe(goals);
     expect(enforceMinorMacroGoals(null, makeProfile({ age: 16 }), 'light')).toBeNull();
+  });
+
+  it('P3-K1: placeholder-stat minor — clamp has no honest figure, so the WRITE path blocks', () => {
+    // This test previously pinned the bypass as intended: enforce
+    // returned a placeholder-stat minor's goals verbatim (no real
+    // stats → no maintenance figure → nothing to clamp to), and the
+    // manual editor / coach action then saved a deficit unclamped
+    // via the exact skip-stats path onboarding offers. The clamp
+    // still cannot invent a figure — that part is unchanged — but
+    // it is no longer the guarantee: calorieTargetWriteBlocked
+    // makes the store setter (and executor/UI) refuse the write
+    // until real stats exist. Full coverage: batch15c-product.
+    const goals: MacroGoals = { calories: 1500, proteinG: 108, carbsG: 150, fatG: 50 };
+    const placeholderMinor = makeProfile({ age: 16, heightSource: 'default' });
+    expect(enforceMinorMacroGoals(goals, placeholderMinor, 'light')).toBe(goals);
+    expect(calorieTargetWriteBlocked(placeholderMinor)).toBe(true);
+
+    seedStore({ profile: placeholderMinor, macroGoals: null });
+    const stored = useStore.getState().setMacroGoals(goals, 'manual');
+    expect(stored).toBeNull();
+    expect(useStore.getState().macroGoals).toBeNull();
   });
 });
 
@@ -423,9 +444,8 @@ describe('coach chat: MINOR ATHLETE rule', () => {
     expect(adultPrompt).not.toContain('MINOR ATHLETE');
   });
 
-  it('the grounded context shows the age when provided', () => {
+  it('the grounded context flags minor status without name or exact age (LEG-1)', () => {
     const data: CoachChatUserData = {
-      userName: 'Kid',
       ageYears: 16,
       bodyweightKg: 60,
       unit: 'kg',
@@ -449,6 +469,9 @@ describe('coach chat: MINOR ATHLETE rule', () => {
       bodyMetricsLatest: null,
       checkinToday: null,
     };
-    expect(buildCoachChatContext(data).contextText).toContain('Age: 16');
+    const ctx = buildCoachChatContext(data).contextText;
+    expect(ctx).toContain('Minor athlete: yes');
+    expect(ctx).not.toContain('Age:');
+    expect(ctx).not.toContain('16');
   });
 });

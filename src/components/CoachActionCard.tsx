@@ -19,6 +19,7 @@ import {
 import { buildIntakePrefill } from '@/lib/block-intake';
 import { hasRealBodyStats } from '@/lib/body-stats';
 import {
+  calorieTargetWriteBlocked,
   isMinorAge,
   minorMaintenanceFor,
   MINOR_MAINTENANCE_TOLERANCE_KCAL,
@@ -303,7 +304,7 @@ export default function CoachActionCard({
 
   if (state === 'dismissed' || state === 'superseded') {
     return (
-      <p className="text-2xs text-text-muted px-1">
+      <p className="text-xs text-text-muted px-1">
         {t(state === 'dismissed' ? 'coachChat.actionDismissedNote' : 'coachChat.actionSupersededNote')}
       </p>
     );
@@ -423,9 +424,15 @@ export default function CoachActionCard({
     // both required fields itself. Show the honest blocked state
     // (mirrors the program-refusal pattern: no Apply offered).
     const applyBlocked =
-      !liveGoals &&
-      !hasRealBodyStats(profile) &&
-      (action.calories === undefined || action.proteinG === undefined);
+      (!liveGoals &&
+        !hasRealBodyStats(profile) &&
+        (action.calories === undefined || action.proteinG === undefined)) ||
+      // P3-K1: a calorie-changing action for a minor / unknown-age
+      // placeholder-stat profile can never apply (executor blocks
+      // needs-body-stats) — say why up front, offer no Apply.
+      (action.calories !== undefined &&
+        calorieTargetWriteBlocked(profile) &&
+        (!liveGoals || action.calories !== liveGoals.calories));
     return (
       <div className="rounded-xl border border-border bg-bg-secondary/60 p-3 space-y-2">
         <p className="text-xs font-bold text-text-primary">{t('coachChat.actionMacroTitle')}</p>
@@ -482,7 +489,7 @@ export default function CoachActionCard({
   return (
     <div className="rounded-xl border border-border bg-bg-secondary/60 p-3 space-y-2">
       <p className="text-sm font-bold text-text-primary">{built.name}</p>
-      <p className="text-2xs text-text-muted">
+      <p className="text-xs text-text-muted">
         {t('coachChat.actionProgramMeta', {
           goal: t(GOAL_LABEL_KEYS[action.goal]),
           weeks: built.weeks.length,
@@ -495,13 +502,13 @@ export default function CoachActionCard({
       {built.warnings.length > 0 && (
         <div className="p-2 rounded-lg bg-warning/10 border border-warning/30 space-y-1">
           {built.warnings.map((w, i) => (
-            <p key={i} className="text-2xs text-text-secondary">
+            <p key={i} className="text-xs text-text-secondary">
               {w}
             </p>
           ))}
         </div>
       )}
-      <p className="text-2xs text-text-muted">
+      <p className="text-xs text-text-muted">
         {t('coachChat.actionIntakeLine', {
           days: action.daysPerWeek,
           minutes: action.sessionMinutes,
@@ -510,7 +517,7 @@ export default function CoachActionCard({
         })}
       </p>
       {matchesProfile && (
-        <p className="text-2xs text-text-muted">{t('coachChat.actionAssumedFromProfile')}</p>
+        <p className="text-xs text-text-muted">{t('coachChat.actionAssumedFromProfile')}</p>
       )}
       <div className="flex gap-2">
         <button

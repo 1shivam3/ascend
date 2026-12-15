@@ -19,6 +19,7 @@ import {
   applyRemoteTombstones,
   partitionTombstonesForPush,
   filterOutServerDeleted,
+  parseEditStamp,
   stampedTombstones,
   tombstoneStampKey,
   type PullSliceKey,
@@ -37,15 +38,51 @@ import {
   type LegacySyncStatus,
   type SyncErrorKind,
 } from './sync-state';
-import { decideStartFreshGate, isGuestProfileId } from '../start-fresh-guard';
-import { classifyIdentity, isCrossAccountProfile } from '../identity';
+import { decideStartFreshGate } from '../start-fresh-guard';
+import { classifyIdentity, isCrossAccountProfile, type IdentityProfile } from '../identity';
 import { hasRetainedHistory, readArchiveGenerations } from '../history-fork';
 import { clearLoggedOutLatch, isLoggedOutLatchSet, markLoggedOut } from '../logged-out-latch';
 import { DEFAULT_BODYWEIGHT_KG } from '../defaults';
 import { getInitialCoachBlocksState, type CoachBlocksState } from '../block-engine';
+import { apiFetch } from '../api-client';
+import { isFetchTimeoutError } from './fetch-timeout';
+import { sanitizeStateSlices } from '../persist-sanitize';
+import { calculateAgeFromDob } from '../age';
+import { isNativePlatform, registerNativeAuthListener, signInWithOAuthNative } from '../native-auth';
+import { writeSyncConflictNotice } from '../sync-conflict-notice';
+import { enforceStoredMacroGoals } from '../minor-targets';
+export {
+  SYNC_CONFLICT_NOTICE_KEY,
+  readSyncConflictNotice,
+  clearSyncConflictNotice,
+} from '../sync-conflict-notice';
 
 /** Page size for sync reads — equal to the PostgREST row cap. */
 export const SYNC_READ_PAGE_SIZE = 1000;
+
+/**
+ * FUNC-2: throw on the first failed pull read. A PostgREST error
+ * carries data:null, which downstream merge code reads as "the
+ * account has no rows" — the exact misreading that wiped local
+ * state on cross-account switch. The thrown error keeps the
+ * original PostgREST message/code (classifySyncError reads them)
+ * and names the table for the failure banner/logs.
+ */
+export function assertPullSucceeded(
+  results: ReadonlyArray<readonly [string, { error: unknown }]>,
+): void {
+  for (const [table, result] of results) {
+    if (result?.error) {
+      const err = result.error as { message?: string; code?: string };
+      const wrapped = new Error(
+        `Sync pull failed (${table}): ${err?.message || 'unknown error'}`,
+      ) as Error & { code?: string; cause?: unknown };
+      if (err?.code) wrapped.code = err.code;
+      wrapped.cause = result.error;
+      throw wrapped;
+    }
+  }
+}
 
 /**
  * DI2-1 (audit-3): fetch ALL of one user's rows from a sync table,
@@ -101,9 +138,10 @@ export async function fetchAllUserRowsPaged(
  * fetchAllUserRowsPaged's `id` ordering — this twin pages by
  * record_id with the same feature-detection posture for client
  * doubles. Rows for unknown collections are dropped defensively.
- * ANY error (including the pre-migration missing-table error) comes
- * back as `error`, and every caller treats that as "layer
- * unavailable" — the pre-convergence behaviour, never a sync failure.
+ * Errors come back as `error`; the caller (fetchSyncTombstones)
+ * treats ONLY missing-table codes as "layer unavailable"
+ * (pre-convergence behaviour) and aborts the cycle on any other
+ * failure (FUNC-35).
  */
 const SYNC_TOMBSTONE_COLLECTIONS: readonly TombstoneCollection[] = [
   'planned_workouts',
@@ -171,8 +209,8 @@ export async function fetchSyncTombstoneRows(
  * logs, habits, goals, XP, streak, challenges and friends survived into
  * the next account on the same device. This returns the fresh slate
  * MINUS the synced collections (the caller overwrites those from remote
- * rows) plus the separately-persisted progress photos and the Health
- * Connect timestamp. Device-level preferences (theme, language,
+ * rows) plus the separately-persisted progress photos.
+ * Device-level preferences (theme, language,
  * density, today layout, notification prefs, ui prefs) are deliberately
  * NOT reset: they belong to the device, not the account.
  */
@@ -182,9 +220,127 @@ export function buildCrossAccountResetUpdates(): Record<string, unknown> {
   return {
     ...unsynced,
     progressPhotos: [],
-    healthConnectLastSyncedAt: null,
   };
 }
+
+/**
+ * P3-N4: does the previous account hold anything on this device
+ * that the cross-account wipe would destroy? History records,
+ * progress photos, a non-empty user_state document, or coach
+ * blocks. When true, a failed archive write BLOCKS the switch
+ * (fail closed, like the merge choice) instead of wiping the
+ * only copy — the archive embeds photo data URLs across two
+ * generations, so quota failure on a shared phone is realistic.
+ * When false there is nothing to lose and a failed archive of
+ * an empty slate must not wedge the switch forever.
+ */
+export function crossAccountArchiveRequired(state: Record<string, any>): boolean {
+  return (
+    hasRetainedHistory({
+      workouts: state.workouts,
+      meals: state.meals,
+      plannedWorkouts: state.plannedWorkouts,
+      prs: state.prs,
+      bodyMetrics: state.bodyMetrics,
+      prTargets: state.prTargets,
+      macroGoals: state.macroGoals,
+    }) ||
+    (Array.isArray(state.progressPhotos) && state.progressPhotos.length > 0) ||
+    !isUserStateEmpty(state as Record<string, unknown>) ||
+    !isCoachBlocksStateEmpty(state.coachBlocks) ||
+    // Batch 17 (archive LOW): a draft-only or lifter-only device
+    // holds real, wipe-destroyed state that none of the checks
+    // above see — the in-progress workout draft and the lifter
+    // twin profile live outside user_state/history. Count them.
+    (state.activeWorkoutDraft &&
+      Array.isArray(state.activeWorkoutDraft.exercises) &&
+      state.activeWorkoutDraft.exercises.length > 0) ||
+    (state.lifterProfile !== null && state.lifterProfile !== undefined)
+  );
+}
+
+/**
+ * Batch 17 P4-N1G: habit/progress slices that count as device
+ * data for the merge-choice gate. The gate previously counted
+ * history rows only, so a habit-only guest (water, check-ins,
+ * custom foods — no workouts/meals) never got the merge choice
+ * and the no-baseline merge silently overwrote cloud slices.
+ * Compared against the fresh slate per slice, so seeded defaults
+ * (favoriteFoods, xp/streak initial states) never self-trigger.
+ * macroGoals/weeklySchedule/trainingProfile are excluded:
+ * onboarding seeds them before any user data exists.
+ */
+export const HABIT_MERGE_SLICE_KEYS = [
+  'waterLogs',
+  'creatineLogs',
+  'gymLogs',
+  'dailyCheckins',
+  'customFoods',
+  'favoriteFoods',
+  'challenges',
+  'friendChallenges',
+  'weeklyReviews',
+  'goals',
+  'xp',
+  'streak',
+  'runProgram',
+  'coach',
+] as const;
+
+export function localDeviceHasMergeableData(state: Record<string, any>): boolean {
+  if (
+    hasRetainedHistory({
+      workouts: state.workouts,
+      meals: state.meals,
+      plannedWorkouts: state.plannedWorkouts,
+      prs: state.prs,
+      bodyMetrics: state.bodyMetrics,
+      prTargets: state.prTargets,
+      macroGoals: state.macroGoals,
+    })
+  ) {
+    return true;
+  }
+  const fresh = buildFreshHistoryState() as Record<string, unknown>;
+  return HABIT_MERGE_SLICE_KEYS.some(
+    (key) => sliceSignature(state[key] ?? null) !== sliceSignature(fresh[key] ?? null),
+  );
+}
+
+
+/**
+ * Batch 17 P4-P1S: diet provenance syncs WITH the diet.
+ * dietPreferenceSource was local-only: a seeded-default device
+ * winning profile LWW pushed 'non_vegetarian' as fact, and the
+ * pull overwrote diet while keeping the local source — a
+ * vegetarian phone could end up non_vegetarian + source 'user'
+ * and chicken anchors returned. Now the source rides the
+ * profile payload (profiles.diet_preference_source, migration
+ * 2026121501; bare-retry stripped pre-migration) and pull
+ * applies diet+source together, never mixing remote diet with
+ * local source. Legacy rows without a source: a restrictive
+ * diet could only have been picked ('user'); non-vegetarian
+ * reads as unknown (source 'default' — the seeded/unknown
+ * marker dietForProteinTarget already honours).
+ */
+export function resolveDietProvenance(
+  diet: string | null | undefined,
+  source: string | null | undefined,
+): { dietPreference: string; dietPreferenceSource: 'user' | 'default' } {
+  const dietPreference = diet || 'non_vegetarian';
+  const restrictive =
+    dietPreference === 'vegetarian' ||
+    dietPreference === 'eggitarian' ||
+    dietPreference === 'vegan';
+  if (restrictive) return { dietPreference, dietPreferenceSource: 'user' };
+  return {
+    dietPreference,
+    dietPreferenceSource: source === 'user' ? 'user' : 'default',
+  };
+}
+
+export const CROSS_ACCOUNT_ARCHIVE_FAILED_MESSAGE =
+  'Could not archive the previous account data on this device, so the account switch was stopped to avoid losing it. Free up storage space and try again.';
 
 /** Map a `planned_workouts` row to a local plan, restoring the
  *  column-less fields (description / goalTag / intensityMode) from the
@@ -227,6 +383,9 @@ export function bodyMetricRowForPush(b: BodyMetricEntry, userId: string): Record
     waist_in: b.waistIn ?? null,
     hips_in: b.hipsIn ?? null,
     notes: b.notes || null,
+    // FUNC-4: `source` has no column — extras (bare retry strips
+    // it pre-migration, see pushLocalData body-metrics step).
+    extras: bodyMetricExtras(b as unknown as Record<string, unknown>),
     // R1/DI-08: carry the row's own last-edit stamp up — stamping
     // `now` here used to make every push look newest and overwrite
     // newer remote rows. Rows without a stamp still get `now` (the
@@ -237,6 +396,7 @@ export function bodyMetricRowForPush(b: BodyMetricEntry, userId: string): Record
 }
 
 export function bodyMetricFromRemoteRow(r: any): BodyMetricEntry {
+  const extras = extrasFields(r.extras, BODY_METRIC_LOCAL_ONLY_FIELDS);
   return {
     id: r.id,
     date: r.date,
@@ -247,9 +407,46 @@ export function bodyMetricFromRemoteRow(r: any): BodyMetricEntry {
     waistIn: r.waist_in != null ? Number(r.waist_in) : undefined,
     hipsIn: r.hips_in != null ? Number(r.hips_in) : undefined,
     notes: r.notes || undefined,
+    // FUNC-4: source rides extras; __extrasPresent marks the row
+    // as extras-authoritative for preserveLocalOnlyFields.
+    ...(extras ? { ...extras, __extrasPresent: true } : {}),
     // R1/DI-08: carry the server stamp into the local row.
     ...(r.updated_at ? { updatedAt: r.updated_at } : {}),
-  };
+  } as BodyMetricEntry;
+}
+
+/** FUNC-4: map a personal_records row, restoring extras fields. */
+export function prFromRemoteRow(r: any): PersonalRecord {
+  const extras = extrasFields(r.extras, PR_LOCAL_ONLY_FIELDS);
+  return {
+    id: r.id,
+    exercise: r.exercise,
+    weightKg: Number(r.weight_kg),
+    weightLbs: Number(r.weight_lbs),
+    reps: Number(r.reps),
+    oneRepMax: Number(r.one_rep_max),
+    date: r.date,
+    notes: r.notes || undefined,
+    ...(extras ? { ...extras, __extrasPresent: true } : {}),
+    ...(r.updated_at ? { updatedAt: r.updated_at } : {}),
+  } as PersonalRecord;
+}
+
+/** FUNC-4: map a workouts row, restoring extras fields. */
+export function workoutFromRemoteRow(r: any): WorkoutEntry {
+  const extras = extrasFields(r.extras, WORKOUT_LOCAL_ONLY_FIELDS);
+  return {
+    id: r.id,
+    name: r.name || undefined,
+    // Gauntlet DI-01: legacy cloud rows may carry ISO timestamps
+    // from the Log Past flow; the store contract is YYYY-MM-DD.
+    date: normalizeDateToLocalDay(r.date),
+    durationMinutes: r.duration_minutes || undefined,
+    notes: r.notes || undefined,
+    exercises: r.exercises || [],
+    ...(extras ? { ...extras, __extrasPresent: true } : {}),
+    ...(r.updated_at ? { updatedAt: r.updated_at } : {}),
+  } as WorkoutEntry;
 }
 
 /** The remote body_metrics fields the push plan needs (D-Q2-1). */
@@ -348,16 +545,46 @@ export function planBodyMetricPush(
  * persistence — a device switch silently lost the block even though
  * its plans synced.
  */
+/** Coach-blocks fields that merge per-slice (P3-N1). */
+export const COACH_BLOCKS_SLICE_KEYS = [
+  'pendingProposal',
+  'activeBlock',
+  'pastBlocks',
+  'adoptedPlans',
+  'plateauProposals',
+  'dismissedProposals',
+  'compactedBlockCount',
+] as const;
+
 export function coachBlocksRowForPush(
   state: CoachBlocksState,
   userId: string,
+  sliceStamps?: Record<string, string | null> | null,
 ): Record<string, unknown> {
+  // P3-N1: per-slice edit stamps ride inside the payload as
+  // `__sliceStamps` (older clients ignore the extra field; their
+  // pushes drop it and the next new-client push re-derives stamps
+  // from its baseline). With no stamps known the payload is the
+  // bare state, exactly as before.
+  const stamps = sanitizeSliceStamps(sliceStamps, COACH_BLOCKS_SLICE_KEYS);
   return {
     id: userId,
     user_id: userId,
-    payload: state,
+    payload:
+      Object.keys(stamps).length > 0 ? { ...state, __sliceStamps: stamps } : state,
     updated_at: new Date().toISOString(),
   };
+}
+
+/** Extract the (sanitized) per-slice stamps from a coach_blocks payload. */
+export function coachBlocksSliceStampsFromPayload(
+  payload: unknown,
+): Record<string, string> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return {};
+  return sanitizeSliceStamps(
+    (payload as { __sliceStamps?: unknown }).__sliceStamps,
+    COACH_BLOCKS_SLICE_KEYS,
+  );
 }
 
 /**
@@ -381,6 +608,19 @@ export function coachBlocksStateFromPayload(payload: unknown): CoachBlocksState 
     plateauProposals: Array.isArray(p.plateauProposals)
       ? p.plateauProposals
       : initial.plateauProposals,
+    // P3-N1: these two fields were dropped on adopt (the payload
+    // carried them; the parser rebuilt them from initial state),
+    // so a device switch silently forgot dismissed proposals and
+    // the compaction count. Carry them, shape-checked.
+    dismissedProposals: Array.isArray(p.dismissedProposals)
+      ? p.dismissedProposals
+      : initial.dismissedProposals,
+    compactedBlockCount:
+      typeof p.compactedBlockCount === 'number' &&
+      Number.isFinite(p.compactedBlockCount) &&
+      p.compactedBlockCount >= 0
+        ? Math.floor(p.compactedBlockCount)
+        : initial.compactedBlockCount,
   };
 }
 
@@ -394,6 +634,9 @@ export function isCoachBlocksStateEmpty(
     !state.pendingProposal &&
     (state.pastBlocks?.length ?? 0) === 0 &&
     (state.plateauProposals?.length ?? 0) === 0 &&
+    // P3-N1: a dismissal record is real state (it stops the coach
+    // re-proposing a refused block) — dismissed-only is not empty.
+    (state.dismissedProposals?.length ?? 0) === 0 &&
     Object.keys(state.adoptedPlans ?? {}).length === 0
   );
 }
@@ -433,6 +676,25 @@ export interface CoachBlocksSyncMeta {
   remoteStamp: string | null;
   /** When the local state last diverged from `sig` (ISO), null while it matches. */
   localEditedAt: string | null;
+  /**
+   * P3-N1: per-slice baseline signatures — the slice contents both
+   * sides agreed on at the last settle. A slice whose local sig
+   * differs was edited here; one whose remote sig differs was
+   * edited elsewhere; only slices BOTH sides changed need stamp
+   * arbitration. Absent on pre-P3-N1 baselines (merge falls back
+   * to stamps / fresh-default / keep-local per slice, then seeds
+   * these on the next settle).
+   */
+  sliceSigs?: Record<string, string>;
+  /**
+   * P3-N1: per-slice local edit stamps (ISO). Maintained by the
+   * store subscription on every slice change; carried in the
+   * pushed payload so the other device can arbitrate the slices
+   * both sides changed. A missing stamp means "edited at an
+   * unknown time" (guest / pre-engine cold start) and loses only
+   * its own slice, never the whole document.
+   */
+  sliceStamps?: Record<string, string | null>;
 }
 
 export const COACH_BLOCKS_SYNC_META_KEY = 'ascend_coach_blocks_sync_meta';
@@ -470,6 +732,80 @@ export function coachBlocksSignature(state: CoachBlocksState | null | undefined)
   return canonicalStringify(state ?? null);
 }
 
+/** P3-N1: content signature of ONE slice (canonical, like the whole-doc sig). */
+export function sliceSignature(value: unknown): string {
+  return canonicalStringify(value ?? null);
+}
+
+/** P3-N1: per-slice baseline signatures for a slice record. */
+export function sliceSignatures(
+  slices: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of keys) out[key] = sliceSignature(slices[key] ?? null);
+  return out;
+}
+
+/**
+ * P3-N1: keep only well-formed slice stamps for known keys.
+ * Anything else in a payload/meta is dropped, never trusted.
+ * Far-future stamps survive sanitizing but read as untrusted at
+ * comparison time (parseEditStamp, P3-C3).
+ */
+export function sanitizeSliceStamps(
+  raw: unknown,
+  keys: readonly string[],
+): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const allowed = new Set(keys);
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!allowed.has(key) || typeof value !== 'string') continue;
+    const t = Date.parse(value);
+    if (!Number.isFinite(t)) continue;
+    out[key] = new Date(t).toISOString();
+  }
+  return out;
+}
+
+/** P3-N1: sanitize a persisted per-slice signature map. */
+function sanitizeSliceSigs(
+  raw: unknown,
+  keys: readonly string[],
+): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const allowed = new Set(keys);
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!allowed.has(key) || typeof value !== 'string' || value.length > 200_000) continue;
+    out[key] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** Parse a persisted singleton meta (shared by coach_blocks + user_state). */
+function parseSingletonSyncMeta(
+  raw: string | null,
+  keys: readonly string[],
+): CoachBlocksSyncMeta | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CoachBlocksSyncMeta>;
+    if (typeof parsed.sig !== 'string') return null;
+    const sliceStamps = sanitizeSliceStamps(parsed.sliceStamps, keys);
+    return {
+      sig: parsed.sig,
+      remoteStamp: typeof parsed.remoteStamp === 'string' ? parsed.remoteStamp : null,
+      localEditedAt: typeof parsed.localEditedAt === 'string' ? parsed.localEditedAt : null,
+      sliceSigs: sanitizeSliceSigs(parsed.sliceSigs, keys),
+      sliceStamps: Object.keys(sliceStamps).length > 0 ? sliceStamps : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The baseline-maintenance transition (§11, Phase 2.3), pure so the
  * store subscription stays a thin caller. Returns the meta to
@@ -497,30 +833,178 @@ export function nextCoachBlocksSyncMeta(
   return null;
 }
 
-export function readCoachBlocksSyncMeta(): CoachBlocksSyncMeta | null {
+/**
+ * P3-N1: the subscription transition for per-slice stamps, pure
+ * so the store subscription stays a thin caller. Given the slice
+ * records before/after one store transition:
+ *  - a slice whose CONTENT changed gets stamped `nowIso`, unless
+ *    it changed back to its baseline content (a revert is not an
+ *    edit — the baseline stamp already describes it);
+ *  - a whole-slate reset (>=4 slices landing on their fresh
+ *    defaults in one transition: clearAllData / logout / start
+ *    fresh) CLEARS stamps + baselines instead of stamping the
+ *    empty slate as the newest edit — a reset device must behave
+ *    like a fresh device on the next sign-in (adopt the cloud
+ *    document), not push its emptiness over it. A single-slice
+ *    clear is a real edit and stamps normally;
+ *  - with no baseline yet, a stamp-only meta is created (sig ''
+ *    never matches a real signature) so edits made before the
+ *    first settle still carry ordering evidence.
+ * Returns the meta to persist, or null when nothing changed.
+ */
+export function nextSingletonSyncMeta(args: {
+  meta: CoachBlocksSyncMeta | null;
+  prevSlices: Record<string, unknown>;
+  nextSlices: Record<string, unknown>;
+  keys: readonly string[];
+  freshSlices: Record<string, unknown>;
+  wholeSignature: string;
+  nowIso: string;
+  /** Profile left in the same transition (clear/logout) — a slate reset. */
+  isResetTransition?: boolean;
+}): CoachBlocksSyncMeta | null {
+  const { meta, prevSlices, nextSlices, keys, freshSlices, wholeSignature, nowIso } = args;
+  const changedKeys = keys.filter(
+    (key) => sliceSignature(prevSlices[key] ?? null) !== sliceSignature(nextSlices[key] ?? null),
+  );
+  if (changedKeys.length === 0) {
+    return meta ? nextCoachBlocksSyncMeta(meta, wholeSignature, nowIso) : null;
+  }
+  const resetKeys = changedKeys.filter(
+    (key) => sliceSignature(nextSlices[key] ?? null) === sliceSignature(freshSlices[key] ?? null),
+  );
+  const isSlateReset =
+    resetKeys.length === changedKeys.length &&
+    (resetKeys.length >= 4 || args.isResetTransition === true);
+  const base: CoachBlocksSyncMeta = meta ?? {
+    sig: '',
+    remoteStamp: null,
+    localEditedAt: null,
+  };
+  const sliceStamps: Record<string, string | null> = { ...(base.sliceStamps ?? {}) };
+  const sliceSigs: Record<string, string> = { ...(base.sliceSigs ?? {}) };
+  if (isSlateReset) {
+    for (const key of changedKeys) {
+      delete sliceStamps[key];
+      delete sliceSigs[key];
+    }
+    return {
+      sig: '',
+      remoteStamp: base.remoteStamp,
+      localEditedAt: null,
+      sliceSigs: Object.keys(sliceSigs).length > 0 ? sliceSigs : undefined,
+      sliceStamps: Object.keys(sliceStamps).length > 0 ? sliceStamps : undefined,
+    };
+  }
+  for (const key of changedKeys) {
+    const nextSig = sliceSignature(nextSlices[key] ?? null);
+    if (sliceSigs[key] !== undefined && sliceSigs[key] === nextSig) continue;
+    sliceStamps[key] = nowIso;
+  }
+  return {
+    ...base,
+    localEditedAt: wholeSignature !== base.sig ? nowIso : null,
+    sliceSigs: Object.keys(sliceSigs).length > 0 ? sliceSigs : undefined,
+    sliceStamps,
+  };
+}
+
+/**
+ * FUNC-41: singleton sync baselines are PER-USER. The global key
+ * meant an account switch decided adopt/keep against the PREVIOUS
+ * account's baseline (sig + remote stamp + localEditedAt). With a
+ * userId the key is namespaced; the legacy global key is never
+ * adopted for a user (it cannot be attributed) — the gate falls
+ * back to its no-baseline rules and re-seeds per-user. No-arg
+ * calls keep the legacy key for existing tests/callers without a
+ * session context.
+ */
+export function coachBlocksSyncMetaKey(userId?: string | null): string {
+  // Batch 17: guest meta under :guest — legacy bare global key is
+  // unattributable (FUNC-41) and must never be adopted by a user.
+  return `${COACH_BLOCKS_SYNC_META_KEY}:${userId ?? 'guest'}`;
+}
+
+export function readCoachBlocksSyncMeta(userId?: string | null): CoachBlocksSyncMeta | null {
   try {
     if (typeof window === 'undefined') return null;
-    const raw = localStorage.getItem(COACH_BLOCKS_SYNC_META_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CoachBlocksSyncMeta>;
-    if (typeof parsed.sig !== 'string') return null;
-    return {
-      sig: parsed.sig,
-      remoteStamp: typeof parsed.remoteStamp === 'string' ? parsed.remoteStamp : null,
-      localEditedAt: typeof parsed.localEditedAt === 'string' ? parsed.localEditedAt : null,
-    };
+    const own = parseSingletonSyncMeta(
+      localStorage.getItem(coachBlocksSyncMetaKey(userId)),
+      COACH_BLOCKS_SLICE_KEYS,
+    );
+    if (own || !userId) return own;
+    // Batch 17 P4-N1G: guest edits are slice-stamped under the
+    // no-user key; a first sign-in with no per-user meta yet
+    // arbitrates with those stamps instead of reading the guest
+    // copy as unstamped/stale. Once a per-user meta settles, the
+    // guest meta is never consulted again.
+    return parseSingletonSyncMeta(
+      localStorage.getItem(coachBlocksSyncMetaKey(null)),
+      COACH_BLOCKS_SLICE_KEYS,
+    );
   } catch {
     return null;
   }
 }
 
-export function writeCoachBlocksSyncMeta(meta: CoachBlocksSyncMeta): void {
+export function writeCoachBlocksSyncMeta(
+  meta: CoachBlocksSyncMeta,
+  userId?: string | null,
+): void {
   try {
     if (typeof window === 'undefined') return;
-    localStorage.setItem(COACH_BLOCKS_SYNC_META_KEY, JSON.stringify(meta));
+    localStorage.setItem(coachBlocksSyncMetaKey(userId), JSON.stringify(meta));
   } catch {
     // Best-effort — a missing baseline fails safe to keep-local.
   }
+}
+
+/**
+ * FUNC-6/FUNC-8: the singleton-document decision, generalized from
+ * coach-blocks so user_state shares the exact same ordering rules.
+ * P3-N1: SUPERSEDED in the engine by per-slice merge
+ * (mergeSliceDocuments below); retained as the pinned whole-doc
+ * rule its unit tests describe, and its baseline inference is
+ * folded into the merge for pre-P3-N1 metas.
+ *
+ * The pre-FUNC-6 gate treated "empty" as "absent" on both sides:
+ * an empty local always adopted (a cleared block/proposal
+ * RESURRECTED from the server) and an empty remote never adopted
+ * (a clear made on another device never propagated). Empty is a
+ * legitimate settled state once a baseline exists: with a baseline,
+ * whichever side CHANGED since the settle wins — including changing
+ * to empty — ordered by stamps when both changed. Without a
+ * baseline the F-11 fresh-device rules stand (empty local adopts a
+ * non-empty remote; an empty/absent remote never overwrites local).
+ */
+export function decideSingletonSync(args: {
+  isCrossAccountSwitch: boolean;
+  localEmpty: boolean;
+  /** null = no remote row at all (distinct from an empty payload). */
+  remoteEmpty: boolean | null;
+  remoteUpdatedAt: string | null;
+  localSignature: string;
+  meta: CoachBlocksSyncMeta | null;
+}): 'adopt' | 'keep-local' {
+  const { isCrossAccountSwitch, localEmpty, remoteEmpty, remoteUpdatedAt, localSignature, meta } = args;
+  if (remoteEmpty === null) return 'keep-local';
+  if (isCrossAccountSwitch) return 'adopt';
+  if (localEmpty && remoteEmpty) return 'keep-local';
+  if (!meta) {
+    // No baseline: fresh-device recovery only.
+    return localEmpty && !remoteEmpty ? 'adopt' : 'keep-local';
+  }
+  const localChanged = localSignature !== meta.sig;
+  const remoteChanged = remoteUpdatedAt !== meta.remoteStamp;
+  if (!localChanged) return remoteChanged ? 'adopt' : 'keep-local';
+  if (!remoteChanged) return 'keep-local';
+  // P3-C3: far-future stamps are untrusted ordering evidence.
+  const localMs = parseEditStamp(meta.localEditedAt);
+  const remoteMs = parseEditStamp(remoteUpdatedAt);
+  if (localMs !== null && remoteMs !== null) {
+    return remoteMs >= localMs ? 'adopt' : 'keep-local';
+  }
+  return 'keep-local';
 }
 
 export function decideCoachBlocksSync(args: {
@@ -531,21 +1015,872 @@ export function decideCoachBlocksSync(args: {
   localSignature: string;
   meta: CoachBlocksSyncMeta | null;
 }): 'adopt' | 'keep-local' {
-  const { isCrossAccountSwitch, local, remote, remoteUpdatedAt, localSignature, meta } = args;
-  if (!remote || isCoachBlocksStateEmpty(remote)) return 'keep-local';
-  if (isCrossAccountSwitch) return 'adopt';
-  if (isCoachBlocksStateEmpty(local)) return 'adopt';
-  if (!meta) return 'keep-local';
-  const localChanged = localSignature !== meta.sig;
-  const remoteChanged = remoteUpdatedAt !== meta.remoteStamp;
-  if (!localChanged) return remoteChanged ? 'adopt' : 'keep-local';
-  if (!remoteChanged) return 'keep-local';
-  const localMs = meta.localEditedAt ? Date.parse(meta.localEditedAt) : NaN;
-  const remoteMs = remoteUpdatedAt ? Date.parse(remoteUpdatedAt) : NaN;
-  if (!Number.isNaN(localMs) && !Number.isNaN(remoteMs)) {
-    return remoteMs >= localMs ? 'adopt' : 'keep-local';
+  return decideSingletonSync({
+    isCrossAccountSwitch: args.isCrossAccountSwitch,
+    localEmpty: isCoachBlocksStateEmpty(args.local),
+    remoteEmpty: args.remote === null ? null : isCoachBlocksStateEmpty(args.remote),
+    remoteUpdatedAt: args.remoteUpdatedAt,
+    localSignature: args.localSignature,
+    meta: args.meta,
+  });
+}
+
+/**
+ * P3-N1: per-slice singleton merge — the successor to the
+ * whole-document adopt/keep gate above (decideSingletonSync,
+ * retained for its pinned unit tests; the engine's pull/push
+ * paths merge through here). The whole-doc gate meant water
+ * logged on phone A and a check-in on phone B, both offline,
+ * silently destroyed one side's ENTIRE document. Now each slice
+ * is decided on its own evidence:
+ *
+ *  - Baseline sigs (meta.sliceSigs) give a 3-way merge per slice:
+ *    only-local-changed keeps local, only-remote-changed adopts
+ *    remote — no stamps needed, deletions propagate.
+ *  - Both sides changed a RECORD slice (daily logs keyed by date,
+ *    prTargets, adoptedPlans): union by key, so different days
+ *    from both phones survive; the same key edited on both sides
+ *    goes to the newer slice stamp (tie → remote, convergence).
+ *    Trade-off: a key DELETED on one side while the other side
+ *    edited a different key resurrects — bounded to that key,
+ *    and only in the both-changed case.
+ *  - Both sides changed any other slice: per-slice LWW by edit
+ *    stamp (payload sliceStamps vs meta sliceStamps; an old
+ *    payload without stamps falls back to the row's updated_at).
+ *  - No baseline for a slice (fresh device, pre-P3-N1 baseline,
+ *    old payload): stamp comparison when both sides carry
+ *    credible stamps; a fresh-default local slice adopts remote
+ *    (fresh-device restore); a fresh-default remote never
+ *    overwrites a non-default local; a stamped remote beats an
+ *    UNSTAMPED differing local (Batch 17 P4-N1G — guest edits
+ *    are stamped at edit time, so unstamped means stale);
+ *    otherwise keep local. Every real discard is reported in
+ *    `discarded` for the conflict log/notice (P4-N1X).
+ *  - Cross-account: remote wholesale over the reset slate.
+ *  - Far-future stamps are untrusted (parseEditStamp, P3-C3).
+ *
+ * Pure: pull, push and the regression tests consume the same
+ * decision. `remote` slices absent from the payload (sanitized
+ * away / older client) keep the local slice untouched.
+ */
+export interface SliceMergeResult {
+  slices: Record<string, unknown>;
+  stamps: Record<string, string | null>;
+  /**
+   * Batch 17 P4-N1X: slices where a differing, non-fresh copy was
+   * discarded by arbitration (per-slice LWW, no-baseline cloud
+   * win, same-key record merge). Callers record these in the
+   * conflict log and surface a minimal notice — LWW losses must
+   * not be silent. Fresh-default adoptions are not discards.
+   */
+  discarded?: Array<{
+    key: string;
+    loser: 'local' | 'remote';
+    loserStamp: string | null;
+    winnerStamp: string | null;
+  }>;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Newer credible stamp of the two (ISO), or null when neither is credible. */
+function newerStamp(
+  a: string | null | undefined,
+  b: string | null | undefined,
+  nowMs: number,
+): string | null {
+  const aMs = parseEditStamp(a, nowMs);
+  const bMs = parseEditStamp(b, nowMs);
+  if (aMs === null && bMs === null) return null;
+  if (bMs === null) return a ?? null;
+  if (aMs === null) return b ?? null;
+  return bMs >= aMs ? (b ?? null) : (a ?? null);
+}
+
+export function mergeSliceDocuments(args: {
+  keys: readonly string[];
+  local: Record<string, unknown>;
+  /** Remote slices; a key ABSENT here keeps the local slice. */
+  remote: Record<string, unknown>;
+  remoteStamps: Record<string, string>;
+  /** Row updated_at — stamp fallback for pre-P3-N1 payloads. */
+  remoteUpdatedAt: string | null;
+  meta: CoachBlocksSyncMeta | null;
+  freshSlices: Record<string, unknown>;
+  /** Record slices merged by key when both sides changed. */
+  recordMergeKeys: ReadonlySet<string>;
+  /** Array slices union-merged by identity when both sides changed. */
+  arrayUnionKeys?: ReadonlySet<string>;
+  /** Cap for union-merged arrays (newest createdOn first). */
+  arrayUnionCaps?: Record<string, number>;
+  isCrossAccountSwitch: boolean;
+  nowMs?: number;
+  /**
+   * Whole-document signatures, for pre-P3-N1 baselines that carry
+   * only the whole-doc sig: meta.sig matching the local document
+   * proves local unchanged since settle; matching the remote
+   * document (or an unchanged remote row stamp) proves remote
+   * unchanged. That inference keeps the old gate's stale-device
+   * and clear-propagation cases exact during the transition.
+   */
+  wholeLocalSignature?: string;
+  wholeRemoteSignature?: string;
+}): SliceMergeResult {
+  const nowMs = args.nowMs ?? Date.now();
+  const slices: Record<string, unknown> = {};
+  const stamps: Record<string, string | null> = {};
+  const discarded: NonNullable<SliceMergeResult['discarded']> = [];
+  for (const key of args.keys) {
+    const localValue = args.local[key] ?? null;
+    const localStamp =
+      args.meta?.sliceStamps?.[key] ?? args.meta?.localEditedAt ?? null;
+    if (!(key in args.remote)) {
+      slices[key] = localValue;
+      stamps[key] = args.meta?.sliceStamps?.[key] ?? null;
+      continue;
+    }
+    const remoteValue = args.remote[key] ?? null;
+    const remoteStamp = args.remoteStamps[key] ?? args.remoteUpdatedAt;
+    const localSig = sliceSignature(localValue);
+    const remoteSig = sliceSignature(remoteValue);
+    if (args.isCrossAccountSwitch) {
+      slices[key] = remoteValue;
+      stamps[key] = args.remoteStamps[key] ?? null;
+      continue;
+    }
+    if (localSig === remoteSig) {
+      slices[key] = localValue;
+      stamps[key] = newerStamp(localStamp, remoteStamp, nowMs);
+      continue;
+    }
+    // P4-N1X: record a discard only when BOTH copies carry real
+    // (non-fresh) differing content — adopting over a fresh
+    // default loses nothing and must not raise a notice.
+    const freshSigForKey = sliceSignature(args.freshSlices[key] ?? null);
+    const bothNonFresh = localSig !== freshSigForKey && remoteSig !== freshSigForKey;
+    const noteDiscard = (loser: 'local' | 'remote') => {
+      if (!bothNonFresh) return;
+      discarded.push({
+        key,
+        loser,
+        loserStamp: loser === 'local' ? localStamp : remoteStamp,
+        winnerStamp: loser === 'local' ? remoteStamp : localStamp,
+      });
+    };
+    const baselineSig = args.meta?.sliceSigs?.[key];
+    let localChanged = baselineSig !== undefined ? localSig !== baselineSig : undefined;
+    let remoteChanged = baselineSig !== undefined ? remoteSig !== baselineSig : undefined;
+    if (baselineSig === undefined && args.meta?.sig) {
+      if (args.wholeLocalSignature && args.meta.sig === args.wholeLocalSignature) {
+        localChanged = false;
+        remoteChanged = true;
+      } else if (
+        (args.wholeRemoteSignature && args.meta.sig === args.wholeRemoteSignature) ||
+        (args.meta.remoteStamp !== null &&
+          args.remoteUpdatedAt !== null &&
+          args.meta.remoteStamp === args.remoteUpdatedAt)
+      ) {
+        remoteChanged = false;
+        localChanged = true;
+      }
+    }
+    if (localChanged === false && remoteChanged === true) {
+      slices[key] = remoteValue;
+      stamps[key] = args.remoteStamps[key] ?? remoteStamp;
+      continue;
+    }
+    if (remoteChanged === false && localChanged === true) {
+      slices[key] = localValue;
+      stamps[key] = localStamp;
+      continue;
+    }
+    // Both sides changed, or no baseline evidence for this slice.
+    // Arbitration evidence tiers: with a both-changed baseline,
+    // fallback stamps (localEditedAt / row updated_at) may
+    // arbitrate — both sides provably edited THIS slice. Without
+    // a baseline, only true per-slice stamps arbitrate: a row
+    // updated_at proves some OTHER slice was pushed then, and
+    // letting it beat a local slice the remote never touched
+    // would reintroduce whole-document loss one slice at a time.
+    const bothChangedKnown = localChanged === true && remoteChanged === true;
+    const localMs = bothChangedKnown
+      ? parseEditStamp(localStamp, nowMs)
+      : parseEditStamp(args.meta?.sliceStamps?.[key], nowMs);
+    const remoteMs = bothChangedKnown
+      ? parseEditStamp(remoteStamp, nowMs)
+      : parseEditStamp(args.remoteStamps[key], nowMs);
+    if (
+      args.recordMergeKeys.has(key) &&
+      isPlainRecord(localValue) &&
+      isPlainRecord(remoteValue) &&
+      // An empty record with no both-changed baseline evidence is
+      // a fresh device (or a deliberate clear) — union would
+      // resurrect entries it never held / deliberately removed.
+      // The fresh-default rules below decide those cases.
+      ((localChanged === true && remoteChanged === true) ||
+        (Object.keys(localValue).length > 0 && Object.keys(remoteValue).length > 0))
+    ) {
+      const merged: Record<string, unknown> = { ...remoteValue };
+      for (const [entryKey, entryValue] of Object.entries(localValue)) {
+        if (!(entryKey in merged)) {
+          merged[entryKey] = entryValue;
+        } else if (sliceSignature(entryValue) !== sliceSignature(merged[entryKey])) {
+          // Same key edited on both sides: newer slice stamp wins
+          // the key; tie → remote (convergence); an unstamped side
+          // loses the key to a stamped one; neither stamped keeps
+          // local (the safe side).
+          const remoteWinsKey =
+            remoteMs !== null && (localMs === null || remoteMs >= localMs);
+          if (!remoteWinsKey) merged[entryKey] = entryValue;
+          noteDiscard(remoteWinsKey ? 'local' : 'remote');
+        }
+      }
+      slices[key] = merged;
+      const mergedSig = sliceSignature(merged);
+      stamps[key] =
+        mergedSig === localSig
+          ? localStamp
+          : mergedSig === remoteSig
+            ? (args.remoteStamps[key] ?? remoteStamp)
+            : newerStamp(localStamp, remoteStamp, nowMs);
+      continue;
+    }
+    if (
+      args.arrayUnionKeys?.has(key) &&
+      Array.isArray(localValue) &&
+      Array.isArray(remoteValue) &&
+      ((localChanged === true && remoteChanged === true) ||
+        (localValue.length > 0 && remoteValue.length > 0))
+    ) {
+      const seen = new Set<string>();
+      const merged: unknown[] = [];
+      for (const item of [...localValue, ...remoteValue]) {
+        const id =
+          isPlainRecord(item) && typeof item.id === 'string'
+            ? `id:${item.id}`
+            : isPlainRecord(item) && typeof item.proposalId === 'string'
+              ? // pastBlocks carry no id; proposal + creation day is
+                // their identity (local copy wins a duplicate).
+                `proposal:${item.proposalId}:${String(item.createdOn ?? '')}`
+              : sliceSignature(item);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        merged.push(item);
+      }
+      const cap = args.arrayUnionCaps?.[key];
+      if (cap !== undefined && merged.length > cap) {
+        merged.sort((a, b) => {
+          const aOn = isPlainRecord(a) && typeof a.createdOn === 'string' ? a.createdOn : '';
+          const bOn = isPlainRecord(b) && typeof b.createdOn === 'string' ? b.createdOn : '';
+          return bOn.localeCompare(aOn);
+        });
+        merged.length = cap;
+      }
+      slices[key] = merged;
+      const mergedSig = sliceSignature(merged);
+      stamps[key] =
+        mergedSig === localSig
+          ? localStamp
+          : mergedSig === remoteSig
+            ? (args.remoteStamps[key] ?? remoteStamp)
+            : newerStamp(localStamp, remoteStamp, nowMs);
+      continue;
+    }
+    // Per-slice LWW.
+    if (localMs !== null && remoteMs !== null) {
+      if (remoteMs >= localMs) {
+        slices[key] = remoteValue;
+        stamps[key] = args.remoteStamps[key] ?? remoteStamp;
+        noteDiscard('local');
+      } else {
+        slices[key] = localValue;
+        stamps[key] = localStamp;
+        noteDiscard('remote');
+      }
+      continue;
+    }
+    if (localChanged === true && remoteChanged === true) {
+      // Both provably changed but ordering is unprovable (an
+      // unstamped edit on one side): keep local, bounded to this
+      // slice — the pre-P3-N1 safe side.
+      slices[key] = localValue;
+      stamps[key] = localStamp;
+      noteDiscard('remote');
+      continue;
+    }
+    // No baseline: fresh-default evidence decides before stamps.
+    const freshSig = sliceSignature(args.freshSlices[key] ?? null);
+    if (localSig === freshSig && remoteSig !== freshSig) {
+      // Fresh local slice adopts remote — unless a credible local
+      // stamp proves the emptiness is a deliberate clear newer
+      // than the remote edit.
+      if (localMs !== null && (remoteMs === null || localMs > remoteMs)) {
+        slices[key] = localValue;
+        stamps[key] = localStamp;
+      } else {
+        slices[key] = remoteValue;
+        stamps[key] = args.remoteStamps[key] ?? remoteStamp;
+      }
+      continue;
+    }
+    if (remoteSig === freshSig && localSig !== freshSig) {
+      if (remoteMs !== null && (localMs === null || remoteMs > localMs)) {
+        slices[key] = remoteValue;
+        stamps[key] = args.remoteStamps[key] ?? remoteStamp;
+      } else {
+        slices[key] = localValue;
+        stamps[key] = localStamp;
+      }
+      continue;
+    }
+    if (remoteMs !== null && localMs === null && baselineSig === undefined && !args.meta?.sliceStamps?.[key]) {
+      // Batch 17 P4-N1G: remote carries stamp evidence, local
+      // carries none and no baseline proves a local edit. The
+      // old keep-local rule let an unstamped guest/stale copy
+      // silently overwrite a differing non-empty cloud slice on
+      // push (stamped "now"). Cloud wins this case now: guest
+      // edits are slice-stamped at edit time (subscription,
+      // incl. signed-out), so a genuine newer guest edit carries
+      // a stamp and arbitrates by LWW above; what remains
+      // unstamped is a stale or pre-stamp copy, and the merge-
+      // choice gate (habit slices counted) has already offered
+      // the user merge-vs-archive before this runs. The discard
+      // is recorded for the conflict notice (P4-N1X).
+      slices[key] = remoteValue;
+      stamps[key] = args.remoteStamps[key] ?? remoteStamp;
+      noteDiscard('local');
+      continue;
+    }
+    slices[key] = localValue;
+    stamps[key] = localStamp;
+    // Final fallback keep-local with both copies real: the remote
+    // copy is being discarded — record it (P4-N1X). Reached only
+    // when neither side carries usable stamp evidence.
+    if (baselineSig === undefined) noteDiscard('remote');
   }
-  return 'keep-local';
+  return { slices, stamps, discarded };
+}
+
+/**
+ * P3-N1: the meta to persist after a pull-side merge. Baseline
+ * sigs advance ONLY for slices the merged result agrees with the
+ * remote on — a merged slice that still differs from remote is
+ * an unpushed local divergence, and advancing its baseline would
+ * make the next pull read it as "local unchanged" and adopt the
+ * stale remote over it if the push failed. The push settle
+ * advances everything once the merged document lands.
+ */
+export function settledMetaAfterMerge(args: {
+  meta: CoachBlocksSyncMeta | null;
+  keys: readonly string[];
+  merged: SliceMergeResult;
+  remote: Record<string, unknown>;
+  remoteUpdatedAt: string | null;
+  wholeSignature: string;
+  remoteWholeSignature: string | null;
+  nowIso: string;
+}): CoachBlocksSyncMeta {
+  const sliceSigs: Record<string, string> = { ...(args.meta?.sliceSigs ?? {}) };
+  for (const key of args.keys) {
+    if (
+      key in args.remote &&
+      sliceSignature(args.merged.slices[key] ?? null) ===
+        sliceSignature(args.remote[key] ?? null)
+    ) {
+      sliceSigs[key] = sliceSignature(args.merged.slices[key] ?? null);
+    }
+  }
+  const agreed =
+    args.remoteWholeSignature !== null &&
+    args.wholeSignature === args.remoteWholeSignature;
+  return {
+    sig: agreed ? args.wholeSignature : (args.meta?.sig ?? ''),
+    remoteStamp: args.remoteUpdatedAt,
+    localEditedAt: agreed ? null : (args.meta?.localEditedAt ?? args.nowIso),
+    sliceSigs: Object.keys(sliceSigs).length > 0 ? sliceSigs : undefined,
+    sliceStamps: args.merged.stamps,
+  };
+}
+
+/** P3-N1: the meta after the merged document is confirmed on the server. */
+export function settledMetaAfterPush(args: {
+  keys: readonly string[];
+  merged: SliceMergeResult;
+  wholeSignature: string;
+  remoteStamp: string | null;
+}): CoachBlocksSyncMeta {
+  return {
+    sig: args.wholeSignature,
+    remoteStamp: args.remoteStamp,
+    localEditedAt: null,
+    sliceSigs: sliceSignatures(args.merged.slices, args.keys),
+    sliceStamps: args.merged.stamps,
+  };
+}
+
+/**
+ * FUNC-4 (pre-Play audit): column-less row fields must survive sync.
+ *
+ * Push/pull mappings carried only table columns. Workouts dropped
+ * planId/kind/run attribution/distance/plannedTotalSets/
+ * durationSeconds and the pain/hold safety flags; PRs dropped
+ * isBaseline/prType; body metrics dropped source. After a successful
+ * push the stamps matched, so the NEXT pull replaced the local row
+ * with the stripped remote copy (tie → remote wins) — the safety
+ * flags vanished silently on the same device.
+ *
+ * Two layers, mirroring the planned_workouts.extras pattern:
+ *  1. `extras` jsonb columns (migration 2026121501, NOT applied by
+ *     code): push carries the fields, pull restores them. The push
+ *     bare-variant retry strips `extras` pre-migration, so this is
+ *     safe to ship before the owner runs the migration.
+ *  2. Same-device preservation (works pre-migration): when a remote
+ *     row is about to replace a local row and the remote row carries
+ *     NO extras evidence, the local row's column-less fields are
+ *     carried into the replacement. When extras IS present it is
+ *     authoritative — a field absent from extras was cleared on the
+ *     other device and must not be resurrected from local.
+ */
+export const WORKOUT_LOCAL_ONLY_FIELDS = [
+  'planId',
+  'kind',
+  'runSessionId',
+  'runEnrollmentId',
+  'runIntervalsCompleted',
+  'runIntervalsTotal',
+  'distanceKm',
+  'plannedTotalSets',
+  'durationSeconds',
+  'reportsPain',
+  'requestHold',
+  'athleteFlags',
+] as const;
+
+export const PR_LOCAL_ONLY_FIELDS = ['isBaseline', 'prType', 'workoutId'] as const;
+export const BODY_METRIC_LOCAL_ONLY_FIELDS = ['source'] as const;
+
+function pickDefined(
+  source: Record<string, unknown>,
+  fields: readonly string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const f of fields) {
+    if (source[f] !== undefined) out[f] = source[f];
+  }
+  return out;
+}
+
+/** extras payload for a workout row, or null when it carries none. */
+export function workoutExtras(w: Record<string, unknown>): Record<string, unknown> | null {
+  const extras = pickDefined(w, WORKOUT_LOCAL_ONLY_FIELDS);
+  return Object.keys(extras).length > 0 ? extras : null;
+}
+
+export function prExtras(p: Record<string, unknown>): Record<string, unknown> | null {
+  const extras = pickDefined(p, PR_LOCAL_ONLY_FIELDS);
+  return Object.keys(extras).length > 0 ? extras : null;
+}
+
+export function bodyMetricExtras(b: Record<string, unknown>): Record<string, unknown> | null {
+  const extras = pickDefined(b, BODY_METRIC_LOCAL_ONLY_FIELDS);
+  return Object.keys(extras).length > 0 ? extras : null;
+}
+
+/**
+ * Read column-less fields back out of a remote row's `extras`.
+ * Returns null when the row carries no extras evidence at all
+ * (column absent pre-migration, or SQL NULL from a client that did
+ * not write extras) — the caller then preserves local fields.
+ * An extras OBJECT (even empty) is authoritative.
+ */
+export function extrasFields(
+  extras: unknown,
+  fields: readonly string[],
+): Record<string, unknown> | null {
+  if (!extras || typeof extras !== 'object' || Array.isArray(extras)) return null;
+  return pickDefined(extras as Record<string, unknown>, fields);
+}
+
+/**
+ * FUNC-4 layer 2: enrich mapped remote rows with the local row's
+ * column-less fields wherever the remote row has no extras evidence
+ * (marked by the mapper leaving `__extrasPresent` unset). Rows the
+ * mapper built from an extras object keep exactly what extras said.
+ * Pure; returns new row objects only where enrichment happened.
+ */
+export function preserveLocalOnlyFields<T extends { id: string }>(
+  remoteRows: T[],
+  localRows: readonly Record<string, unknown>[],
+  fields: readonly string[],
+): T[] {
+  const localById = new Map(localRows.map((r) => [r.id as string, r]));
+  return remoteRows.map((row) => {
+    const r = row as Record<string, unknown>;
+    if (r.__extrasPresent) {
+      const { __extrasPresent: _marker, ...rest } = r;
+      return rest as T;
+    }
+    const local = localById.get(row.id);
+    if (!local) return row;
+    const carried = pickDefined(local, fields);
+    return Object.keys(carried).length > 0 ? ({ ...row, ...carried } as T) : row;
+  });
+}
+
+/**
+ * FUNC-8 (pre-Play audit): signed-in restore was materially
+ * incomplete. macroGoals, weeklySchedule, water/creatine/gym logs,
+ * XP, streak, challenges, check-ins, custom/favorite foods, PR
+ * targets, training profile, weekly reviews, goals and the coach
+ * state never left the device — a new phone reported "Synced" with
+ * an all-rest schedule, re-estimated goals and no habits.
+ *
+ * Fix: a `user_state` singleton document (the coach_blocks pattern:
+ * id = user id, whole payload in jsonb, stamp-gated adoption via
+ * decideSingletonSync with its own persisted baseline), created by
+ * migration 2026121501. Pre-migration the table read/write fails
+ * with missing-table and every path degrades to today's behaviour
+ * silently — no error state, no data loss. DOB + userMode ride on
+ * profiles columns from the same migration (bare-retry stripped
+ * pre-migration); DOB blank was re-triggering the macro clamp.
+ *
+ * Payload slices are shape-sanitized on adopt (persist-sanitize),
+ * so a corrupt or older payload can never crash-loop the store.
+ */
+export const USER_STATE_SLICE_KEYS = [
+  'macroGoals',
+  'weeklySchedule',
+  'waterLogs',
+  'creatineLogs',
+  'gymLogs',
+  'xp',
+  'streak',
+  'challenges',
+  'friendChallenges',
+  'runProgram',
+  'dailyCheckins',
+  'customFoods',
+  'favoriteFoods',
+  'prTargets',
+  'trainingProfile',
+  'weeklyReviews',
+  'goals',
+  'coach',
+] as const;
+
+export type UserStateSliceKey = (typeof USER_STATE_SLICE_KEYS)[number];
+
+/**
+ * P3-N1: record slices merged by key when both devices changed
+ * them — the daily logs (keyed by local date) plus prTargets
+ * (keyed by exercise). Different days/targets from both phones
+ * survive; every other slice is per-slice LWW by edit stamp.
+ */
+export const USER_STATE_RECORD_MERGE_KEYS: ReadonlySet<string> = new Set([
+  'waterLogs',
+  'creatineLogs',
+  'gymLogs',
+  'dailyCheckins',
+  'prTargets',
+]);
+
+export const USER_STATE_SYNC_META_KEY = 'ascend_user_state_sync_meta';
+
+export function userStatePayloadFromState(
+  state: Record<string, unknown>,
+  sliceStamps?: Record<string, string | null> | null,
+): {
+  v: 1;
+  slices: Record<string, unknown>;
+  tombstoneStamps: Record<string, string>;
+  sliceStamps: Record<string, string>;
+} {
+  const slices: Record<string, unknown> = {};
+  for (const key of USER_STATE_SLICE_KEYS) {
+    slices[key] = state[key] ?? null;
+  }
+  // REL-15: tombstone stamps ride beside the slices, deliberately
+  // NOT in USER_STATE_SLICE_KEYS. They are merge-only metadata
+  // (max stamp per key — mergeTombstoneStamps), so they must stay
+  // out of the signature/empty/adopt gate that governs the slices:
+  // a stamp-only change never makes an empty document non-empty,
+  // and adoption never wholesale-replaces a newer local stamp with
+  // an older remote one. Older clients ignore the extra field;
+  // their pushes drop it and the next new-client push re-merges
+  // from local state, so nothing is lost permanently.
+  return {
+    v: 1,
+    slices,
+    tombstoneStamps: sanitizeTombstoneStamps(state.tombstoneStamps),
+    // P3-N1: per-slice edit stamps, merge-only metadata beside
+    // the slices exactly like tombstoneStamps — out of the
+    // signature/empty gate, ignored by older clients, dropped by
+    // their pushes and re-derived by the next new-client push.
+    sliceStamps: sanitizeSliceStamps(sliceStamps, USER_STATE_SLICE_KEYS),
+  };
+}
+
+/** Extract the (sanitized) per-slice stamps from a user_state payload. */
+export function userStateSliceStampsFromPayload(
+  payload: unknown,
+): Record<string, string> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return {};
+  return sanitizeSliceStamps(
+    (payload as { sliceStamps?: unknown }).sliceStamps,
+    USER_STATE_SLICE_KEYS,
+  );
+}
+
+/** Cap on synced stamps — far above any real deletion count; a
+ *  corrupt/hostile payload cannot bloat the document unboundedly. */
+export const MAX_SYNCED_TOMBSTONE_STAMPS = 5000;
+
+/**
+ * REL-15: keep only well-formed `${collection}:${id}` -> ISO-date
+ * entries. Anything else is dropped, never trusted.
+ */
+export function sanitizeTombstoneStamps(
+  raw: unknown,
+): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(out).length >= MAX_SYNCED_TOMBSTONE_STAMPS) break;
+    if (!key.includes(':') || key.length > 200) continue;
+    if (typeof value !== 'string') continue;
+    // P3-C3: a far-future delete stamp is untrusted — dropping it
+    // here stops it merging into other devices and becoming
+    // credible a year later; the server tombstone layer carries
+    // a DB-stamped deleted_at for the same deletion.
+    const t = parseEditStamp(value);
+    if (t === null) continue;
+    out[key] = new Date(t).toISOString();
+  }
+  return out;
+}
+
+/**
+ * REL-15: union merge, newest stamp per key wins.
+ *
+ * Why this is safe:
+ * - Never lose a newer delete: for any key present on either side,
+ *   the merged stamp is the MAX, so a deletion made on device A
+ *   keeps its ordering strength on device B even if B's document
+ *   is otherwise newer and wins the slice gate.
+ * - Never resurrect a delete: a stamp alone deletes nothing —
+ *   consumers look stamps up only for ids currently in a tombstone
+ *   array (store.ts stampTombstoneDeletes contract). A stamp that
+ *   returns after an undo/re-add (which clears it locally) is
+ *   inert unless the id is deleted again, and that delete
+ *   re-stamps with a newer time.
+ * - Monotonic: merging is idempotent and commutative, so devices
+ *   converge regardless of sync order.
+ */
+export function mergeTombstoneStamps(
+  a: unknown,
+  b: unknown,
+): Record<string, string> {
+  const out = sanitizeTombstoneStamps(a);
+  for (const [key, value] of Object.entries(sanitizeTombstoneStamps(b))) {
+    const existing = out[key];
+    if (!existing || Date.parse(value) > Date.parse(existing)) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/** Extract the (sanitized) stamps from a remote user_state payload. */
+export function tombstoneStampsFromPayload(
+  payload: unknown,
+): Record<string, string> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return {};
+  }
+  return sanitizeTombstoneStamps(
+    (payload as { tombstoneStamps?: unknown }).tombstoneStamps,
+  );
+}
+
+export function userStateSignature(state: Record<string, unknown>): string {
+  // P2-F3: the signature covers {v, slices} ONLY. The payload's
+  // tombstoneStamps are merge-only metadata (see
+  // userStatePayloadFromState) and must stay out of the
+  // signature/empty/adopt gate: when they rode inside, a
+  // delete-only divergence read as a local slice edit whose
+  // localEditedAt was never stamped (the subscription tracks
+  // slice keys only), so a both-changed decision fell to
+  // keep-local and pushed stale slices over the other device's
+  // edit; stamp-only state also read as non-empty, defeating the
+  // fresh-device empty protections. Stamps still sync: the push
+  // payload comparison/write includes the merged stamps, so a
+  // stamp-only change still propagates on the next push.
+  // NOTE: signature VALUES changed; a persisted pre-fix baseline
+  // reads as "local changed" once and re-seeds on the next settle
+  // (same one-time posture as the canonicalization change).
+  const { v, slices } = userStatePayloadFromState(state);
+  return canonicalStringify({ v, slices });
+}
+
+/**
+ * "Empty" for the singleton gate = the payload a fresh install /
+ * cross-account reset would produce. Compared by signature against
+ * buildFreshHistoryState so the definition can never drift from
+ * the reset slate. (favoriteFoods defaults are non-empty — they
+ * are part of the fresh signature, correctly.)
+ */
+let freshUserStateSignature: string | null = null;
+export function isUserStateEmpty(state: Record<string, unknown>): boolean {
+  if (!freshUserStateSignature) {
+    freshUserStateSignature = userStateSignature(
+      buildFreshHistoryState() as Record<string, unknown>,
+    );
+  }
+  return userStateSignature(state) === freshUserStateSignature;
+}
+
+export function isUserStatePayloadEmpty(payload: unknown): boolean {
+  const slices = userStateSlicesFromPayload(payload);
+  if (!slices) return true;
+  // Overlay on the fresh slate: a slice absent from the payload
+  // (sanitized away / older client) reads as its fresh default,
+  // not as a difference.
+  return isUserStateEmpty({
+    ...(buildFreshHistoryState() as Record<string, unknown>),
+    ...slices,
+  });
+}
+
+/**
+ * Extract + sanitize the slices from a remote payload. Returns
+ * null when the payload is not a recognizable user_state document.
+ * Sanitized-away slices are simply absent from the result (the
+ * caller keeps local/reset values for them).
+ */
+export function userStateSlicesFromPayload(
+  payload: unknown,
+): Record<string, unknown> | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const p = payload as { slices?: unknown };
+  if (!p.slices || typeof p.slices !== 'object' || Array.isArray(p.slices)) return null;
+  const picked: Record<string, unknown> = {};
+  for (const key of USER_STATE_SLICE_KEYS) {
+    if (key in (p.slices as Record<string, unknown>)) {
+      picked[key] = (p.slices as Record<string, unknown>)[key];
+    }
+  }
+  return sanitizeStateSlices(picked).state;
+}
+
+/**
+ * P3-N1: merge a remote user_state payload into local slices,
+ * per slice (mergeSliceDocuments). Returns null when the payload
+ * is not a recognizable document — the caller keeps local state
+ * and the push overwrites the unreadable remote copy.
+ */
+export function mergeUserStateSlices(args: {
+  local: Record<string, unknown>;
+  remotePayload: unknown;
+  remoteUpdatedAt: string | null;
+  meta: CoachBlocksSyncMeta | null;
+  isCrossAccountSwitch: boolean;
+  nowMs?: number;
+}): (SliceMergeResult & { remoteSlices: Record<string, unknown> }) | null {
+  const remoteSlices = userStateSlicesFromPayload(args.remotePayload);
+  if (!remoteSlices) return null;
+  const merged = mergeSliceDocuments({
+    keys: USER_STATE_SLICE_KEYS,
+    local: args.local,
+    remote: remoteSlices,
+    remoteStamps: userStateSliceStampsFromPayload(args.remotePayload),
+    remoteUpdatedAt: args.remoteUpdatedAt,
+    meta: args.isCrossAccountSwitch ? null : args.meta,
+    freshSlices: buildFreshHistoryState() as Record<string, unknown>,
+    recordMergeKeys: USER_STATE_RECORD_MERGE_KEYS,
+    isCrossAccountSwitch: args.isCrossAccountSwitch,
+    nowMs: args.nowMs,
+    wholeLocalSignature: userStateSignature(args.local),
+    wholeRemoteSignature: userStateSignature({ ...args.local, ...remoteSlices }),
+  });
+  return { ...merged, remoteSlices };
+}
+
+/**
+ * P3-N1: the same per-slice merge for coach_blocks — a pending
+ * proposal approved on one phone no longer destroys a plateau
+ * proposal recorded on the other. adoptedPlans merges by plan
+ * key; the proposal/block history arrays union by identity.
+ */
+export function mergeCoachBlocksState(args: {
+  local: CoachBlocksState;
+  remote: CoachBlocksState;
+  remotePayload: unknown;
+  remoteUpdatedAt: string | null;
+  meta: CoachBlocksSyncMeta | null;
+  isCrossAccountSwitch: boolean;
+  nowMs?: number;
+}): SliceMergeResult & { state: CoachBlocksState; remoteSlices: Record<string, unknown> } {
+  const local = args.local as unknown as Record<string, unknown>;
+  const remote = args.remote as unknown as Record<string, unknown>;
+  const merged = mergeSliceDocuments({
+    keys: COACH_BLOCKS_SLICE_KEYS,
+    local,
+    remote,
+    remoteStamps: coachBlocksSliceStampsFromPayload(args.remotePayload),
+    remoteUpdatedAt: args.remoteUpdatedAt,
+    meta: args.isCrossAccountSwitch ? null : args.meta,
+    freshSlices: getInitialCoachBlocksState() as unknown as Record<string, unknown>,
+    recordMergeKeys: new Set(['adoptedPlans']),
+    arrayUnionKeys: new Set(['pastBlocks', 'plateauProposals', 'dismissedProposals']),
+    // MAX_PAST_BLOCKS in block-engine — the union must not
+    // resurrect blocks the cap already folded away.
+    arrayUnionCaps: { pastBlocks: 8 },
+    isCrossAccountSwitch: args.isCrossAccountSwitch,
+    nowMs: args.nowMs,
+    wholeLocalSignature: coachBlocksSignature(args.local),
+    wholeRemoteSignature: coachBlocksSignature(args.remote),
+  });
+  return {
+    ...merged,
+    state: merged.slices as unknown as CoachBlocksState,
+    remoteSlices: remote,
+  };
+}
+
+export function userStateSyncMetaKey(userId?: string | null): string {
+  return `${USER_STATE_SYNC_META_KEY}:${userId ?? 'guest'}`;
+}
+
+export function readUserStateSyncMeta(userId?: string | null): CoachBlocksSyncMeta | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const own = parseSingletonSyncMeta(
+      localStorage.getItem(userStateSyncMetaKey(userId)),
+      USER_STATE_SLICE_KEYS,
+    );
+    if (own || !userId) return own;
+    // Batch 17 P4-N1G: guest-stamp fallback (see coach twin).
+    return parseSingletonSyncMeta(
+      localStorage.getItem(userStateSyncMetaKey(null)),
+      USER_STATE_SLICE_KEYS,
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function writeUserStateSyncMeta(
+  meta: CoachBlocksSyncMeta,
+  userId?: string | null,
+): void {
+  try {
+    if (typeof window === 'undefined') return;
+    localStorage.setItem(userStateSyncMetaKey(userId), JSON.stringify(meta));
+  } catch {
+    // Best-effort — a missing baseline fails safe to keep-local.
+  }
 }
 
 /**
@@ -555,20 +1890,28 @@ export function decideCoachBlocksSync(args: {
  * verifyEmailOtp, which used to call triggerSyncNow unconditionally
  * — silently merging this device's guest data into the account.
  *
- * Mechanism: the entry points that START such a flow
- * (signInWithGoogle, signInWithApple, sendEmailOtp) persist a
- * short-lived intent flag. When a sync begins with a fresh flag,
- * the engine evaluates the gate below: pause only when the device
- * holds guest data AND the account holds cloud data AND this exact
- * (user, device-data) pair has not already resolved a choice.
- * While paused, NO sync runs (and pushLocalData refuses to run, so
- * the debounced push path cannot slip a silent merge past the
- * pause); the app shows the merge choice (MergeChoiceModal — same
- * strings and semantics as AuthModal's Task 1.4 view).
- * resolveMergeChoice runs the chosen path and records the
- * resolution. One-sided cases proceed exactly as before, and the
- * evaluation is remembered for the intent's lifetime so the cloud
- * probe runs at most once per sign-in.
+ * Mechanism (P3-N5): the gate is a property of the STATE, not of
+ * how recently sign-in started. It pauses whenever a non-anonymous
+ * session meets unlinked guest data on this device AND cloud data
+ * on the account AND this exact (user, device-data) pair has not
+ * already resolved a choice — whether the session just completed,
+ * was restored on launch, or finished a slow OAuth/OTP flow after
+ * the old 1-hour intent window (which used to silent-merge those).
+ * The sign-in intent flag still exists, but only as the P3-H1
+ * callback binding (auth-callback.ts refuses callbacks without a
+ * fresh intent); it no longer gates the merge choice, so removing
+ * the window here does not weaken H1. A profile already linked to
+ * the account (the ordinary returning-user sync) never gates, and
+ * a different account's profile follows cross-account replace.
+ * While paused, NO sync runs (pushLocalData refuses, and the
+ * push-only path evaluates the same gate, so neither can slip a
+ * silent merge past the pause); the app shows the merge choice
+ * (MergeChoiceModal — same strings and semantics as AuthModal's
+ * Task 1.4 view). resolveMergeChoice runs the chosen path and
+ * records the resolution. One-sided cases proceed exactly as
+ * before. The cloud probe runs only in the candidate state
+ * (unlinked profile + local data + unresolved), which a
+ * successful sync exits by linking the profile.
  */
 export const SIGN_IN_INTENT_KEY = 'ascend_signin_intent';
 export const MERGE_CHOICE_RESOLVED_KEY = 'ascend_merge_choice_resolved';
@@ -579,7 +1922,8 @@ export function writeSignInIntent(): void {
     if (typeof window === 'undefined') return;
     localStorage.setItem(SIGN_IN_INTENT_KEY, JSON.stringify({ at: Date.now() }));
   } catch {
-    // Best-effort — no flag means no gate (pre-S4 behaviour).
+    // Best-effort — no flag means the P3-H1 callback binding will
+    // refuse the callback (retry sign-in), never silently accept.
   }
 }
 
@@ -616,13 +1960,15 @@ export function clearSignInIntent(): void {
  * simply never matches — the choice is offered once more after the
  * upgrade, the fail-safe direction.
  */
-export function mergeChoiceDataSignature(input: {
-  workouts?: { id: string }[];
-  meals?: { id: string }[];
-  plannedWorkouts?: { id: string }[];
-  prs?: { id: string }[];
-  bodyMetrics?: { id: string }[];
-}): string {
+export function mergeChoiceDataSignature(
+  input: {
+    workouts?: { id: string }[];
+    meals?: { id: string }[];
+    plannedWorkouts?: { id: string }[];
+    prs?: { id: string }[];
+    bodyMetrics?: { id: string }[];
+  } & Partial<Record<(typeof HABIT_MERGE_SLICE_KEYS)[number], unknown>>,
+): string {
   const sig = (rows?: { id: string }[]) =>
     collectionSignature(
       [...(rows || [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
@@ -633,6 +1979,11 @@ export function mergeChoiceDataSignature(input: {
     sig(input.plannedWorkouts),
     sig(input.prs),
     sig(input.bodyMetrics),
+    // Batch 17 P4-N1G: habit slices are part of the resolved
+    // data — editing water/check-ins/custom foods after choosing
+    // re-offers the choice. Format change invalidates old
+    // resolutions once (fail-safe re-ask, as before).
+    ...HABIT_MERGE_SLICE_KEYS.map((key) => sliceSignature(input[key] ?? null)),
   ].join('|');
 }
 
@@ -707,19 +2058,22 @@ export function clearPendingMergeChoice(): void {
 }
 
 /**
- * The S4 gate verdict. Pure, in the style of decideCoachBlocksSync:
- * every input is passed in, so the whole matrix is unit-testable.
- * 'gate' requires ALL of: a fresh intent, a non-anonymous user,
- * local guest data, cloud data, no matching resolution, and a
- * device profile that is a guest profile (or none) — a profile
- * belonging to a DIFFERENT account follows cross-account replace
- * semantics instead, and an already-linked profile is not a guest.
+ * The merge-gate verdict. Pure, in the style of
+ * decideCoachBlocksSync: every input is passed in, so the whole
+ * matrix is unit-testable. P3-N5: NO sign-in-intent input — the
+ * verdict is a property of the state (restored session and slow
+ * OAuth/OTP gate exactly like a fresh sign-in; the intent flag's
+ * only job now is the P3-H1 callback binding). 'gate' requires
+ * ALL of: a non-anonymous user, local data, cloud data, no
+ * matching resolution, and a device profile not linked to this
+ * account and not provably another account's (guest profile or
+ * none, via the identity classifier) — a different account's
+ * profile follows cross-account replace semantics instead, and an
+ * already-linked profile is the account's own data.
  */
 export function evaluateSignInMergeGate(args: {
-  intentAt: number | null;
-  now: number;
   isAnonymous: boolean;
-  profileId: string | null | undefined;
+  profile: IdentityProfile | null | undefined;
   userId: string;
   localHasData: boolean;
   cloudHasData: boolean;
@@ -727,16 +2081,18 @@ export function evaluateSignInMergeGate(args: {
   dataSignature: string;
 }): 'gate' | 'proceed' {
   if (args.isAnonymous) return 'proceed';
-  if (args.intentAt === null) return 'proceed';
-  if (args.now < args.intentAt || args.now - args.intentAt > SIGN_IN_INTENT_MAX_AGE_MS) {
+  if (args.resolvedMarker === `${args.userId}:${args.dataSignature}`) return 'proceed';
+  // A profile already linked to THIS account (by id, or by
+  // createdByUid provenance under a guest-shaped id) means the
+  // device data is the account's own — a normal sync.
+  if (args.profile?.id && args.profile.id === args.userId) return 'proceed';
+  if (args.profile?.createdByUid && args.profile.createdByUid === args.userId) {
     return 'proceed';
   }
-  if (args.resolvedMarker === `${args.userId}:${args.dataSignature}`) return 'proceed';
-  // A profile already linked to THIS account means the device data
-  // is the account's own — a normal sync, nothing to choose.
-  if (args.profileId && args.profileId === args.userId) return 'proceed';
-  if (args.profileId && !isGuestProfileId(args.profileId)) {
-    // A different account's profile — cross-account replace semantics.
+  if (isCrossAccountProfile(args.profile, args.userId)) {
+    // A different account's profile (incl. an imported backup with
+    // foreign/absent provenance) — cross-account replace semantics,
+    // archive-first and fail-closed in the pull.
     return 'proceed';
   }
   return args.localHasData && args.cloudHasData ? 'gate' : 'proceed';
@@ -756,6 +2112,59 @@ export function isMissingCoachBlocksTable(
   if (error.code === 'PGRST205' || error.code === '42P01') return true;
   const msg = error.message || '';
   return /could not find the table/i.test(msg) || /relation .* does not exist/i.test(msg);
+}
+
+/** FUNC-35: the same missing-table signature, named for the
+ *  tombstone layer (and any optional table) it also gates. */
+export const isMissingTableError = isMissingCoachBlocksTable;
+
+/**
+ * P2-F2 (reopened FUNC-2 class): the coach_blocks / user_state
+ * singleton reads are OPTIONAL layers only in one narrow sense —
+ * pre-migration the table may not exist, and that (and only that)
+ * reads as "no remote state". Every other failure (network, 5xx,
+ * timeout, duplicate-row PGRST116, …) is transient/unknown, and
+ * treating it as "no remote" was destructive: on a cross-account
+ * switch the reset slate stood, the profile became account B's,
+ * and the NEXT sync's stamp gate read the empty local document as
+ * a local edit and pushed it over B's cloud macroGoals, schedule,
+ * XP, streak, check-ins and coach state. So: missing-table →
+ * tolerate (layer unavailable); anything else → throw exactly
+ * like assertPullSucceeded, aborting the cycle BEFORE any
+ * adopt/reset/merge/push, with code+cause preserved so
+ * classifySyncError stays honest. The push path already had this
+ * posture (a singleton read error records and never upserts);
+ * this brings the pull to match. A clean read with no row is NOT
+ * an error — callers keep distinguishing no-row from empty.
+ */
+export function assertSingletonPullSucceeded(
+  table: string,
+  result: { error: unknown } | null | undefined,
+): void {
+  if (!result?.error) return;
+  if (isMissingTableError(result.error as { code?: string; message?: string })) {
+    return;
+  }
+  assertPullSucceeded([[table, result]]);
+}
+
+/**
+ * P2-F2, thrown-error twin: a singleton read that REJECTS (fetch
+ * timeout / network throw instead of a PostgREST error object)
+ * gets the same verdict — missing-table-shaped throws are the
+ * layer being unavailable; everything else aborts the cycle.
+ * Always throws for a transient failure; returns only when the
+ * failure is the tolerated missing-table signature.
+ */
+export function assertSingletonPullThrew(table: string, err: unknown): void {
+  if (isMissingTableError(err as { code?: string; message?: string })) return;
+  const e = err as { message?: string; code?: string } | null;
+  const wrapped = new Error(
+    `Sync pull failed (${table}): ${e?.message || 'unknown error'}`,
+  ) as Error & { code?: string; cause?: unknown };
+  if (e?.code) wrapped.code = e.code;
+  wrapped.cause = err;
+  throw wrapped;
 }
 
 /**
@@ -815,6 +2224,12 @@ export function classifySyncError(err: unknown): SyncErrorKind {
   // pushLocalData wraps the first transport error (see its throw);
   // classify by the original error when one is attached.
   const inner: any = e?.cause ?? e;
+  // REL-3: our own request timeout is a transient server-class
+  // failure — retry with backoff. It must never read as offline
+  // (the device may be online; the request just hung) or auth.
+  if (isFetchTimeoutError(inner) || inner?.name === 'TimeoutError' || inner?.name === 'AbortError') {
+    return 'server';
+  }
   const msg = String(inner?.message ?? inner ?? '');
   if (inner instanceof TypeError || /failed to fetch|networkerror|network request failed|load failed|err_internet|err_network|connection.*(refused|reset)/i.test(msg)) {
     return 'offline';
@@ -866,7 +2281,12 @@ export type SyncQuarantineCollection =
   | 'workouts'
   | 'meals'
   | 'body_metrics'
-  | 'planned_workouts';
+  | 'planned_workouts'
+  // FUNC-37: singleton steps quarantine under the same mechanism
+  // (rowId = userId, stamp = profile stamp / content signature).
+  | 'profiles'
+  | 'coach_blocks'
+  | 'user_state';
 
 export interface QuarantinedSyncRow {
   collection: SyncQuarantineCollection;
@@ -897,6 +2317,12 @@ const PERMANENT_ROW_ERROR_CODES = new Set([
   '22003', // numeric_value_out_of_range
   '22P02', // invalid_text_representation
   '42501', // insufficient_privilege (RLS denial — deterministic per row)
+  // FUNC-9: deterministic per-row rejections the audit found missing.
+  // Retrying these identically can never succeed; without quarantine
+  // one such row wedged the whole cycle in 'error' forever.
+  '21000', // cardinality_violation (duplicate id inside one upsert)
+  '22001', // string_data_right_truncation (value too long for column)
+  '42804', // datatype_mismatch (deterministic value shape)
 ]);
 
 /**
@@ -935,6 +2361,9 @@ const ROW_ERROR_CLASSES: Record<string, string> = {
   '22003': 'numeric_out_of_range',
   '22P02': 'invalid_text_representation',
   '42501': 'permission_denied',
+  '21000': 'duplicate_in_batch',
+  '22001': 'value_too_long',
+  '42804': 'datatype_mismatch',
 };
 
 /** Stable, persistable label for a push error — never the raw message. */
@@ -958,6 +2387,51 @@ export function isMissingColumnError(err: unknown): boolean {
     /column .* does not exist/i.test(msg) ||
     /could not find the .* column/i.test(msg)
   );
+}
+
+/** FUNC-9: maximum rows per upsert statement. */
+export const PUSH_CHUNK_SIZE = 200;
+
+/**
+ * FUNC-1: per-table conflict target proven to exist on this
+ * deployment (session-scoped). The composite PK (user_id, id)
+ * arrives with migration 2026121501; until the owner runs it, the
+ * legacy 'id' target is the one that exists. Learning the working
+ * target avoids a failed probe on every batch, in both directions.
+ */
+const learnedConflictTarget = new Map<string, string>();
+
+/** Test seam: forget learned conflict targets between scenarios. */
+export function resetLearnedConflictTargetsForTests(): void {
+  learnedConflictTarget.clear();
+}
+
+/**
+ * FUNC-1: the ON CONFLICT target has no matching unique constraint
+ * on this deployment (42P10 invalid_column_reference from
+ * PostgREST). This is the pre-/post-migration signature — the
+ * caller retries with the other target instead of failing.
+ */
+export function isMissingConflictTargetError(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  if (!e) return false;
+  if (e.code === '42P10') return true;
+  const msg = typeof e.message === 'string' ? e.message : '';
+  return /no unique or exclusion constraint matching the on conflict/i.test(msg);
+}
+
+/**
+ * FUNC-9: the statement itself was too big/slow — split and retry
+ * smaller. 57014 = query_canceled (statement timeout); 413 =
+ * payload too large (PostgREST/proxy). Neither is a per-row
+ * property, so neither quarantines.
+ */
+export function isOversizedBatchError(err: unknown): boolean {
+  const e = err as { code?: unknown; status?: unknown; message?: unknown } | null;
+  if (!e) return false;
+  if (e.code === '57014' || e.status === 413) return true;
+  const msg = typeof e.message === 'string' ? e.message : '';
+  return /statement timeout|payload too large|request entity too large/i.test(msg);
 }
 
 function readSyncQuarantineMap(): Record<string, QuarantinedSyncRow[]> {
@@ -987,6 +2461,9 @@ const SYNC_QUARANTINE_COLLECTIONS: readonly SyncQuarantineCollection[] = [
   'meals',
   'body_metrics',
   'planned_workouts',
+  'profiles',
+  'coach_blocks',
+  'user_state',
 ];
 
 /**
@@ -1042,47 +2519,98 @@ const SYNC_CONFLICTS_CAP = 50;
 export interface SyncConflictRecord {
   slice: string;
   id: string;
-  loser: 'local';
+  loser: 'local' | 'remote';
   loserStamp: string | null;
   winnerStamp: string | null;
   at: string;
 }
 
-export function readSyncConflicts(): SyncConflictRecord[] {
+// FUNC-84: the log is scoped per account ({ userId: records }) —
+// one account's discarded edits must never surface under another.
+// A legacy global array is unattributable and reads as empty for
+// any named account (it is dropped on the next write).
+function readSyncConflictsMap(): Record<string, SyncConflictRecord[]> {
   try {
-    if (typeof window === 'undefined') return [];
+    if (typeof window === 'undefined') return {};
     const raw = localStorage.getItem(SYNC_CONFLICTS_KEY);
-    if (!raw) return [];
+    if (!raw) return {};
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (e): e is SyncConflictRecord =>
-        !!e &&
-        typeof e === 'object' &&
-        typeof (e as SyncConflictRecord).id === 'string' &&
-        typeof (e as SyncConflictRecord).slice === 'string' &&
-        typeof (e as SyncConflictRecord).at === 'string',
-    );
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, SyncConflictRecord[]> = {};
+    for (const [userId, list] of Object.entries(parsed)) {
+      if (!Array.isArray(list)) continue;
+      out[userId] = list.filter(
+        (e): e is SyncConflictRecord =>
+          !!e &&
+          typeof e === 'object' &&
+          typeof (e as SyncConflictRecord).id === 'string' &&
+          typeof (e as SyncConflictRecord).slice === 'string' &&
+          typeof (e as SyncConflictRecord).at === 'string',
+      );
+    }
+    return out;
   } catch {
-    return [];
+    return {};
   }
+}
+
+export function readSyncConflicts(userId?: string): SyncConflictRecord[] {
+  return readSyncConflictsMap()[userId || 'local'] || [];
 }
 
 export function recordSyncConflicts(
   entries: Array<Omit<SyncConflictRecord, 'at'>>,
+  userId?: string,
 ): void {
   if (entries.length === 0) return;
   try {
     if (typeof window === 'undefined') return;
     const at = new Date().toISOString();
-    const next = [
-      ...readSyncConflicts(),
+    const map = readSyncConflictsMap();
+    const key = userId || 'local';
+    map[key] = [
+      ...(map[key] || []),
       ...entries.map((e) => ({ ...e, at })),
     ].slice(-SYNC_CONFLICTS_CAP);
-    localStorage.setItem(SYNC_CONFLICTS_KEY, JSON.stringify(next));
+    localStorage.setItem(SYNC_CONFLICTS_KEY, JSON.stringify(map));
   } catch {
     // Best-effort diagnostics — never break sync over the log.
   }
+}
+
+/**
+ * Batch 17 P4-N1X: minimal honest conflict surface. Slice-merge
+ * discards land in the §9 conflict log AND set a one-shot notice
+ * flag the shell banner (SyncErrorBanner) renders dismissibly —
+ * "a newer copy from another device replaced some data here" —
+ * instead of LWW losses being silent. The flag carries only the
+ * slice keys + time, never content.
+ */
+export function recordSliceDiscards(
+  discarded: SliceMergeResult['discarded'],
+  userId?: string,
+): void {
+  if (!discarded || discarded.length === 0) return;
+  // De-dupe per slice+loser: record-merge can note a slice once
+  // per differing key; the log/notice need one entry per slice.
+  const seen = new Set<string>();
+  const entries = discarded.filter((d) => {
+    const k = `${d.key}:${d.loser}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  recordSyncConflicts(
+    entries.map((d) => ({
+      slice: d.key,
+      id: d.key,
+      loser: d.loser,
+      loserStamp: d.loserStamp,
+      winnerStamp: d.winnerStamp,
+    })),
+    userId,
+  );
+  writeSyncConflictNotice(entries.map((d) => d.key));
 }
 
 export function quarantineSyncRow(userId: string, entry: QuarantinedSyncRow): void {
@@ -1151,6 +2679,33 @@ export function macroGoalsFromArchive(archive: unknown, userId: string): MacroGo
   if (typeof g.calories !== 'number' || !Number.isFinite(g.calories)) return null;
   if (typeof g.proteinG !== 'number' || !Number.isFinite(g.proteinG)) return null;
   return g as MacroGoals;
+}
+
+/**
+ * P4-K1S (Batch 17): sync arrival enforcement for macro goals.
+ * A pull can land a deficit target (user_state slice, archive
+ * restore) beside a minor/unknown-age profile, or land the
+ * minor profile beside a local deficit target. Judge the
+ * EFFECTIVE pair the apply step is about to write — pulled
+ * profile/goals where present, fresh local otherwise — and fold
+ * the clamped/blocked goals back into `updates` when enforcement
+ * changes them. Known-age adults are untouched.
+ */
+export function enforcePulledMacroGoals(
+  updates: Record<string, any>,
+  freshState: Record<string, any>,
+): void {
+  const profile = updates.profile ?? freshState.profile ?? null;
+  const goals =
+    updates.macroGoals !== undefined
+      ? updates.macroGoals
+      : (freshState.macroGoals ?? null);
+  if (!goals) return;
+  const activityLevel =
+    updates.trainingProfile?.activityLevel ??
+    freshState.trainingProfile?.activityLevel;
+  const enforced = enforceStoredMacroGoals(goals, profile, activityLevel);
+  if (enforced !== goals) updates.macroGoals = enforced;
 }
 
 
@@ -1276,6 +2831,11 @@ export interface SyncedStateSlice {
    *  match — adoption stays off until the next push, the fail-safe
    *  direction. */
   coachBlocks: unknown;
+  /** FUNC-8: the user_state singleton slices. Optional in the type
+   *  so existing test fixtures keep compiling; the engine always
+   *  passes them. A signature persisted before FUNC-8 lacks this
+   *  component and never matches — same fail-safe as F-11. */
+  userState?: Record<string, unknown>;
 }
 
 export function syncedStateSignature(state: SyncedStateSlice): string {
@@ -1287,6 +2847,7 @@ export function syncedStateSignature(state: SyncedStateSlice): string {
     collectionSignature(state.bodyMetrics),
     collectionSignature(state.plannedWorkouts),
     collectionSignature([state.coachBlocks]),
+    collectionSignature([state.userState ?? null]),
   ].join('|');
 }
 
@@ -1306,11 +2867,38 @@ export function hasSyncedContentChanged(
     prev.meals === next.meals &&
     prev.bodyMetrics === next.bodyMetrics &&
     prev.plannedWorkouts === next.plannedWorkouts &&
-    prev.coachBlocks === next.coachBlocks
+    prev.coachBlocks === next.coachBlocks &&
+    // userState is rebuilt per snapshot; compare slice references
+    // so unrelated store churn still hits the fast path instead of
+    // stringifying every user_state slice on every set().
+    USER_STATE_SLICE_KEYS.every(
+      (key) => (prev.userState?.[key] ?? null) === (next.userState?.[key] ?? null),
+    )
   ) {
     return false;
   }
   return syncedStateSignature(prev) !== syncedStateSignature(next);
+}
+
+/**
+ * Build the watched slice from a store state snapshot. The
+ * userState component is a fresh object per call (reference
+ * inequality is fine — hasSyncedContentChanged then falls through
+ * to the content signature, which is the actual decision).
+ */
+export function syncedSliceFromState(state: Record<string, any>): SyncedStateSlice {
+  const userState: Record<string, unknown> = {};
+  for (const key of USER_STATE_SLICE_KEYS) userState[key] = state[key] ?? null;
+  return {
+    profile: state.profile,
+    prs: state.prs || [],
+    workouts: state.workouts || [],
+    meals: state.meals || [],
+    bodyMetrics: state.bodyMetrics || [],
+    plannedWorkouts: state.plannedWorkouts || [],
+    coachBlocks: state.coachBlocks,
+    userState,
+  };
 }
 
 /**
@@ -1407,11 +2995,30 @@ export function shouldAdoptRemoteChanges(
  * (src/lib/identity.ts) decides what a failure means.
  */
 export async function resolveSessionUser(supabase: {
-  auth: { getUser: () => Promise<{ data: { user: any } }> };
+  auth: {
+    getUser: () => Promise<{
+      data: { user: any };
+      error?: { name?: string; message?: string; status?: number } | null;
+    }>;
+  };
 }): Promise<{ user: any | null; checkFailed: boolean; error?: unknown }> {
   try {
     const res = await supabase.auth.getUser();
-    return { user: res?.data?.user ?? null, checkFailed: false };
+    const user = res?.data?.user ?? null;
+    // FUNC-86: supabase-js reports failures in res.error instead of
+    // throwing — an error-shaped response used to read as signed
+    // out. Only a genuinely missing session is signed-out; every
+    // other error is a failed check.
+    if (!user && res?.error) {
+      const err = res.error;
+      const sessionMissing =
+        err.name === 'AuthSessionMissingError' ||
+        /auth session missing/i.test(err.message || '');
+      if (!sessionMissing) {
+        return { user: null, checkFailed: true, error: err };
+      }
+    }
+    return { user, checkFailed: false };
   } catch (error) {
     return { user: null, checkFailed: true, error };
   }
@@ -1454,15 +3061,22 @@ class SupabaseSyncEngine {
    */
   private pendingSyncPromise: Promise<void> | null = null;
   /**
-   * S4: while set, an OAuth/OTP sign-in has completed but the user
-   * has not yet made the merge choice — sync is paused (no pull, and
-   * pushLocalData refuses to run) until resolveMergeChoice. Holds
-   * the user id the choice belongs to.
+   * While set, a session meets unlinked guest data + cloud data
+   * but the user has not yet made the merge choice — sync is paused
+   * (no pull, and pushLocalData refuses to run) until
+   * resolveMergeChoice. Holds the user id the choice belongs to.
    */
   private pendingMergeChoiceFor: string | null = null;
-  /** S4: `${userId}:${intentAt}` of the last gate evaluation that
-   *  proceeded, so the cloud probe runs at most once per sign-in. */
-  private mergeGateEvaluatedKey: string | null = null;
+  /**
+   * FUNC-5: an edit landed while a sync was in flight. The push
+   * captures state once, so that edit is NOT in the running cycle;
+   * the subscription used to drop it entirely and the cycle still
+   * reported "Synced" with the edit local-only. The flag is
+   * consumed by markSyncSucceeded (schedule a debounced push) and
+   * deliberately survives recordSyncFailure — the backoff retry's
+   * push captures fresh state, and its success consumes the flag.
+   */
+  private dirtyDuringSync = false;
 
   /** The one state, for the UI hook and diagnostics. */
   public getState(): SyncState {
@@ -1488,18 +3102,83 @@ class SupabaseSyncEngine {
     this.clearSyncRetryTimer();
     clearTimeout(this.debounceTimer);
     this.retryAttempt = 0;
+    this.dirtyDuringSync = false;
     this.pendingSyncPromise = null;
     this.dispatch({ type: 'session-lost' });
   }
 
+  /**
+   * FUNC-10: a follower tab must never run a full sync. Leader
+   * suppression covered persist writes and the debounced push, but
+   * init/auth/online/manual syncs had no check — a stale tab
+   * pull-merged and pushed, propagating stale tombstones and
+   * profile overwrites. The record-based check
+   * (isOtherLeaderActive) covers the takeover window where the
+   * in-memory flag still says leader. A stale/absent record does
+   * NOT suppress: that tab is (or is about to become) the leader.
+   */
+  private isFollowerTab(): boolean {
+    const guard = getTabLeaderGuard();
+    if (!guard) return false;
+    return guard.shouldSuppressWrites() || guard.isOtherLeaderActive();
+  }
+
+  /**
+   * FUNC-34: true when `gen` belongs to a torn-down session. Every
+   * push step checks this before writing (server or local) — the
+   * completion guard alone let an in-flight push keep upserting,
+   * deleting and clearing tombstones after logout/delete wipe.
+   */
+  private isStaleGeneration(gen?: number): boolean {
+    return gen !== undefined && gen !== this.generation;
+  }
+
+  /**
+   * FUNC-33: claim the single sync slot SYNCHRONOUSLY. The dedupe
+   * promise used to be assigned only after awaits (logged-out
+   * latch getSession, session resolution), so concurrent triggers
+   * each ran a full pull+push. The placeholder is installed in the
+   * same tick as the dedupe check; the run settles it. The
+   * placeholder never rejects (FUNC-43): floating triggerSyncNow
+   * callers cannot produce unhandled rejections — failures are
+   * already published through the sync state machine.
+   */
+  private claimSyncSlot(run: () => Promise<void>): Promise<void> {
+    if (this.pendingSyncPromise) return this.pendingSyncPromise;
+    let settle!: () => void;
+    const placeholder = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    this.pendingSyncPromise = placeholder;
+    void (async () => {
+      try {
+        await run();
+      } catch (err) {
+        console.warn('[sync] sync run failed outside its failure funnel:', err);
+      } finally {
+        if (this.pendingSyncPromise === placeholder) {
+          this.pendingSyncPromise = null;
+        }
+        settle();
+      }
+    })();
+    return placeholder;
+  }
+
   public subscribe(cb: SyncListener) {
     this.listeners.add(cb);
-    cb(
-      toLegacySyncStatus(this.state),
-      this.lastSyncedAt,
-      syncStateError(this.state)?.message ?? null,
-      this.currentUser,
-    );
+    // FUNC-43: a throwing listener must not break subscribe/notify
+    // (and, through dispatch, reject a floating triggerSyncNow).
+    try {
+      cb(
+        toLegacySyncStatus(this.state),
+        this.lastSyncedAt,
+        syncStateError(this.state)?.message ?? null,
+        this.currentUser,
+      );
+    } catch (err) {
+      console.warn('[sync] sync listener threw on subscribe:', err);
+    }
     return () => {
       this.listeners.delete(cb);
     };
@@ -1508,7 +3187,13 @@ class SupabaseSyncEngine {
   private notify() {
     const status = toLegacySyncStatus(this.state);
     const error = syncStateError(this.state)?.message ?? null;
-    this.listeners.forEach((cb) => cb(status, this.lastSyncedAt, error, this.currentUser));
+    this.listeners.forEach((cb) => {
+      try {
+        cb(status, this.lastSyncedAt, error, this.currentUser);
+      } catch (err) {
+        console.warn('[sync] sync listener threw:', err);
+      }
+    });
   }
 
   public getStatus() {
@@ -1559,12 +3244,32 @@ class SupabaseSyncEngine {
     // the outcome.
     window.addEventListener('online', () => {
       this.dispatch({ type: 'came-online' });
-      this.triggerSyncNow();
+      void this.triggerSyncNow();
     });
 
     window.addEventListener('offline', () => {
       this.dispatch({ type: 'went-offline' });
     });
+
+    // FUNC-36: returning to the app is a sync trigger. On Android
+    // (Capacitor) resume fires visibilitychange, and timers —
+    // including the backoff retry — may have been frozen while
+    // backgrounded; without this, a stranded offline retry waited
+    // for the next edit or relaunch. Dedupe makes overlap harmless.
+    // Guarded like every other DOM access here: init must never throw
+    // before the onAuthStateChange registration below (a throw there
+    // stranded the ascend_logged_out latch on login recovery).
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          void this.triggerSyncNow();
+        }
+      });
+    }
+
+    // Native OAuth return (AND-5): deep-link listener completes the
+    // session; onAuthStateChange below drives sync. No-op on web.
+    void registerNativeAuthListener(supabase);
 
     // Listen to Supabase auth state changes (OAuth callbacks, token refresh, magic link)
     supabase.auth.onAuthStateChange(async (event, session) => {
@@ -1614,32 +3319,90 @@ class SupabaseSyncEngine {
     // the push, not just length changes. hasSyncedContentChanged has
     // a reference fast path, so unrelated state churn costs ~nothing.
     useStore.subscribe((state, prevState) => {
-      if (!this.initialized || this.isSyncing) return;
+      if (!this.initialized) return;
+      // FUNC-5: edits during a sync are recorded, not dropped. The
+      // running cycle captured state once; markSyncSucceeded
+      // schedules a debounced push for whatever landed mid-flight.
+      // Pull-applied changes also set the flag — one extra debounced
+      // push whose stamp gates make it a no-op.
+      if (this.isSyncing) {
+        if (
+          hasSyncedContentChanged(
+            syncedSliceFromState(prevState as unknown as Record<string, any>),
+            syncedSliceFromState(state as unknown as Record<string, any>),
+          )
+        ) {
+          this.dirtyDuringSync = true;
+        }
+        return;
+      }
+      // Batch 17 (follower LOW): a follower tab's edits are
+      // discarded by design — its stamp writes must be suppressed
+      // too, or a follower edit stamps the shared meta "now" and
+      // the leader's next merge arbitrates against a phantom
+      // edit. Suppression also covers the promotion-pending
+      // window (rehydrate in flight, tab-leader.ts).
+      if (getTabLeaderGuard()?.shouldSuppressWrites()) return;
       // S3: track WHEN the coach-blocks state diverges from the last
       // settled sync baseline — the adoption gate's local stamp. Runs
-      // before the online/leader guards: recording a stamp is not a
+      // before the online guard: recording a stamp is not a
       // write to the server, and offline edits are exactly the ones
       // whose time matters. (isSyncing above excludes the engine's
       // own pull-applied changes; adoptions settle the baseline
       // before applying, so they never land here as "edits".)
+      // Batch 17 P4-N1G: guest (signed-out) edits stamp too, under
+      // the no-user meta key — an unstamped guest copy used to
+      // overwrite cloud slices on first sign-in merge.
+      const metaUserId = this.currentUser?.id ?? null;
       if (state.coachBlocks !== prevState.coachBlocks) {
-        // §11 (Phase 2.3): one pure transition maintains the stamp —
-        // set on divergence, CLEARED when the state returns to the
-        // baseline signature (a reverted edit is not an edit).
-        const nextMeta = nextCoachBlocksSyncMeta(
-          readCoachBlocksSyncMeta(),
-          coachBlocksSignature(state.coachBlocks),
-          new Date().toISOString(),
-        );
-        if (nextMeta) writeCoachBlocksSyncMeta(nextMeta);
+        // P3-N1: per-slice stamps (nextSingletonSyncMeta) — a
+        // changed field stamps now, a revert to baseline content
+        // does not, and a whole-slate reset clears stamps so the
+        // reset device reads as fresh, not as the newest edit.
+        const nextMeta = nextSingletonSyncMeta({
+          meta: readCoachBlocksSyncMeta(metaUserId),
+          prevSlices: (prevState.coachBlocks ?? {}) as unknown as Record<string, unknown>,
+          nextSlices: (state.coachBlocks ?? {}) as unknown as Record<string, unknown>,
+          keys: COACH_BLOCKS_SLICE_KEYS,
+          freshSlices: getInitialCoachBlocksState() as unknown as Record<string, unknown>,
+          wholeSignature: coachBlocksSignature(state.coachBlocks),
+          nowIso: new Date().toISOString(),
+          isResetTransition: !!prevState.profile && !state.profile,
+        });
+        if (nextMeta) writeCoachBlocksSyncMeta(nextMeta, metaUserId);
+      }
+      // FUNC-8/P3-N1: same per-slice divergence tracking for the
+      // user_state singleton baseline.
+      if (
+        USER_STATE_SLICE_KEYS.some(
+          (key) =>
+            (state as unknown as Record<string, unknown>)[key] !==
+            (prevState as unknown as Record<string, unknown>)[key],
+        )
+      ) {
+        const nextMeta = nextSingletonSyncMeta({
+          meta: readUserStateSyncMeta(metaUserId),
+          prevSlices: prevState as unknown as Record<string, unknown>,
+          nextSlices: state as unknown as Record<string, unknown>,
+          keys: USER_STATE_SLICE_KEYS,
+          freshSlices: buildFreshHistoryState() as Record<string, unknown>,
+          wholeSignature: userStateSignature(state as unknown as Record<string, unknown>),
+          nowIso: new Date().toISOString(),
+          isResetTransition: !!prevState.profile && !state.profile,
+        });
+        if (nextMeta) writeUserStateSyncMeta(nextMeta, metaUserId);
       }
       if (!navigator.onLine) return;
-      // QA4-010: a follower tab never pushes — its in-memory state is
-      // not the source of truth and pushing it would clobber the
-      // leader's data server-side too.
-      if (getTabLeaderGuard()?.shouldSuppressWrites()) return;
+      // QA4-010: follower suppression already returned above
+      // (stamps + push); guests stamp but never push.
+      if (!this.currentUser) return;
 
-      if (hasSyncedContentChanged(prevState, state)) {
+      if (
+        hasSyncedContentChanged(
+          syncedSliceFromState(prevState as unknown as Record<string, any>),
+          syncedSliceFromState(state as unknown as Record<string, any>),
+        )
+      ) {
         this.scheduleDebouncedPush();
       }
     });
@@ -1665,8 +3428,9 @@ class SupabaseSyncEngine {
         clearLoggedOutLatch();
       } catch {}
     }
-    // S4: record the intent so the completing sign-in routes through
-    // the merge choice instead of an unconditional sync.
+    // P3-H1: record the intent so the completing callback is bound
+    // to this flow (auth-callback/native-auth refuse stale/absent
+    // intent). The merge gate itself is state-based (P3-N5).
     writeSignInIntent();
     const supabase = getSupabase();
     if (!supabase) {
@@ -1675,6 +3439,16 @@ class SupabaseSyncEngine {
     }
 
     try {
+      // Native: system-browser OAuth + deep-link return (AND-5).
+      // Web flow below is unchanged.
+      if (isNativePlatform()) {
+        const nativeError = await signInWithOAuthNative(supabase, 'google');
+        if (nativeError) {
+          console.warn('[ascend] Google sign-in failed:', nativeError);
+          return { error: 'google_signin_incomplete' };
+        }
+        return {};
+      }
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
@@ -1698,7 +3472,7 @@ class SupabaseSyncEngine {
         clearLoggedOutLatch();
       } catch {}
     }
-    // S4: same intent routing as Google sign-in.
+    // P3-H1: same callback intent binding as Google sign-in.
     writeSignInIntent();
     const supabase = getSupabase();
     if (!supabase) {
@@ -1708,6 +3482,11 @@ class SupabaseSyncEngine {
     }
 
     try {
+      if (isNativePlatform()) {
+        const nativeError = await signInWithOAuthNative(supabase, 'apple');
+        if (nativeError) return { error: nativeError };
+        return {};
+      }
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'apple',
         options: {
@@ -1824,8 +3603,10 @@ class SupabaseSyncEngine {
    * "no cloud data" and got no choice), and it FAILS CLOSED: if a
    * core query errors, the answer is "offer the choice" — both
    * choices preserve the data, while a silent merge might not. The
-   * optional coach_blocks table is probed tolerantly (it may not
-   * exist on a deployment; its own pull path takes the same stance).
+   * optional singleton tables (coach_blocks, user_state) are probed
+   * tolerantly ONLY for the missing-table signature (P2-F2: they
+   * may not exist on a deployment; a transient singleton error is
+   * "unknown", never "no cloud data" — same stance as their pull).
    */
   public async accountHasCloudData(userId: string): Promise<boolean> {
     const supabase = getSupabase();
@@ -1833,7 +3614,7 @@ class SupabaseSyncEngine {
     try {
       const rowProbe = (table: string) =>
         supabase.from(table).select('id').eq('user_id', userId).limit(1);
-      const [profileRes, workoutsRes, mealsRes, prsRes, plansRes, metricsRes, blocksRes] =
+      const [profileRes, workoutsRes, mealsRes, prsRes, plansRes, metricsRes, blocksRes, userStateRes] =
         await Promise.all([
           supabase.from('profiles').select('id').eq('id', userId).maybeSingle(),
           rowProbe('workouts'),
@@ -1842,6 +3623,7 @@ class SupabaseSyncEngine {
           rowProbe('planned_workouts'),
           rowProbe('body_metrics'),
           rowProbe('coach_blocks'),
+          rowProbe('user_state'),
         ]);
       const verdict = resolveCloudDataProbe([
         { data: profileRes.data, error: profileRes.error },
@@ -1850,7 +3632,16 @@ class SupabaseSyncEngine {
         { data: prsRes.data, error: prsRes.error },
         { data: plansRes.data, error: plansRes.error },
         { data: metricsRes.data, error: metricsRes.error },
-        { data: blocksRes.data, error: blocksRes.error, tolerateError: true },
+        {
+          data: blocksRes.data,
+          error: blocksRes.error,
+          tolerateError: isMissingTableError(blocksRes.error),
+        },
+        {
+          data: userStateRes.data,
+          error: userStateRes.error,
+          tolerateError: isMissingTableError(userStateRes.error),
+        },
       ]);
       return verdict !== 'no-data';
     } catch {
@@ -1861,11 +3652,13 @@ class SupabaseSyncEngine {
   }
 
   /**
-   * S4 gate, evaluated at the top of a sync — before any pull or
-   * push — for a just-completed OAuth/OTP sign-in. Returns true when
-   * the sync must PAUSE for the merge choice. One-sided evaluations
-   * are remembered for the intent's lifetime (mergeGateEvaluatedKey)
-   * so the cloud probe runs at most once per sign-in.
+   * Merge gate, evaluated at the top of every sync (full and
+   * push-only) — before any pull or push. P3-N5: no intent window;
+   * a restored session or slow OAuth/OTP gates exactly like a fresh
+   * sign-in. Returns true when the sync must PAUSE for the merge
+   * choice. The cloud probe runs only when the cheap local verdict
+   * is a gate candidate (unlinked profile + local data +
+   * unresolved); linked/cross-account/one-sided states never probe.
    */
   private async shouldGateForMergeChoice(user: {
     id: string;
@@ -1888,32 +3681,37 @@ class SupabaseSyncEngine {
       }
       clearPendingMergeChoice();
     }
-    const intentAt = readSignInIntentAt();
-    if (intentAt === null) return false;
-    const evalKey = `${user.id}:${intentAt}`;
-    if (this.mergeGateEvaluatedKey === evalKey) return false;
-    const localHasData = hasRetainedHistory(state);
-    // Cheap local half first: with no guest data on this device
-    // there is nothing to choose about — skip the cloud probe.
-    const cloudHasData = localHasData ? await this.accountHasCloudData(user.id) : false;
-    const verdict = evaluateSignInMergeGate({
-      intentAt,
-      now: Date.now(),
+    // Batch 17 P4-N1G: habit slices count — a habit-only guest
+    // gets the merge choice too.
+    const localHasData = localDeviceHasMergeableData(state as unknown as Record<string, any>);
+    const gateArgs = {
       isAnonymous: Boolean(user.is_anonymous),
-      profileId: state.profile?.id,
+      profile: state.profile,
       userId: user.id,
       localHasData,
-      cloudHasData,
       resolvedMarker: readMergeChoiceResolved(),
       dataSignature,
-    });
-    if (verdict === 'gate') {
+    };
+    // Cheap local verdict first (cloud assumed present): linked,
+    // cross-account, anonymous, resolved, and no-local-data states
+    // proceed without a cloud probe — the ordinary returning-user
+    // sync pays nothing for this gate.
+    if (evaluateSignInMergeGate({ ...gateArgs, cloudHasData: true }) === 'proceed') {
+      return false;
+    }
+    // Candidate: the cloud half decides. Probe fails closed
+    // (accountHasCloudData), so an unreadable account gates rather
+    // than silent-merging. No evaluation cache: a cloud-empty
+    // verdict must not outlive cloud data appearing on another
+    // device while this profile is still unlinked; a successful
+    // sync links the profile and exits the candidate state.
+    const cloudHasData = await this.accountHasCloudData(user.id);
+    if (evaluateSignInMergeGate({ ...gateArgs, cloudHasData }) === 'gate') {
       this.pendingMergeChoiceFor = user.id;
       writePendingMergeChoice(user.id, dataSignature);
       this.dispatch({ type: 'merge-choice', pending: true });
       return true;
     }
-    this.mergeGateEvaluatedKey = evalKey;
     return false;
   }
 
@@ -1958,21 +3756,23 @@ class SupabaseSyncEngine {
   }
 
   /**
-   * S4: AuthModal's email/password flow already presented the choice
-   * itself (Task 1.4, deferred sync) — record the resolution so a
-   * still-fresh intent flag from an earlier OAuth/OTP attempt in the
-   * same window cannot re-gate the sync AuthModal is about to run.
+   * AuthModal's email/password flow already made the merge decision
+   * itself (Task 1.4, deferred sync: explicit choice, or one-sided
+   * evaluation) — record that resolution so the engine gate does
+   * not ask the same question again on the sync AuthModal is about
+   * to run. P3-N5: recorded unconditionally. The old fresh-intent
+   * condition existed because the gate itself was intent-bound;
+   * with a state-based gate, an intent-less AuthModal login (the
+   * normal case — login writes no intent) would otherwise resolve
+   * the choice in AuthModal and then be re-gated by the engine.
+   * The only callers are AuthModal's two post-decision sites, and
+   * the marker is bound to this exact data signature.
    */
   public suppressMergeGateFor(userId: string): void {
-    // Phase 1.3 (§4): record the resolution ONLY while a fresh sign-in
-    // intent exists. The original code wrote the marker
-    // unconditionally, so a call outside any sign-in flow could record
-    // a "resolution" for data the user never saw a choice about.
-    const intentAt = readSignInIntentAt();
-    if (intentAt === null) return;
-    const now = Date.now();
-    if (now < intentAt || now - intentAt > SIGN_IN_INTENT_MAX_AGE_MS) return;
     writeMergeChoiceResolved(userId, mergeChoiceDataSignature(useStore.getState()));
+    // The flow is complete; a lingering intent must not honour a
+    // later callback (P3-H1 binding is single-flow).
+    clearSignInIntent();
     // If the engine gate had ALSO engaged for this user, the choice
     // AuthModal just resolved is the same one — release the pause.
     if (this.pendingMergeChoiceFor === userId) {
@@ -2005,9 +3805,9 @@ class SupabaseSyncEngine {
         clearLoggedOutLatch();
       } catch {}
     }
-    // S4: covers both completions of this flow — verifyEmailOtp and
-    // the emailRedirectTo magic link (onAuthStateChange) — each lands
-    // in triggerSyncNow, where the gate reads this intent.
+    // P3-H1: binds the emailRedirectTo magic-link callback to this
+    // flow. (verifyEmailOtp needs no callback; the merge gate is
+    // state-based either way, P3-N5.)
     writeSignInIntent();
     const supabase = getSupabase();
     if (!supabase) return { error: 'Supabase is not configured' };
@@ -2064,10 +3864,9 @@ class SupabaseSyncEngine {
     // machine to signed-out.
     this.resetSyncSession();
     this.currentUser = null;
-    // S4: a pending merge choice belongs to the signed-in session;
-    // the next sign-in re-evaluates from its own intent flag.
+    // A pending merge choice belongs to the signed-in session; the
+    // next session re-evaluates the gate from state (P3-N5).
     this.pendingMergeChoiceFor = null;
-    this.mergeGateEvaluatedKey = null;
     clearPendingMergeChoice();
     clearSignInIntent();
     this.notify();
@@ -2170,7 +3969,7 @@ class SupabaseSyncEngine {
          const { data: { session } } = await supabase.auth.getSession();
          const token = session?.access_token;
          if (token) {
-           const res = await fetch('/api/auth/delete-account', {
+           const res = await apiFetch('/api/auth/delete-account', {
              method: 'POST',
              headers: {
                'Content-Type': 'application/json',
@@ -2309,13 +4108,18 @@ class SupabaseSyncEngine {
    * markSyncHealthy + status write pair at each success site).
    */
   private markSyncSucceeded() {
-    this.lastSyncedAt = new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    // FUNC-84: ISO instant (date + time), formatted at display.
+    this.lastSyncedAt = new Date().toISOString();
     this.retryAttempt = 0;
     this.clearSyncRetryTimer();
     this.dispatch({ type: 'sync-succeeded', at: this.lastSyncedAt });
+    // FUNC-5: edits that landed mid-sync were not in the captured
+    // push — schedule the follow-up now instead of reporting a
+    // clean "Synced" over local-only data.
+    if (this.dirtyDuringSync) {
+      this.dirtyDuringSync = false;
+      this.scheduleDebouncedPush();
+    }
   }
 
   private scheduleDebouncedPush() {
@@ -2325,15 +4129,21 @@ class SupabaseSyncEngine {
     }, 2500);
   }
 
-  public async triggerSyncNow() {
+  public triggerSyncNow(): Promise<void> {
+    // Not async: concurrent callers must receive the SAME
+    // placeholder promise (FUNC-33), not per-call wrappers.
     return this.startSyncNow(true);
   }
 
-  private async startSyncNow(resetBackoff: boolean) {
-    // Deduplicate concurrent sync calls by returning the in-flight promise
-    if (this.pendingSyncPromise) {
-      return this.pendingSyncPromise;
-    }
+  private startSyncNow(resetBackoff: boolean): Promise<void> {
+    // FUNC-10: follower tabs never run a full sync (see isFollowerTab).
+    if (this.isFollowerTab()) return Promise.resolve();
+    // FUNC-33: claim synchronously — no await between the dedupe
+    // check and the placeholder assignment.
+    return this.claimSyncSlot(() => this.runStartSyncNow(resetBackoff));
+  }
+
+  private async runStartSyncNow(resetBackoff: boolean) {
     // QA-hardening R6: a manual/event-driven sync cancels any pending
     // backoff retry and restarts the backoff ladder; scheduled
     // retries call startSyncNow(false) so the ladder keeps growing.
@@ -2370,6 +4180,12 @@ class SupabaseSyncEngine {
 
     if (!navigator.onLine) {
       this.dispatch({ type: 'went-offline' });
+      // FUNC-36: an offline return must not strand the retry —
+      // reschedule (the 'online' event and visibilitychange also
+      // trigger, whichever comes first). Only when a session is
+      // known or this WAS a retry: a signed-out manual trigger
+      // offline has nothing to retry.
+      if (this.currentUser || !resetBackoff) this.scheduleSyncRetry();
       return;
     }
 
@@ -2422,13 +4238,16 @@ class SupabaseSyncEngine {
         isAnonymous: Boolean(user.is_anonymous),
       };
 
-      // S4: an OAuth/OTP sign-in that just completed may owe the
-      // user the merge choice BEFORE anything syncs (Phase 1 Task
-      // 1.4 covered email/password only). Pausing here leaves both
+      // P3-N5: any session (fresh sign-in, restored, slow OAuth/OTP)
+      // meeting unlinked guest data + cloud data owes the user the
+      // merge choice BEFORE anything syncs. Pausing here leaves both
       // the pull and the push untouched until resolveMergeChoice.
       if (await this.shouldGateForMergeChoice(user)) {
         return;
-      };
+      }
+      // FUNC-34: teardown during the gate/pull discards the run
+      // before any archive/merge/setState below.
+      if (gen !== this.generation) return;
 
       // 2. Pull remote records (DI2-1: the five collection reads page
       // past the 1,000-row PostgREST cap via fetchAllUserRowsPaged;
@@ -2441,30 +4260,86 @@ class SupabaseSyncEngine {
         fetchAllUserRowsPaged(supabase, 'body_metrics', '*', 'user_id', user.id),
         fetchAllUserRowsPaged(supabase, 'planned_workouts', '*', 'user_id', user.id),
       ]);
+      // FUNC-2 (BLOCKER): a failed pull read is NOT "no remote
+      // rows". These six results' .error fields were never checked,
+      // so a transient failure read as an empty account: on a
+      // cross-account switch the replace branch wiped local slices
+      // and still reported "Synced"; same-account, a subset merge
+      // pushed over unapplied remote edits/deletions. Throw before
+      // ANY merge/push/wipe — the catch below records an honest
+      // failure with backoff and local state stays untouched. The
+      // coach_blocks / user_state / tombstone reads below are
+      // optional layers ONLY for the missing-table signature
+      // (pre-migration); P2-F2: any other singleton failure aborts
+      // the cycle the same way, before the reset/adopt below.
+      if (gen !== this.generation) return;
+      assertPullSucceeded([
+        ['profiles', remoteProfile],
+        ['personal_records', remotePRs],
+        ['workouts', remoteWorkouts],
+        ['meals', remoteMeals],
+        ['body_metrics', remoteMetrics],
+        ['planned_workouts', remotePlans],
+      ]);
       // F-11: the coach-blocks singleton row — fetched SEPARATELY
-      // from the Promise.all above, in its own try/catch: this slice
-      // is optional (the §16 table may not exist on a deployment) and
-      // must never be able to fail the whole sync. Any error or
-      // unexpected client behavior reads as "no remote state".
+      // from the Promise.all above. P2-F2: ONLY the missing-table
+      // signature (the §16 table may not exist on a deployment)
+      // reads as "no remote state"; a transient error or thrown
+      // failure aborts the whole cycle before any adopt/reset, so
+      // the reset slate can never stand in for an unread cloud
+      // document and be pushed over it next sync. A clean read
+      // with no row stays distinct: state null, no adoption.
       let remoteCoachBlocksState: CoachBlocksState | null = null;
       // S3: the row's updated_at is the adoption gate's remote stamp.
       let remoteCoachBlocksUpdatedAt: string | null = null;
+      let remoteCoachBlocks: { data: any; error: any } | null = null;
       try {
-        const remoteCoachBlocks = await supabase
+        remoteCoachBlocks = await supabase
           .from('coach_blocks')
           .select('*')
           .eq('user_id', user.id)
           .maybeSingle();
-        if (remoteCoachBlocks && !remoteCoachBlocks.error) {
-          remoteCoachBlocksState = coachBlocksStateFromPayload(remoteCoachBlocks.data?.payload);
-          remoteCoachBlocksUpdatedAt =
-            typeof remoteCoachBlocks.data?.updated_at === 'string'
-              ? remoteCoachBlocks.data.updated_at
-              : null;
-        }
-      } catch {
-        remoteCoachBlocksState = null;
-        remoteCoachBlocksUpdatedAt = null;
+      } catch (err) {
+        // Tolerated only when missing-table-shaped; otherwise this
+        // throws (wrapped) and the outer catch records the failure
+        // with backoff — local state untouched.
+        assertSingletonPullThrew('coach_blocks', err);
+      }
+      assertSingletonPullSucceeded('coach_blocks', remoteCoachBlocks);
+      if (remoteCoachBlocks && !remoteCoachBlocks.error) {
+        remoteCoachBlocksState = coachBlocksStateFromPayload(remoteCoachBlocks.data?.payload);
+        remoteCoachBlocksUpdatedAt =
+          typeof remoteCoachBlocks.data?.updated_at === 'string'
+            ? remoteCoachBlocks.data.updated_at
+            : null;
+      }
+
+      // FUNC-8: the user_state singleton — same P2-F2 posture as
+      // coach_blocks. Pre-migration (table absent) the
+      // missing-table error reads as "no remote state" and restore
+      // behaves exactly as before; a transient failure aborts the
+      // cycle instead of letting an empty reset document stand.
+      let remoteUserStatePayload: unknown = null;
+      let remoteUserStateUpdatedAt: string | null = null;
+      let remoteUserStateRowExists = false;
+      let remoteUserState: { data: any; error: any } | null = null;
+      try {
+        remoteUserState = await supabase
+          .from('user_state')
+          .select('*')
+          .eq('user_id', user.id)
+          .maybeSingle();
+      } catch (err) {
+        assertSingletonPullThrew('user_state', err);
+      }
+      assertSingletonPullSucceeded('user_state', remoteUserState);
+      if (remoteUserState && !remoteUserState.error && remoteUserState.data) {
+        remoteUserStateRowExists = true;
+        remoteUserStatePayload = remoteUserState.data.payload;
+        remoteUserStateUpdatedAt =
+          typeof remoteUserState.data.updated_at === 'string'
+            ? remoteUserState.data.updated_at
+            : null;
       }
 
       // S1/S2: the server tombstone layer (deletions made on other
@@ -2525,6 +4400,12 @@ class SupabaseSyncEngine {
           localState.profile?.id === rp.id &&
           isLocalProfileNewer(localState.profile?.updatedAt, rp.updated_at);
         if (!localProfileIsNewer) {
+          const restoredDob =
+            typeof (rp as any).date_of_birth === 'string' && (rp as any).date_of_birth
+              ? ((rp as any).date_of_birth as string)
+              : isCrossAccountSwitch
+                ? undefined
+                : localState.profile?.dateOfBirth;
           updates.profile = {
             ...(isCrossAccountSwitch ? {} : localState.profile || {}),
             id: rp.id,
@@ -2539,7 +4420,32 @@ class SupabaseSyncEngine {
             heightCm: rp.height_cm ? Number(rp.height_cm) : undefined,
             unit: rp.unit || 'kg',
             goals: rp.goals || ['build_muscle'],
-            dietPreference: rp.diet_preference || 'non_vegetarian',
+            // P4-P1S: diet + provenance together (never remote
+            // diet over a kept local source).
+            ...resolveDietProvenance(rp.diet_preference, (rp as any).diet_preference_source),
+            // FUNC-8: DOB + userMode sync via profiles columns
+            // (migration 2026121501). Pre-migration the columns are
+            // absent from select('*') — keep the local values
+            // (same-account) instead of blanking them; blank DOB
+            // re-triggers the macro-goal clamp. Cross-account never
+            // inherits the previous account's DOB.
+            dateOfBirth: restoredDob,
+            // Consumers read `age`; keep it derived from the
+            // restored DOB so a fresh device never computes macro
+            // targets from a blank/stale age.
+            age: restoredDob
+              ? (calculateAgeFromDob(restoredDob) ?? localState.profile?.age)
+              : isCrossAccountSwitch
+                ? undefined
+                : localState.profile?.age,
+            userMode:
+              (rp as any).user_mode === 'beginner' ||
+              (rp as any).user_mode === 'intermediate' ||
+              (rp as any).user_mode === 'advanced'
+                ? (rp as any).user_mode
+                : isCrossAccountSwitch
+                  ? undefined
+                  : localState.profile?.userMode,
             createdAt: rp.created_at,
             ...(rp.updated_at ? { updatedAt: rp.updated_at } : {}),
             avatar:
@@ -2596,15 +4502,42 @@ class SupabaseSyncEngine {
         // slices, so the previous account's unsynced data (coach blocks,
         // water/creatine logs, habits, goals, XP, streak, challenges,
         // photos) survived into the next account on this device.
-        // Archive first — the single-slot archive is restorable via
-        // Settings, so the wipe below is recoverable — then reset every
+        // Archive first — the archive is restorable via Settings,
+        // so the wipe below is recoverable — then reset every
         // unsynced account slice. The remote assignments that follow
         // overwrite the synced slices. Device-level preferences are
         // intentionally kept (see buildCrossAccountResetUpdates).
+        // P3-N4: the archive result was unchecked, so a quota
+        // failure (the archive embeds photo data URLs ×2
+        // generations) wiped the previous account's unsynced
+        // edits/photos silently — the exact loss merge-choice
+        // exists to prevent. Fail closed: when there is anything
+        // to lose and the archive did not land, abort the whole
+        // cycle BEFORE any wipe; local state stays untouched and
+        // the failure surfaces honestly with backoff retry.
+        let archived = false;
         try {
-          useStore.getState().archiveRetainedHistory();
+          archived = useStore.getState().archiveRetainedHistory();
         } catch {
-          // Best-effort: the reset below must still run.
+          archived = false;
+        }
+        const hasCustomBarcodes = (() => {
+          try {
+            const raw =
+              typeof window !== 'undefined'
+                ? localStorage.getItem('ascend_custom_barcodes')
+                : null;
+            return !!raw && raw !== '{}' && raw !== '[]';
+          } catch {
+            return false;
+          }
+        })();
+        if (
+          !archived &&
+          (crossAccountArchiveRequired(localState as Record<string, any>) ||
+            hasCustomBarcodes)
+        ) {
+          throw new Error(CROSS_ACCOUNT_ARCHIVE_FAILED_MESSAGE);
         }
         Object.assign(updates, buildCrossAccountResetUpdates());
         try {
@@ -2625,28 +4558,8 @@ class SupabaseSyncEngine {
         } catch {
           // Best-effort: barcodes are a lookup aid, not a synced slice.
         }
-        updates.prs = (remotePRs.data || []).map((r: any) => ({
-          id: r.id,
-          exercise: r.exercise,
-          weightKg: Number(r.weight_kg),
-          weightLbs: Number(r.weight_lbs),
-          reps: Number(r.reps),
-          oneRepMax: Number(r.one_rep_max),
-          date: r.date,
-          notes: r.notes || undefined,
-          ...(r.updated_at ? { updatedAt: r.updated_at } : {}),
-        }));
-        updates.workouts = (remoteWorkouts.data || []).map((r: any) => ({
-          id: r.id,
-          name: r.name || undefined,
-          // Gauntlet DI-01: legacy cloud rows may carry ISO timestamps
-          // from the Log Past flow; the store contract is YYYY-MM-DD.
-          date: normalizeDateToLocalDay(r.date),
-          durationMinutes: r.duration_minutes || undefined,
-          notes: r.notes || undefined,
-          exercises: r.exercises || [],
-          ...(r.updated_at ? { updatedAt: r.updated_at } : {}),
-        }));
+        updates.prs = (remotePRs.data || []).map(prFromRemoteRow);
+        updates.workouts = (remoteWorkouts.data || []).map(workoutFromRemoteRow);
         updates.meals = (remoteMeals.data || []).map((r: any) => ({
           id: r.id,
           name: r.name,
@@ -2662,9 +4575,11 @@ class SupabaseSyncEngine {
         );
         updates.bodyMetrics = adoptedMetrics.rows;
         if (adoptedMetrics.supersededIds.length > 0) {
-          updates.deletedBodyMetricIds = [
-            ...new Set([...(localState.deletedBodyMetricIds || []), ...adoptedMetrics.supersededIds]),
-          ];
+          // P3-N3: only the NEW account's superseded rows are
+          // tombstoned — the previous account's deletedBodyMetricIds
+          // must not carry over (deterministic ids would eat the
+          // new account's rows on later pulls/pushes).
+          updates.deletedBodyMetricIds = [...new Set(adoptedMetrics.supersededIds)];
         }
         updates.plannedWorkouts = (remotePlans.data || []).map(planFromRemoteRow);
         // Retain the mapped remote rows for apply-time recompute (R2/R5).
@@ -2681,17 +4596,7 @@ class SupabaseSyncEngine {
         // (QA4-001): the union merge must never resurrect a record the
         // user deleted locally, exactly like plans below.
         if (remotePRs.data && remotePRs.data.length > 0) {
-          const remoteMapped = remotePRs.data.map((r: any) => ({
-            id: r.id,
-            exercise: r.exercise,
-            weightKg: Number(r.weight_kg),
-            weightLbs: Number(r.weight_lbs),
-            reps: Number(r.reps),
-            oneRepMax: Number(r.one_rep_max),
-            date: r.date,
-            notes: r.notes || undefined,
-            ...(r.updated_at ? { updatedAt: r.updated_at } : {}),
-          }));
+          const remoteMapped = remotePRs.data.map(prFromRemoteRow);
           pullRemote.prs = remoteMapped;
           const { merged, changed } = mergeRemoteRecords(
             localState.prs || [],
@@ -2705,16 +4610,7 @@ class SupabaseSyncEngine {
         }
 
         if (remoteWorkouts.data && remoteWorkouts.data.length > 0) {
-          const remoteMapped = remoteWorkouts.data.map((r: any) => ({
-            id: r.id,
-            name: r.name || undefined,
-            // Gauntlet DI-01: see the cross-account mapping above.
-            date: normalizeDateToLocalDay(r.date),
-            durationMinutes: r.duration_minutes || undefined,
-            notes: r.notes || undefined,
-            exercises: r.exercises || [],
-            ...(r.updated_at ? { updatedAt: r.updated_at } : {}),
-          }));
+          const remoteMapped = remoteWorkouts.data.map(workoutFromRemoteRow);
           pullRemote.workouts = remoteMapped;
           const { merged, changed } = mergeRemoteRecords(
             localState.workouts || [],
@@ -2833,6 +4729,19 @@ class SupabaseSyncEngine {
       const buildSliceInput = (
         key: PullSliceKey,
       ): { local: { id: string }[]; tombstones: Iterable<string> } => {
+        // P3-N3: on a cross-account switch the fresh rows and
+        // local tombstones belong to the PREVIOUS account.
+        // Filtering the new account's remote rows through them
+        // ate deterministic-id rows (account 1 deleting the
+        // template `plan_push_day` made account 2's Push Day
+        // vanish until some later sync). Replace semantics take
+        // the remote rows as-is; the NEW account's own server
+        // tombstones still apply stamp-gated in the post-pass
+        // below.
+        if (isCrossAccountSwitch) {
+          sliceBase[key] = [];
+          return { local: [], tombstones: [] };
+        }
         const freshRows = (freshState[key] || []) as unknown as { id: string; updatedAt?: string }[];
         const localTombIds = (freshState[DELETED_KEY_BY_SLICE[key]] ||
           []) as unknown as string[];
@@ -2880,6 +4789,34 @@ class SupabaseSyncEngine {
         bodyMetrics: buildSliceInput('bodyMetrics'),
         plannedWorkouts: buildSliceInput('plannedWorkouts'),
       };
+      // FUNC-4 layer 2: remote rows without extras evidence inherit
+      // the fresh local row's column-less fields (pain/hold flags,
+      // run attribution, PR baseline/type, metric source) so a
+      // tie/adopt replacement cannot strip them on this device.
+      // Extras-bearing rows are authoritative and only lose their
+      // marker. Cross-account: no preservation (previous account's
+      // fields must never leak), markers still stripped.
+      if (pullRemote.prs) {
+        pullRemote.prs = preserveLocalOnlyFields(
+          pullRemote.prs,
+          isCrossAccountSwitch ? [] : ((freshState.prs || []) as unknown as Record<string, unknown>[]),
+          PR_LOCAL_ONLY_FIELDS,
+        );
+      }
+      if (pullRemote.workouts) {
+        pullRemote.workouts = preserveLocalOnlyFields(
+          pullRemote.workouts,
+          isCrossAccountSwitch ? [] : ((freshState.workouts || []) as unknown as Record<string, unknown>[]),
+          WORKOUT_LOCAL_ONLY_FIELDS,
+        );
+      }
+      if (pullRemote.bodyMetrics) {
+        pullRemote.bodyMetrics = preserveLocalOnlyFields(
+          pullRemote.bodyMetrics,
+          isCrossAccountSwitch ? [] : ((freshState.bodyMetrics || []) as unknown as Record<string, unknown>[]),
+          BODY_METRIC_LOCAL_ONLY_FIELDS,
+        );
+      }
       const freshSlices = (() => {
         // F28: adopt remote edits only in the merge branch AND only
         // when the fresh local state is unchanged since the last
@@ -2894,15 +4831,9 @@ class SupabaseSyncEngine {
           !isCrossAccountSwitch &&
           shouldAdoptRemoteChanges(
             readLastPushedSignature(user.id),
-            syncedStateSignature({
-              profile: freshState.profile,
-              prs: freshState.prs || [],
-              workouts: freshState.workouts || [],
-              meals: freshState.meals || [],
-              bodyMetrics: freshState.bodyMetrics || [],
-              plannedWorkouts: freshState.plannedWorkouts || [],
-              coachBlocks: freshState.coachBlocks,
-            }),
+            syncedStateSignature(
+              syncedSliceFromState(freshState as unknown as Record<string, any>),
+            ),
           );
         // §9: collect the local edits this recompute discards and
         // leave them in the conflict log (id + stamps) — the rule
@@ -2916,7 +4847,7 @@ class SupabaseSyncEngine {
           undefined,
           (c) => pullConflicts.push(c),
         );
-        recordSyncConflicts(pullConflicts);
+        recordSyncConflicts(pullConflicts, user.id);
         return slices;
       })();
       for (const key of Object.keys(pullRemote) as PullSliceKey[]) {
@@ -2948,45 +4879,152 @@ class SupabaseSyncEngine {
       // is applied (store writes, baseline settles, the push), a
       // session torn down mid-flight discards the whole run.
       if (gen !== this.generation) return;
-      // F-11: coach-blocks adoption, decided HERE against the fresh
-      // state (not the pre-round-trip capture), so a block approved
-      // or proposed mid-sync is never overwritten by the pull. On a
-      // cross-account switch this overrides the reset's initial
-      // coachBlocks with the new account's own row when one exists.
-      // S3: the decision is stamp-gated (decideCoachBlocksSync) — when
-      // both sides hold a block, the side that changed since the last
-      // settled sync wins, ordered by stamps, instead of the local
-      // side silently winning every push.
+      // F-11/P3-N1: coach-blocks merge, decided HERE against the
+      // fresh state (not the pre-round-trip capture), so a block
+      // approved or proposed mid-sync is never overwritten by the
+      // pull. Per-slice merge (mergeCoachBlocksState) replaces the
+      // whole-document gate: fields only one side changed both
+      // survive. On a cross-account switch this overrides the
+      // reset's initial coachBlocks with the new account's row.
       if (remoteCoachBlocksState) {
-        const cbMeta = readCoachBlocksSyncMeta();
-        const cbDecision = decideCoachBlocksSync({
-          isCrossAccountSwitch,
-          local: freshState.coachBlocks,
+        const cbMeta = readCoachBlocksSyncMeta(user.id);
+        const cbLocal = isCrossAccountSwitch
+          ? getInitialCoachBlocksState()
+          : freshState.coachBlocks;
+        const cbMerged = mergeCoachBlocksState({
+          local: cbLocal,
           remote: remoteCoachBlocksState,
+          remotePayload: remoteCoachBlocks?.data?.payload,
           remoteUpdatedAt: remoteCoachBlocksUpdatedAt,
-          localSignature: coachBlocksSignature(freshState.coachBlocks),
           meta: cbMeta,
+          isCrossAccountSwitch,
         });
-        if (cbDecision === 'adopt') {
-          updates.coachBlocks = remoteCoachBlocksState;
-          // Settle the baseline BEFORE the setState below applies the
-          // adoption, so the engine's own store subscription does not
-          // read the adopted state as a local edit.
-          writeCoachBlocksSyncMeta({
-            sig: coachBlocksSignature(remoteCoachBlocksState),
-            remoteStamp: remoteCoachBlocksUpdatedAt,
-            localEditedAt: null,
-          });
-        } else if (!cbMeta && !isCrossAccountSwitch) {
-          // Bootstrap: both sides settled without a baseline — seed
-          // one from this state so future divergence is stamp-gated.
-          // (Local wins this round: the pre-S3 behaviour.)
-          writeCoachBlocksSyncMeta({
-            sig: coachBlocksSignature(freshState.coachBlocks),
-            remoteStamp: remoteCoachBlocksUpdatedAt,
-            localEditedAt: null,
-          });
+        if (!isCrossAccountSwitch) recordSliceDiscards(cbMerged.discarded, user.id);
+        if (
+          coachBlocksSignature(cbMerged.state) !== coachBlocksSignature(cbLocal)
+        ) {
+          updates.coachBlocks = cbMerged.state;
         }
+        // Settle BEFORE the setState below applies the merge, so
+        // the engine's own subscription does not read it as a
+        // local edit. Baselines advance only where merged agrees
+        // with remote (settledMetaAfterMerge).
+        writeCoachBlocksSyncMeta(
+          settledMetaAfterMerge({
+            meta: isCrossAccountSwitch ? null : cbMeta,
+            keys: COACH_BLOCKS_SLICE_KEYS,
+            merged: cbMerged,
+            remote: cbMerged.remoteSlices,
+            remoteUpdatedAt: remoteCoachBlocksUpdatedAt,
+            wholeSignature: coachBlocksSignature(cbMerged.state),
+            remoteWholeSignature: coachBlocksSignature(remoteCoachBlocksState),
+            nowIso: new Date().toISOString(),
+          }),
+          user.id,
+        );
+      } else if (isCrossAccountSwitch) {
+        // No coach_blocks row for the new account: settle its
+        // baseline to the reset slate so a stale baseline from a
+        // previous session of this account cannot arbitrate
+        // against the reset state on the next cycle.
+        const initial = getInitialCoachBlocksState();
+        writeCoachBlocksSyncMeta(
+          settledMetaAfterPush({
+            keys: COACH_BLOCKS_SLICE_KEYS,
+            merged: {
+              slices: initial as unknown as Record<string, unknown>,
+              stamps: {},
+            },
+            wholeSignature: coachBlocksSignature(initial),
+            remoteStamp: null,
+          }),
+          user.id,
+        );
+      }
+      // FUNC-8/P3-N1: user_state per-slice merge, decided against
+      // fresh state. Water on this phone + a check-in on the
+      // other both survive (mergeUserStateSlices); the old
+      // whole-document gate destroyed one side entirely. On
+      // cross-account switch the merged slices override the reset
+      // slate with the new account's own document; slices
+      // absent/sanitized-away keep reset values.
+      if (remoteUserStateRowExists) {
+        const usMeta = readUserStateSyncMeta(user.id);
+        const freshRecord = freshState as unknown as Record<string, unknown>;
+        const usLocal = isCrossAccountSwitch
+          ? (buildFreshHistoryState() as Record<string, unknown>)
+          : freshRecord;
+        const usMerged = mergeUserStateSlices({
+          local: usLocal,
+          remotePayload: remoteUserStatePayload,
+          remoteUpdatedAt: remoteUserStateUpdatedAt,
+          meta: usMeta,
+          isCrossAccountSwitch,
+        });
+        if (usMerged) {
+          if (!isCrossAccountSwitch) recordSliceDiscards(usMerged.discarded, user.id);
+          for (const key of USER_STATE_SLICE_KEYS) {
+            if (
+              sliceSignature(usMerged.slices[key] ?? null) !==
+              sliceSignature(usLocal[key] ?? null)
+            ) {
+              updates[key] = usMerged.slices[key];
+            }
+          }
+          // Settle before setState so the subscription does not
+          // read the merge as a local edit; baselines advance
+          // only where merged agrees with remote.
+          writeUserStateSyncMeta(
+            settledMetaAfterMerge({
+              meta: isCrossAccountSwitch ? null : usMeta,
+              keys: USER_STATE_SLICE_KEYS,
+              merged: usMerged,
+              remote: usMerged.remoteSlices,
+              remoteUpdatedAt: remoteUserStateUpdatedAt,
+              wholeSignature: userStateSignature({
+                ...usLocal,
+                ...usMerged.slices,
+              }),
+              remoteWholeSignature: userStateSignature({
+                ...usLocal,
+                ...usMerged.remoteSlices,
+              }),
+              nowIso: new Date().toISOString(),
+            }),
+            user.id,
+          );
+        }
+        // REL-15: merge remote tombstone stamps on EVERY pull,
+        // whichever way the slice gate went — keep-local must not
+        // discard a newer delete stamp from another device, and
+        // adopt must not overwrite a newer local one. On a
+        // cross-account switch the base is empty: the previous
+        // account's stamps never leak into the new account.
+        const remoteStamps = tombstoneStampsFromPayload(remoteUserStatePayload);
+        if (Object.keys(remoteStamps).length > 0) {
+          const baseStamps = isCrossAccountSwitch
+            ? {}
+            : ((updates.tombstoneStamps ?? freshState.tombstoneStamps ?? {}) as Record<string, string>);
+          const mergedStamps = mergeTombstoneStamps(baseStamps, remoteStamps);
+          if (
+            JSON.stringify(mergedStamps) !== JSON.stringify(baseStamps)
+          ) {
+            updates.tombstoneStamps = mergedStamps;
+          }
+        }
+      } else if (isCrossAccountSwitch) {
+        // No user_state row for the new account: settle its
+        // baseline to the reset slate (see coach_blocks above).
+        const fresh = buildFreshHistoryState() as Record<string, unknown>;
+        writeUserStateSyncMeta(
+          settledMetaAfterPush({
+            keys: USER_STATE_SLICE_KEYS,
+            merged: { slices: fresh, stamps: {} },
+            wholeSignature: userStateSignature(fresh),
+            remoteStamp: null,
+          }),
+          user.id,
+        );
       }
       // S1/S2 post-pass: apply the server tombstone layer to the
       // slices the recompute actually produced (some of its branches
@@ -3037,7 +5075,18 @@ class SupabaseSyncEngine {
           if (removed.length > 0) {
             stamps = { ...stamps };
             for (const tomb of removed) {
-              if (tomb.deletedAt) stamps[tombstoneStampKey(collection, tomb.id)] = tomb.deletedAt;
+              if (!tomb.deletedAt) continue;
+              // REL-15: keep the newest stamp for the key — a merged
+              // cross-device stamp may be newer than the server row.
+              const key = tombstoneStampKey(collection, tomb.id);
+              const existing = stamps[key];
+              // P3-C3: a far-future local stamp must not block the
+              // credible server stamp from being recorded.
+              const tombMs = parseEditStamp(tomb.deletedAt);
+              const existingMs = parseEditStamp(existing);
+              if (tombMs !== null && (existingMs === null || tombMs > existingMs)) {
+                stamps[key] = tomb.deletedAt;
+              }
             }
           }
           updates.tombstoneStamps = stamps;
@@ -3062,6 +5111,9 @@ class SupabaseSyncEngine {
         }
         if (restored) updates.macroGoals = restored;
       }
+      // P4-K1S: minor/unknown-age enforcement on the effective
+      // profile+goals pair before anything lands (see helper).
+      enforcePulledMacroGoals(updates, freshState as Record<string, any>);
       // The captured needsLocalUpdate reflects pre-round-trip state;
       // the only thing that matters now is whether updates still has keys.
       needsLocalUpdate = Object.keys(updates).length > 0;
@@ -3071,12 +5123,12 @@ class SupabaseSyncEngine {
       // S2: clear the server tombstones newer local/remote edits beat,
       // so the resurrected records are not re-deleted by later pulls.
       if (resurrectedServerTombs.length > 0) {
-        await this.clearSyncTombstones(user.id, resurrectedServerTombs);
+        await this.clearSyncTombstones(user.id, resurrectedServerTombs, gen);
       }
 
       // 4. Push Local -> Cloud (Initial Migration or Incremental Updates)
       if (!isCrossAccountSwitch) {
-        await this.pushLocalData(user.id);
+        await this.pushLocalData(user.id, gen);
       }
 
       // §1: a sign-out during the push discards the success too.
@@ -3089,14 +5141,7 @@ class SupabaseSyncEngine {
     }
     };
 
-    // Identity-guarded cleanup: a detached (signed-out) run must
-    // not clear the promise of a NEWER run when it settles.
-    let tracked: Promise<void>;
-    tracked = sync().finally(() => {
-      if (this.pendingSyncPromise === tracked) this.pendingSyncPromise = null;
-    });
-    this.pendingSyncPromise = tracked;
-    return tracked;
+    await sync();
   }
 
   /**
@@ -3161,43 +5206,58 @@ class SupabaseSyncEngine {
 
   /**
    * S1/S2: read the server tombstone layer (deletions made on other
-   * devices, stamped), grouped by collection. Returns null when the
-   * layer is unavailable — pre-migration the sync_tombstones table
-   * does not exist yet — and EVERY consumer treats null as "fall back
-   * to the pre-convergence behaviour" (today's semantics), never as
-   * an error and never as "no deletions happened".
+   * devices, stamped), grouped by collection. Returns null ONLY
+   * when the layer is unavailable — pre-migration the
+   * sync_tombstones table does not exist yet (missing-table codes)
+   * — and consumers treat null as "fall back to the
+   * pre-convergence behaviour".
+   *
+   * FUNC-35: any OTHER failure THROWS, aborting the cycle. The old
+   * any-error-is-unavailable rule meant a transient failure read
+   * as pre-migration: deletes pruned locally without a server
+   * record and other devices resurrected the records. Aborting
+   * keeps local tombstones for the backoff retry instead.
    */
   private async fetchSyncTombstones(
     userId: string,
   ): Promise<Map<TombstoneCollection, StampedTombstone[]> | null> {
-    try {
-      const supabase = getSupabase();
-      if (!supabase) return null;
-      const { data, error } = await fetchSyncTombstoneRows(supabase, userId);
-      if (error || !data) return null;
-      const byCollection = new Map<TombstoneCollection, StampedTombstone[]>();
-      for (const row of data) {
-        const list = byCollection.get(row.collection) || [];
-        list.push({ id: row.recordId, deletedAt: row.deletedAt });
-        byCollection.set(row.collection, list);
-      }
-      return byCollection;
-    } catch {
-      return null;
+    const supabase = getSupabase();
+    if (!supabase) return null;
+    const { data, error } = await fetchSyncTombstoneRows(supabase, userId);
+    if (error) {
+      if (isMissingTableError(error)) return null;
+      const failure: Error & { cause?: unknown } = new Error(
+        `Sync tombstone read failed: ${(error as { message?: string })?.message || 'unknown error'}`,
+      );
+      failure.cause = error;
+      throw failure;
     }
+    if (!data) {
+      throw new Error('Sync tombstone read returned no data');
+    }
+    const byCollection = new Map<TombstoneCollection, StampedTombstone[]>();
+    for (const row of data) {
+      const list = byCollection.get(row.collection) || [];
+      list.push({ id: row.recordId, deletedAt: row.deletedAt });
+      byCollection.set(row.collection, list);
+    }
+    return byCollection;
   }
 
   /**
    * S1: record deletions in the server tombstone layer so other
    * devices learn of them (best-effort; false = not recorded, the
-   * caller keeps its local tombstones and retries next push). A
-   * legacy tombstone with no stamp is recorded with `now` — the
-   * moment it reaches the server is the only honest stamp it has.
+   * caller keeps its local tombstones and retries next push).
+   * FUNC-85: deleted_at is OMITTED so the DB default now() stamps
+   * it server-side — the device clock (skewed clocks included)
+   * never orders deletions against edits. On conflict-update the
+   * original server stamp stands.
    */
   private async recordSyncTombstones(
     userId: string,
     collection: TombstoneCollection,
     tombs: StampedTombstone[],
+    gen?: number,
   ): Promise<boolean> {
     try {
       if (tombs.length === 0) return true;
@@ -3207,12 +5267,19 @@ class SupabaseSyncEngine {
         user_id: userId,
         collection,
         record_id: t.id,
-        deleted_at: t.deletedAt ?? new Date().toISOString(),
       }));
-      const { error } = await supabase
-        .from('sync_tombstones')
-        .upsert(rows, { onConflict: 'user_id,collection,record_id' });
-      return !error;
+      // FUNC-9: bounded statements, same chunk discipline as pushes.
+      for (let i = 0; i < rows.length; i += PUSH_CHUNK_SIZE) {
+        // FUNC-34: no server writes after session teardown.
+        if (this.isStaleGeneration(gen)) return false;
+        const { error } = await supabase
+          .from('sync_tombstones')
+          .upsert(rows.slice(i, i + PUSH_CHUNK_SIZE), {
+            onConflict: 'user_id,collection,record_id',
+          });
+        if (error) return false;
+      }
+      return true;
     } catch {
       return false;
     }
@@ -3227,6 +5294,7 @@ class SupabaseSyncEngine {
   private async clearSyncTombstones(
     userId: string,
     entries: { collection: TombstoneCollection; id: string }[],
+    gen?: number,
   ): Promise<void> {
     try {
       if (entries.length === 0) return;
@@ -3239,12 +5307,15 @@ class SupabaseSyncEngine {
         byCollection.set(entry.collection, list);
       }
       for (const [collection, ids] of byCollection) {
-        await supabase
-          .from('sync_tombstones')
-          .delete()
-          .eq('user_id', userId)
-          .eq('collection', collection)
-          .in('record_id', ids);
+        for (let i = 0; i < ids.length; i += PUSH_CHUNK_SIZE) {
+          if (this.isStaleGeneration(gen)) return;
+          await supabase
+            .from('sync_tombstones')
+            .delete()
+            .eq('user_id', userId)
+            .eq('collection', collection)
+            .in('record_id', ids.slice(i, i + PUSH_CHUNK_SIZE));
+        }
       }
     } catch {
       // Best-effort — see the doc comment.
@@ -3252,19 +5323,35 @@ class SupabaseSyncEngine {
   }
 
   /**
-   * Defect 2: shared row-batch push with permanent-failure isolation.
-   * The caller picks the conflict target via opts.onConflict — 'id'
-   * for classic batches, 'user_id,date' for rows atomically replacing
-   * a foreign holder of their date (D-Q2-1, see planBodyMetricPush).
-   * Upserts the batch; on a missing-column error with a `bareVariant`,
-   * retries bare (the DI-02 / LOOP-2 pre-migration tolerance — never a
-   * mask for other errors). A PERMANENT batch rejection fans out to
-   * per-row upserts: Postgres aborts the whole statement on one bad
-   * row, and quarantining the healthy rows along with the poison row
-   * would be exactly the F29 failure mode this defect removes. A
-   * TRANSIENT error (network / 5xx / no deterministic code) is
-   * reported as-is and the caller keeps the classic whole-cycle error
-   * behavior — no fan-out, no quarantine.
+   * Defect 2 + FUNC-1/FUNC-9: shared row-batch push with
+   * permanent-failure isolation, bounded batches and a
+   * migration-tolerant conflict target.
+   *
+   * - Dedupe by id (last wins) before anything reaches Postgres: a
+   *   duplicate id inside one upsert is a 21000 cardinality
+   *   violation that aborted the whole statement (FUNC-9).
+   * - Chunk at PUSH_CHUNK_SIZE rows. A statement-timeout (57014)
+   *   or payload-too-large (413) on a chunk splits it in half and
+   *   retries recursively instead of retrying the identical
+   *   oversized batch forever (FUNC-9).
+   * - Conflict target: callers pass 'user_id,id' (the composite PK
+   *   from migration 2026121501). Pre-migration that target has no
+   *   matching unique constraint and PostgREST answers 42P10 —
+   *   retry once with the legacy 'id' target so the app keeps
+   *   working before the owner runs the migration, and remember
+   *   the working target per table for the session. The reverse
+   *   direction is handled too (a session that learned 'id' before
+   *   the migration landed retries 'user_id,id' on 42P10).
+   * - On a missing-column error with a `bareVariant`, retries bare
+   *   (the DI-02 / LOOP-2 pre-migration tolerance — never a mask
+   *   for other errors).
+   * - A PERMANENT batch rejection fans out to per-row upserts:
+   *   Postgres aborts the whole statement on one bad row, and
+   *   quarantining the healthy rows along with the poison row
+   *   would be exactly the F29 failure mode this defect removes.
+   * - A TRANSIENT error (network / 5xx / no deterministic code) is
+   *   reported as-is and the caller keeps the classic whole-cycle
+   *   error behavior — no fan-out, no quarantine.
    */
   private async pushRowBatch(opts: {
     table: string;
@@ -3272,6 +5359,8 @@ class SupabaseSyncEngine {
     onConflict?: string;
     bareVariant?: (rows: any[]) => any[];
     bareNote?: string;
+    /** FUNC-34: session generation; stale = stop writing. */
+    gen?: number;
   }): Promise<{ okIds: string[]; permanentFailures: { id: string; error: unknown; stamp: string | null }[]; transientError: unknown }> {
     const outcome = {
       okIds: [] as string[],
@@ -3280,50 +5369,107 @@ class SupabaseSyncEngine {
     };
     const supabase = getSupabase();
     if (!supabase || opts.payloads.length === 0) return outcome;
-    const upsert = (rows: any[]) =>
-      supabase.from(opts.table).upsert(rows, opts.onConflict ? { onConflict: opts.onConflict } : undefined);
-    let { error } = await upsert(opts.payloads);
-    if (error && opts.bareVariant && isMissingColumnError(error)) {
-      if (opts.bareNote) console.warn(opts.bareNote);
-      ({ error } = await upsert(opts.bareVariant(opts.payloads)));
-    }
-    if (!error) {
-      outcome.okIds = opts.payloads.map((r) => r.id as string);
-      return outcome;
-    }
-    // §7: a schema error that survived the bare retry is table-level —
-    // fail the cycle (transient path), never fan out or quarantine.
-    if (isSchemaPushError(error)) {
-      outcome.transientError = error;
-      return outcome;
-    }
-    if (!isPermanentRowError(error)) {
-      outcome.transientError = error;
-      return outcome;
-    }
-    for (const row of opts.payloads) {
-      let res = await upsert([row]);
+
+    // FUNC-9: dedupe by id, last wins (the freshest local copy).
+    const byId = new Map<string, any>();
+    for (const row of opts.payloads) byId.set(row.id as string, row);
+    const rows = [...byId.values()];
+
+    const upsertOnce = async (
+      chunk: any[],
+      onConflict: string | undefined,
+    ): Promise<{ error: any }> => {
+      let res = await supabase
+        .from(opts.table)
+        .upsert(chunk, onConflict ? { onConflict } : undefined);
       if (res.error && opts.bareVariant && isMissingColumnError(res.error)) {
-        res = await upsert(opts.bareVariant([row]));
+        if (opts.bareNote) console.warn(opts.bareNote);
+        res = await supabase
+          .from(opts.table)
+          .upsert(opts.bareVariant(chunk), onConflict ? { onConflict } : undefined);
       }
-      if (!res.error) outcome.okIds.push(row.id as string);
-      else if (isSchemaPushError(res.error)) {
-        if (!outcome.transientError) outcome.transientError = res.error;
-      } else if (isPermanentRowError(res.error)) {
-        outcome.permanentFailures.push({
-          id: row.id as string,
-          error: res.error,
-          // §7: the stamp of the payload the server rejected — always
-          // the value that was actually pushed, never a lookup that
-          // can come back undefined for stamp-less local rows.
-          stamp:
-            typeof (row as { updated_at?: unknown }).updated_at === 'string'
-              ? ((row as { updated_at: string }).updated_at as string)
-              : typeof (row as { updatedAt?: unknown }).updatedAt === 'string'
-                ? ((row as { updatedAt: string }).updatedAt as string)
-                : null,
-        });
-      } else if (!outcome.transientError) outcome.transientError = res.error;
+      return res;
+    };
+
+    const upsertChunk = async (chunk: any[]): Promise<{ error: any }> => {
+      // The learned target only substitutes within the
+      // interchangeable pair ('id' <-> 'user_id,id'). A distinct
+      // target like body_metrics' 'user_id,date' is never
+      // overridden by what another batch learned for the table.
+      const interchangeable =
+        opts.onConflict === 'id' || opts.onConflict === 'user_id,id';
+      const preferred = interchangeable
+        ? (learnedConflictTarget.get(opts.table) ?? opts.onConflict)
+        : opts.onConflict;
+      let res = await upsertOnce(chunk, preferred);
+      if (res.error && isMissingConflictTargetError(res.error)) {
+        const alternate =
+          preferred === 'user_id,id'
+            ? 'id'
+            : preferred === 'id'
+              ? 'user_id,id'
+              : undefined;
+        if (alternate) {
+          const retry = await upsertOnce(chunk, alternate);
+          if (!retry.error || !isMissingConflictTargetError(retry.error)) {
+            // The alternate target exists on this deployment —
+            // remember it so later batches skip the failed probe.
+            learnedConflictTarget.set(opts.table, alternate);
+            res = retry;
+          }
+        }
+      } else if (!res.error && preferred) {
+        learnedConflictTarget.set(opts.table, preferred);
+      }
+      return res;
+    };
+
+    const pushChunk = async (chunk: any[]): Promise<void> => {
+      if (this.isStaleGeneration(opts.gen)) return;
+      const { error } = await upsertChunk(chunk);
+      if (!error) {
+        outcome.okIds.push(...chunk.map((r) => r.id as string));
+        return;
+      }
+      // FUNC-9: an oversized/slow statement splits and retries
+      // smaller; a single row that still times out is transient.
+      if (isOversizedBatchError(error) && chunk.length > 1) {
+        const mid = Math.ceil(chunk.length / 2);
+        await pushChunk(chunk.slice(0, mid));
+        await pushChunk(chunk.slice(mid));
+        return;
+      }
+      // §7: a schema error that survived the bare retry is
+      // table-level — fail the cycle, never fan out or quarantine.
+      if (isSchemaPushError(error) || !isPermanentRowError(error)) {
+        if (!outcome.transientError) outcome.transientError = error;
+        return;
+      }
+      for (const row of chunk) {
+        if (this.isStaleGeneration(opts.gen)) return;
+        const res = await upsertChunk([row]);
+        if (!res.error) outcome.okIds.push(row.id as string);
+        else if (isSchemaPushError(res.error)) {
+          if (!outcome.transientError) outcome.transientError = res.error;
+        } else if (isPermanentRowError(res.error)) {
+          outcome.permanentFailures.push({
+            id: row.id as string,
+            error: res.error,
+            // §7: the stamp of the payload the server rejected.
+            stamp:
+              typeof (row as { updated_at?: unknown }).updated_at === 'string'
+                ? ((row as { updated_at: string }).updated_at as string)
+                : typeof (row as { updatedAt?: unknown }).updatedAt === 'string'
+                  ? ((row as { updatedAt: string }).updatedAt as string)
+                  : null,
+          });
+        } else if (!outcome.transientError) outcome.transientError = res.error;
+      }
+    };
+
+    for (let i = 0; i < rows.length; i += PUSH_CHUNK_SIZE) {
+      if (this.isStaleGeneration(opts.gen)) break;
+      await pushChunk(rows.slice(i, i + PUSH_CHUNK_SIZE));
     }
     return outcome;
   }
@@ -3340,7 +5486,10 @@ class SupabaseSyncEngine {
     collection: SyncQuarantineCollection,
     outcome: { okIds: string[]; permanentFailures: { id: string; error: unknown; stamp: string | null }[]; transientError: unknown },
     record: (e: { message?: string } | null | undefined) => void,
+    gen?: number,
   ): void {
+    // FUNC-34: quarantine bookkeeping is a local write — not after teardown.
+    if (this.isStaleGeneration(gen)) return;
     if (outcome.okIds.length > 0) releaseSyncQuarantine(userId, collection, outcome.okIds);
     for (const failure of outcome.permanentFailures) {
       const e = failure.error as { code?: unknown } | null;
@@ -3393,9 +5542,103 @@ class SupabaseSyncEngine {
     });
   }
 
-  private async pushLocalData(userId: string) {
+  /**
+   * FUNC-37: singleton steps (profile / coach_blocks / user_state)
+   * had no quarantine — a permanent rejection (e.g. bodyweight
+   * numeric overflow) failed every cycle forever, holding the
+   * error banner up and masking real failures. Same classification
+   * as row quarantine: permanent + non-schema errors quarantine
+   * under (collection, userId, stamp); the step is skipped while
+   * the stamp is unchanged and retried once the user edits (stamp
+   * moves). Returns true when the error was quarantined (caller
+   * must NOT record it as a cycle failure).
+   */
+  /**
+   * Batch 17 P4-N1C: compare-and-swap-ish guard for singleton
+   * pushes. The push merges against a row read moments earlier;
+   * two phones pushing in the same window meant the second
+   * upsert overwrote the first's different-slice edit
+   * whole-document. Before upserting, re-read the row stamp:
+   *  - 'unchanged': nobody pushed since our merge read — upsert.
+   *  - 'changed': re-merge against the fresh row (bounded
+   *    retries in the caller) instead of overwriting it.
+   *  - 'unknown': the re-read failed — do NOT overwrite blind;
+   *    the caller settles partial and the next cycle retries.
+   *    (Missing-table reads as 'unchanged' so the upsert gets
+   *    its existing silent pre-migration handling.)
+   * Honest limit: a race between this re-read and the upsert
+   * itself remains possible — the window shrinks from
+   * read→merge→apply→upsert to one round trip; a true CAS
+   * needs a server-side conditional update (RPC/migration).
+   */
+  private async recheckSingletonStamp(
+    supabase: any,
+    table: 'coach_blocks' | 'user_state',
+    userId: string,
+    expectedStamp: string | null,
+  ): Promise<'unchanged' | 'changed' | 'unknown'> {
+    try {
+      const { data, error } = await supabase
+        .from(table)
+        .select('updated_at')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (error) {
+        return isMissingCoachBlocksTable(error) ? 'unchanged' : 'unknown';
+      }
+      const current =
+        typeof data?.updated_at === 'string' ? data.updated_at : null;
+      // A row appearing where none existed is also a change.
+      return current === expectedStamp ? 'unchanged' : 'changed';
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  private isSingletonQuarantined(
+    userId: string,
+    collection: SyncQuarantineCollection,
+    stamp: string | null,
+  ): boolean {
+    const entry = readSyncQuarantine(userId).find(
+      (q) => q.collection === collection && q.rowId === userId,
+    );
+    return !!entry && entry.stamp === stamp;
+  }
+
+  private quarantineSingletonError(
+    userId: string,
+    collection: SyncQuarantineCollection,
+    stamp: string | null,
+    error: unknown,
+  ): boolean {
+    if (!error || isSchemaPushError(error) || !isPermanentRowError(error)) {
+      return false;
+    }
+    const e = error as { code?: unknown };
+    quarantineSyncRow(userId, {
+      collection,
+      rowId: userId,
+      stamp,
+      code: typeof e?.code === 'string' ? e.code : null,
+      errorClass: syncErrorClass(error),
+      quarantinedAt: new Date().toISOString(),
+    });
+    console.warn(
+      `[sync] quarantined ${collection} singleton (${typeof e?.code === 'string' ? e.code : 'permanent'}): permanently rejected by the server; excluded from future pushes until edited`,
+    );
+    return true;
+  }
+
+  private async pushLocalData(userId: string, gen?: number) {
+    // FUNC-34: a push from a torn-down session writes nothing.
+    if (this.isStaleGeneration(gen)) return;
     const supabase = getSupabase();
     if (!supabase) return;
+
+    // FUNC-10: defensive leader check — every caller is guarded,
+    // but the push itself is the destructive operation.
+    if (this.isFollowerTab()) return;
 
     // S4: while a merge choice is pending for this user, no push may
     // run — the debounced push path (syncPush) bypasses the
@@ -3419,6 +5662,7 @@ class SupabaseSyncEngine {
     // push — re-uploading them was the S1 resurrection path; the
     // pull removes them locally.
     const serverTombstones = await this.fetchSyncTombstones(userId);
+    if (this.isStaleGeneration(gen)) return;
     const visibleRows = <T extends { id: string; updatedAt?: string }>(
       rows: T[],
       collection: TombstoneCollection,
@@ -3475,7 +5719,12 @@ class SupabaseSyncEngine {
     // pull's profile LWW stays as the complementary half: when remote
     // is newer, the pull rebuilds local from remote first, so a
     // skipped profile push is a no-op, not a divergence.
-    if (state.profile) {
+    if (
+      state.profile &&
+      // FUNC-37: a permanently-rejected profile at this stamp is
+      // quarantined — skip silently until the user edits it.
+      !this.isSingletonQuarantined(userId, 'profiles', state.profile.updatedAt ?? null)
+    ) {
       const profileStamps = await this.fetchRemoteStamps('profiles', 'id', userId);
       if (profileStamps === null) {
         record({ message: 'Could not read remote profile stamp; profile push skipped' });
@@ -3500,16 +5749,45 @@ class SupabaseSyncEngine {
         // 20261029_profiles_avatar_url.sql not applied), retry
         // without it so the profile push itself never breaks — the
         // DI-02 missing-column tolerance pattern.
-        let { error: profileError } = await supabase
-          .from('profiles')
-          .upsert({ ...profileRow, avatar_url: state.profile.avatar ?? null });
-        if (profileError && /avatar_url/.test(profileError.message || '')) {
+        // FUNC-8: date_of_birth + user_mode ride the same pattern
+        // (migration 2026121501). DOB was device-local only, so a
+        // new phone restored with blank DOB and macro goals clamped
+        // to maintenance. Pre-migration the bare retry strips all
+        // three optional columns; post-migration they sync.
+        if (this.isStaleGeneration(gen)) return;
+        let { error: profileError } = await supabase.from('profiles').upsert({
+          ...profileRow,
+          avatar_url: state.profile.avatar ?? null,
+          date_of_birth: state.profile.dateOfBirth ?? null,
+          user_mode: state.profile.userMode ?? null,
+          // P4-P1S: provenance rides with the diet; the bare
+          // retry strips it pre-migration like the columns above.
+          diet_preference_source: resolveDietProvenance(
+            state.profile.dietPreference,
+            state.profile.dietPreferenceSource,
+          ).dietPreferenceSource,
+        });
+        if (profileError && isMissingColumnError(profileError)) {
           ({ error: profileError } = await supabase.from('profiles').upsert(profileRow));
         }
-        record(profileError);
+        // FUNC-37: permanent profile rejections quarantine instead
+        // of failing every cycle; success releases any entry.
+        if (!profileError) {
+          releaseSyncQuarantine(userId, 'profiles', [userId]);
+        } else if (
+          !this.quarantineSingletonError(
+            userId,
+            'profiles',
+            state.profile.updatedAt ?? null,
+            profileError,
+          )
+        ) {
+          record(profileError);
+        }
       }
     }
 
+    if (this.isStaleGeneration(gen)) return;
     // 2. PRs
     if (state.prs && state.prs.length > 0) {
       const prStamps = await this.fetchRemoteStamps('personal_records', 'user_id', userId);
@@ -3538,13 +5816,22 @@ class SupabaseSyncEngine {
             // Stamp-less rows reach here only when absent remotely,
             // where there is nothing to clobber.
             updated_at: p.updatedAt || new Date().toISOString(),
+            // FUNC-4: isBaseline/prType have no columns — extras.
+            extras: prExtras(p as unknown as Record<string, unknown>),
           }));
-          const outcome = await this.pushRowBatch({ table: 'personal_records', payloads: prRows, onConflict: 'id' });
-          this.applyPushOutcome(userId, 'personal_records', outcome, record);
+          const outcome = await this.pushRowBatch({
+            table: 'personal_records',
+            gen,
+            payloads: prRows,
+            onConflict: 'user_id,id',
+            bareVariant: (rows) => rows.map(({ extras: _extras, ...rest }) => rest),
+          });
+          this.applyPushOutcome(userId, 'personal_records', outcome, record, gen);
         }
       }
     }
 
+    if (this.isStaleGeneration(gen)) return;
     // 3. Workouts
     if (state.workouts && state.workouts.length > 0) {
       const workoutStamps = await this.fetchRemoteStamps('workouts', 'user_id', userId);
@@ -3568,13 +5855,23 @@ class SupabaseSyncEngine {
             notes: w.notes || null,
             exercises: w.exercises || [],
             updated_at: w.updatedAt || new Date().toISOString(),
+            // FUNC-4: planId/kind/run attribution/pain+hold flags
+            // have no columns — extras (bare retry pre-migration).
+            extras: workoutExtras(w as unknown as Record<string, unknown>),
           }));
-          const outcome = await this.pushRowBatch({ table: 'workouts', payloads: workoutRows, onConflict: 'id' });
-          this.applyPushOutcome(userId, 'workouts', outcome, record);
+          const outcome = await this.pushRowBatch({
+            table: 'workouts',
+            gen,
+            payloads: workoutRows,
+            onConflict: 'user_id,id',
+            bareVariant: (rows) => rows.map(({ extras: _extras, ...rest }) => rest),
+          });
+          this.applyPushOutcome(userId, 'workouts', outcome, record, gen);
         }
       }
     }
 
+    if (this.isStaleGeneration(gen)) return;
     // 4. Meals
     if (state.meals && state.meals.length > 0) {
       const mealStamps = await this.fetchRemoteStamps('meals', 'user_id', userId);
@@ -3597,12 +5894,13 @@ class SupabaseSyncEngine {
             foods: m.foods || [],
             updated_at: m.updatedAt || new Date().toISOString(),
           }));
-          const outcome = await this.pushRowBatch({ table: 'meals', payloads: mealRows, onConflict: 'id' });
-          this.applyPushOutcome(userId, 'meals', outcome, record);
+          const outcome = await this.pushRowBatch({ table: 'meals', payloads: mealRows, onConflict: 'user_id,id', gen });
+          this.applyPushOutcome(userId, 'meals', outcome, record, gen);
         }
       }
     }
 
+    if (this.isStaleGeneration(gen)) return;
     // 5. Body Metrics — D-Q2-1: the gate is date-aware, not just
     // id-aware (see planBodyMetricPush). Local state can also carry
     // same-date duplicates (legacy blobs, pre-guard baselines): the
@@ -3634,27 +5932,29 @@ class SupabaseSyncEngine {
         // 2026102801 migration — the bare variant retries without
         // them (handled inside pushRowBatch; other errors never masked).
         const bareBodyMetrics = (rows: any[]) =>
-          rows.map(({ body_fat_pct: _bf, chest_in: _c, waist_in: _w, hips_in: _h, ...rest }) => rest);
+          rows.map(({ body_fat_pct: _bf, chest_in: _c, waist_in: _w, hips_in: _h, extras: _extras, ...rest }) => rest);
         if (plan.idUpserts.length > 0) {
           const outcome = await this.pushRowBatch({
             table: 'body_metrics',
+            gen,
             payloads: plan.idUpserts.map((r) => bodyMetricRowForPush(r, userId)),
-            onConflict: 'id',
+            onConflict: 'user_id,id',
             bareVariant: bareBodyMetrics,
             bareNote: '[sync] body_metrics measurement columns not present on server yet — retrying without them',
           });
-          this.applyPushOutcome(userId, 'body_metrics', outcome, record);
+          this.applyPushOutcome(userId, 'body_metrics', outcome, record, gen);
           outcome.okIds.forEach((id) => landedIds.add(id));
         }
         if (plan.dateUpserts.length > 0) {
           const outcome = await this.pushRowBatch({
             table: 'body_metrics',
+            gen,
             payloads: plan.dateUpserts.map((r) => bodyMetricRowForPush(r, userId)),
             onConflict: 'user_id,date',
             bareVariant: bareBodyMetrics,
             bareNote: '[sync] body_metrics measurement columns not present on server yet — retrying without them',
           });
-          this.applyPushOutcome(userId, 'body_metrics', outcome, record);
+          this.applyPushOutcome(userId, 'body_metrics', outcome, record, gen);
           outcome.okIds.forEach((id) => landedIds.add(id));
         }
         if (supersededIds.length > 0) {
@@ -3701,7 +6001,7 @@ class SupabaseSyncEngine {
             }
             return true;
           });
-          if (toSupersede.length > 0) {
+          if (toSupersede.length > 0 && !this.isStaleGeneration(gen)) {
             useStore.setState({
               bodyMetrics: (fresh.bodyMetrics || []).filter((b) => !toSupersede.includes(b.id)),
               deletedBodyMetricIds: [
@@ -3717,6 +6017,7 @@ class SupabaseSyncEngine {
         }
       }
     }
+    if (this.isStaleGeneration(gen)) return;
     // 6. Planned Workouts — description / goalTag / intensityMode have no
     // columns on the table, so they travel in the `extras` jsonb payload
     // (QA4-006). The column exists only after the user runs the migration
@@ -3747,24 +6048,35 @@ class SupabaseSyncEngine {
           }));
           const outcome = await this.pushRowBatch({
             table: 'planned_workouts',
+            gen,
             payloads: planRows,
-            onConflict: 'id',
+            onConflict: 'user_id,id',
             // LOOP-2: the bare retry exists ONLY for the pre-migration
             // case where the `extras` column itself is missing.
             bareVariant: (rows) => rows.map(({ extras: _extras, ...rest }) => rest),
           });
-          this.applyPushOutcome(userId, 'planned_workouts', outcome, record);
+          this.applyPushOutcome(userId, 'planned_workouts', outcome, record, gen);
         }
       }
     }
-    // 6b. Coach blocks (F-11) — the singleton coach_blocks row. The
-    // local state carries no updated_at stamp, so the gate is
-    // content: read the row and upsert only when the payload differs.
-    // A missing-table error (the §16 migration not yet applied on
-    // this deployment) is tolerated silently — the state stays
-    // local-only, exactly as before F-11 — while every other error
-    // is recorded like the other slices (F29).
-    if (state.coachBlocks && !isCoachBlocksStateEmpty(state.coachBlocks)) {
+    if (this.isStaleGeneration(gen)) return;
+    // 6b. Coach blocks (F-11) + P3-N1 — the singleton
+    // coach_blocks row, merged per-slice on the PUSH path too:
+    // the debounced push reads the existing row, merges it with
+    // local state field by field (mergeCoachBlocksState), applies
+    // any remote-winning fields locally, and pushes the merged
+    // document — a stale device can no longer clobber a newer
+    // remote field, and fields only one side changed both
+    // survive. Empty merged + absent/empty remote writes nothing
+    // (never an empty row a fresh device could clear settled
+    // state with); a merged-empty that clears a non-empty remote
+    // DOES push (clear propagation). A missing-table error
+    // (migration not applied) is tolerated silently — the state
+    // stays local-only, exactly as before.
+    if (state.coachBlocks) {
+      // P4-N1C: bounded CAS retries — a concurrent push between
+      // merge read and upsert re-merges instead of clobbering.
+      for (let cbAttempt = 0; cbAttempt < 3; cbAttempt++) {
       try {
         const { data: existingCb, error: cbReadError } = await supabase
           .from('coach_blocks')
@@ -3772,38 +6084,365 @@ class SupabaseSyncEngine {
           .eq('user_id', userId)
           .maybeSingle();
         if (cbReadError) {
-          if (!isMissingCoachBlocksTable(cbReadError)) record(cbReadError);
-        } else if (JSON.stringify(existingCb?.payload ?? null) !== JSON.stringify(state.coachBlocks)) {
-          const cbRow = coachBlocksRowForPush(state.coachBlocks, userId);
-          const { error: cbUpsertError } = await supabase
-            .from('coach_blocks')
-            .upsert(cbRow, { onConflict: 'id' });
-          if (cbUpsertError && !isMissingCoachBlocksTable(cbUpsertError)) {
-            record(cbUpsertError);
-          } else if (!cbUpsertError) {
-            // S3: settle the adoption baseline at the pushed state.
-            writeCoachBlocksSyncMeta({
-              sig: coachBlocksSignature(state.coachBlocks),
-              remoteStamp: typeof cbRow.updated_at === 'string' ? cbRow.updated_at : null,
-              localEditedAt: null,
-            });
+          // FUNC-37: permanent read rejections quarantine by sig.
+          if (
+            !isMissingCoachBlocksTable(cbReadError) &&
+            !this.quarantineSingletonError(
+              userId,
+              'coach_blocks',
+              coachBlocksSignature(state.coachBlocks),
+              cbReadError,
+            )
+          ) {
+            record(cbReadError);
           }
         } else {
-          // Payload already identical: the local state IS the settled
-          // remote state — refresh the baseline's remote stamp.
-          writeCoachBlocksSyncMeta({
-            sig: coachBlocksSignature(state.coachBlocks),
-            remoteStamp:
-              typeof existingCb?.updated_at === 'string' ? existingCb.updated_at : null,
-            localEditedAt: null,
+          const remoteState = existingCb
+            ? (coachBlocksStateFromPayload(existingCb.payload) ??
+              getInitialCoachBlocksState())
+            : getInitialCoachBlocksState();
+          const remoteStamp =
+            typeof existingCb?.updated_at === 'string' ? existingCb.updated_at : null;
+          const cbMeta = readCoachBlocksSyncMeta(userId);
+          const cbMerged = mergeCoachBlocksState({
+            local: state.coachBlocks,
+            remote: remoteState,
+            remotePayload: existingCb?.payload,
+            remoteUpdatedAt: remoteStamp,
+            meta: cbMeta,
+            isCrossAccountSwitch: false,
           });
+          recordSliceDiscards(cbMerged.discarded, userId);
+          // Stamp local-origin slices that carry no stamp yet
+          // (guest/cold-start edits) at push time; remote-origin
+          // slices keep their own stamp evidence.
+          const cbStamps: Record<string, string | null> = { ...cbMerged.stamps };
+          const cbNowIso = new Date().toISOString();
+          for (const key of COACH_BLOCKS_SLICE_KEYS) {
+            if (
+              !cbStamps[key] &&
+              sliceSignature(cbMerged.slices[key] ?? null) ===
+                sliceSignature(
+                  (state.coachBlocks as unknown as Record<string, unknown>)[key] ?? null,
+                ) &&
+              sliceSignature(cbMerged.slices[key] ?? null) !==
+                sliceSignature(cbMerged.remoteSlices[key] ?? null)
+            ) {
+              cbStamps[key] = cbNowIso;
+            }
+          }
+          const cbMergedWithStamps: SliceMergeResult = {
+            slices: cbMerged.slices,
+            stamps: cbStamps,
+          };
+          const mergedSig = coachBlocksSignature(cbMerged.state);
+          const cbRow = coachBlocksRowForPush(cbMerged.state, userId, cbStamps);
+          // Apply remote-winning fields locally, unless the user
+          // edited coachBlocks mid-push (reference moved) — that
+          // edit merges on the next cycle instead of being
+          // overwritten here.
+          if (
+            useStore.getState().coachBlocks === state.coachBlocks &&
+            mergedSig !== coachBlocksSignature(state.coachBlocks)
+          ) {
+            useStore.setState({ coachBlocks: cbMerged.state });
+          }
+          const settlePartial = () =>
+            writeCoachBlocksSyncMeta(
+              settledMetaAfterMerge({
+                meta: cbMeta,
+                keys: COACH_BLOCKS_SLICE_KEYS,
+                merged: cbMergedWithStamps,
+                remote: cbMerged.remoteSlices,
+                remoteUpdatedAt: remoteStamp,
+                wholeSignature: mergedSig,
+                remoteWholeSignature: existingCb
+                  ? coachBlocksSignature(remoteState)
+                  : null,
+                nowIso: cbNowIso,
+              }),
+              userId,
+            );
+          const settleFull = (stamp: string | null) =>
+            writeCoachBlocksSyncMeta(
+              settledMetaAfterPush({
+                keys: COACH_BLOCKS_SLICE_KEYS,
+                merged: cbMergedWithStamps,
+                wholeSignature: mergedSig,
+                remoteStamp: stamp,
+              }),
+              userId,
+            );
+          if (
+            isCoachBlocksStateEmpty(cbMerged.state) &&
+            (!existingCb || isCoachBlocksStateEmpty(remoteState))
+          ) {
+            // Nothing settled remotely to clear — settle locally,
+            // write nothing.
+            settleFull(remoteStamp);
+          } else if (
+            existingCb &&
+            mergedSig === coachBlocksSignature(remoteState)
+          ) {
+            // Merged content already on the server (a stamp-only
+            // difference is not worth a rewrite): settle only.
+            settleFull(remoteStamp);
+          } else if (this.isSingletonQuarantined(userId, 'coach_blocks', mergedSig)) {
+            // FUNC-37: quarantined at this signature — skip the
+            // write until edited; baselines stay partial.
+            settlePartial();
+          } else {
+            if (this.isStaleGeneration(gen)) return;
+            const cbCas = await this.recheckSingletonStamp(
+              supabase, 'coach_blocks', userId, remoteStamp,
+            );
+            if (cbCas === 'changed' && cbAttempt < 2) continue;
+            if (cbCas !== 'unchanged') {
+              // Changed on the last attempt, or re-read failed:
+              // never overwrite blind — partial settle, next
+              // cycle re-merges.
+              record({ message: 'coach_blocks changed during push; will re-merge next sync' });
+              settlePartial();
+            } else {
+            // FUNC-1: coach_blocks PK converts to (user_id, id) in
+            // 2026121501 — fall back across the migration boundary
+            // exactly like pushRowBatch does.
+            let { error: cbUpsertError } = await supabase
+              .from('coach_blocks')
+              .upsert(cbRow, { onConflict: 'user_id,id' });
+            if (cbUpsertError && isMissingConflictTargetError(cbUpsertError)) {
+              ({ error: cbUpsertError } = await supabase
+                .from('coach_blocks')
+                .upsert(cbRow, { onConflict: 'id' }));
+            }
+            if (cbUpsertError && !isMissingCoachBlocksTable(cbUpsertError)) {
+              if (!this.quarantineSingletonError(userId, 'coach_blocks', mergedSig, cbUpsertError)) {
+                record(cbUpsertError);
+              }
+              settlePartial();
+            } else if (!cbUpsertError) {
+              releaseSyncQuarantine(userId, 'coach_blocks', [userId]);
+              settleFull(
+                typeof cbRow.updated_at === 'string' ? cbRow.updated_at : null,
+              );
+            } else {
+              // Missing table (pre-migration): silent, partial
+              // settle so the merge retries once the table exists.
+              settlePartial();
+            }
+            }
+          }
         }
       } catch (err: any) {
-        // Defensive (same fail-safe posture as the pull): an
-        // unexpected client-level throw on this optional slice is
-        // recorded, never allowed to abort the remaining steps.
         record({ message: err?.message || 'coach_blocks push failed' });
       }
+      break;
+      }
+    }
+    if (this.isStaleGeneration(gen)) return;
+    // 6c. User state (FUNC-8/P3-N1) — the user_state singleton
+    // document, merged per-slice on the push path exactly like
+    // coach blocks above: read existing, merge, apply
+    // remote-winning slices locally, push the merged document.
+    // Pre-migration the table is absent: missing-table is silent
+    // and the slices stay local-only, exactly as before.
+    // P4-N1C: bounded CAS retries, exactly like coach_blocks.
+    for (let usAttempt = 0; usAttempt < 3; usAttempt++) {
+      try {
+        const stateRecord = state as unknown as Record<string, unknown>;
+        const { data: existingUs, error: usReadError } = await supabase
+          .from('user_state')
+          .select('payload,updated_at')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (usReadError) {
+          if (
+            !isMissingCoachBlocksTable(usReadError) &&
+            !this.quarantineSingletonError(
+              userId,
+              'user_state',
+              userStateSignature(stateRecord),
+              usReadError,
+            )
+          ) {
+            record(usReadError);
+          }
+        } else {
+          const remoteStamp =
+            typeof existingUs?.updated_at === 'string' ? existingUs.updated_at : null;
+          const usMeta = readUserStateSyncMeta(userId);
+          const freshSlices = buildFreshHistoryState() as Record<string, unknown>;
+          // No existing row (or an unreadable payload): merge
+          // against the fresh slate, which keeps every local
+          // slice (fresh-default rules) and overwrites a corrupt
+          // remote copy with the merged document.
+          const usMerged =
+            (existingUs
+              ? mergeUserStateSlices({
+                  local: stateRecord,
+                  remotePayload: existingUs.payload,
+                  remoteUpdatedAt: remoteStamp,
+                  meta: usMeta,
+                  isCrossAccountSwitch: false,
+                })
+              : null) ??
+            mergeSliceDocuments({
+              keys: USER_STATE_SLICE_KEYS,
+              local: stateRecord,
+              remote: Object.fromEntries(
+                USER_STATE_SLICE_KEYS.map((key) => [key, freshSlices[key] ?? null]),
+              ),
+              remoteStamps: {},
+              remoteUpdatedAt: null,
+              meta: usMeta,
+              freshSlices,
+              recordMergeKeys: USER_STATE_RECORD_MERGE_KEYS,
+              isCrossAccountSwitch: false,
+            });
+          recordSliceDiscards(usMerged.discarded, userId);
+          const remoteSlices =
+            'remoteSlices' in usMerged
+              ? (usMerged as { remoteSlices: Record<string, unknown> }).remoteSlices
+              : Object.fromEntries(
+                  USER_STATE_SLICE_KEYS.map((key) => [key, freshSlices[key] ?? null]),
+                );
+          const usStamps: Record<string, string | null> = { ...usMerged.stamps };
+          const usNowIso = new Date().toISOString();
+          for (const key of USER_STATE_SLICE_KEYS) {
+            if (
+              !usStamps[key] &&
+              sliceSignature(usMerged.slices[key] ?? null) ===
+                sliceSignature(stateRecord[key] ?? null) &&
+              sliceSignature(usMerged.slices[key] ?? null) !==
+                sliceSignature(remoteSlices[key] ?? null)
+            ) {
+              usStamps[key] = usNowIso;
+            }
+          }
+          const usMergedWithStamps: SliceMergeResult = {
+            slices: usMerged.slices,
+            stamps: usStamps,
+          };
+          const mergedRecord = { ...stateRecord, ...usMerged.slices };
+          const mergedSig = userStateSignature(mergedRecord);
+          const usPayload = userStatePayloadFromState(
+            {
+              ...mergedRecord,
+              // REL-15: write the MERGED tombstone stamps so a push
+              // can never clobber a newer delete stamp another
+              // device already synced.
+              tombstoneStamps: mergeTombstoneStamps(
+                stateRecord.tombstoneStamps,
+                tombstoneStampsFromPayload(existingUs?.payload),
+              ),
+            },
+            usStamps,
+          );
+          // Apply remote-winning slices locally, per slice, unless
+          // that slice was edited mid-push (reference moved).
+          const currentState = useStore.getState() as unknown as Record<string, unknown>;
+          const applyUpdates: Record<string, unknown> = {};
+          for (const key of USER_STATE_SLICE_KEYS) {
+            if (
+              currentState[key] === stateRecord[key] &&
+              sliceSignature(usMerged.slices[key] ?? null) !==
+                sliceSignature(stateRecord[key] ?? null)
+            ) {
+              applyUpdates[key] = usMerged.slices[key];
+            }
+          }
+          // P4-K1S: a remote-winning macroGoals slice (or a local
+          // deficit beside a minor profile) is enforced before it
+          // lands locally, exactly like the pull path.
+          enforcePulledMacroGoals(
+            applyUpdates,
+            useStore.getState() as unknown as Record<string, any>,
+          );
+          if (Object.keys(applyUpdates).length > 0) {
+            useStore.setState(applyUpdates);
+          }
+          const settlePartial = () =>
+            writeUserStateSyncMeta(
+              settledMetaAfterMerge({
+                meta: usMeta,
+                keys: USER_STATE_SLICE_KEYS,
+                merged: usMergedWithStamps,
+                remote: remoteSlices,
+                remoteUpdatedAt: remoteStamp,
+                wholeSignature: mergedSig,
+                remoteWholeSignature: existingUs
+                  ? userStateSignature({ ...stateRecord, ...remoteSlices })
+                  : null,
+                nowIso: usNowIso,
+              }),
+              userId,
+            );
+          const settleFull = (stamp: string | null) =>
+            writeUserStateSyncMeta(
+              settledMetaAfterPush({
+                keys: USER_STATE_SLICE_KEYS,
+                merged: usMergedWithStamps,
+                wholeSignature: mergedSig,
+                remoteStamp: stamp,
+              }),
+              userId,
+            );
+          if (
+            isUserStateEmpty(mergedRecord) &&
+            (!existingUs || isUserStatePayloadEmpty(existingUs.payload))
+          ) {
+            settleFull(remoteStamp);
+          } else if (
+            existingUs &&
+            canonicalStringify(usPayload.slices) ===
+              canonicalStringify(
+                userStatePayloadFromState({ ...stateRecord, ...remoteSlices }).slices,
+              ) &&
+            canonicalStringify(usPayload.tombstoneStamps) ===
+              canonicalStringify(tombstoneStampsFromPayload(existingUs.payload))
+          ) {
+            // Merged content already on the server (stamp-only
+            // difference): settle only, no rewrite.
+            settleFull(remoteStamp);
+          } else if (this.isSingletonQuarantined(userId, 'user_state', mergedSig)) {
+            settlePartial();
+          } else {
+            if (this.isStaleGeneration(gen)) return;
+            const usCas = await this.recheckSingletonStamp(
+              supabase, 'user_state', userId, remoteStamp,
+            );
+            if (usCas === 'changed' && usAttempt < 2) continue;
+            if (usCas !== 'unchanged') {
+              record({ message: 'user_state changed during push; will re-merge next sync' });
+              settlePartial();
+            } else {
+            const usRow = {
+              id: userId,
+              user_id: userId,
+              payload: usPayload,
+              updated_at: usNowIso,
+            };
+            const { error: usUpsertError } = await supabase
+              .from('user_state')
+              .upsert(usRow, { onConflict: 'id' });
+            if (usUpsertError && !isMissingCoachBlocksTable(usUpsertError)) {
+              if (!this.quarantineSingletonError(userId, 'user_state', mergedSig, usUpsertError)) {
+                record(usUpsertError);
+              }
+              settlePartial();
+            } else if (!usUpsertError) {
+              releaseSyncQuarantine(userId, 'user_state', [userId]);
+              settleFull(usRow.updated_at);
+            } else {
+              settlePartial();
+            }
+            }
+          }
+        }
+      } catch (err: any) {
+        record({ message: err?.message || 'user_state push failed' });
+      }
+      break;
     }
     // 7. Deletion propagation: the push path historically only upserted,
     // so a locally deleted record stayed on the server forever and the
@@ -3813,7 +6452,8 @@ class SupabaseSyncEngine {
     // wipes the cloud copy. S1/S2: each deletion is also recorded in the
     // server tombstone layer (when available) before its local tombstone
     // prunes, and a tombstone never deletes a NEWER remote edit.
-    await this.propagateAllDeletions(userId, serverTombstones);
+    if (this.isStaleGeneration(gen)) return;
+    await this.propagateAllDeletions(userId, serverTombstones, gen);
 
     // F29: surface the first upsert failure instead of reporting 'synced'.
     if (firstError.current) {
@@ -3831,17 +6471,13 @@ class SupabaseSyncEngine {
     // mid-push must NOT be folded into the pushed signature, or the
     // next pull would adopt over it). A later pull adopts remote edits
     // only while the fresh local signature still equals this value.
+    // FUNC-34: no local bookkeeping writes after teardown.
+    if (this.isStaleGeneration(gen)) return;
     writeLastPushedSignature(
       userId,
-      syncedStateSignature({
-        profile: state.profile,
-        prs: state.prs || [],
-        workouts: state.workouts || [],
-        meals: state.meals || [],
-        bodyMetrics: state.bodyMetrics || [],
-        plannedWorkouts: state.plannedWorkouts || [],
-        coachBlocks: state.coachBlocks,
-      }),
+      syncedStateSignature(
+        syncedSliceFromState(state as unknown as Record<string, any>),
+      ),
     );
   }
 
@@ -3872,6 +6508,7 @@ class SupabaseSyncEngine {
     localIds: Set<string>,
     clearTombstones: (ids: string[]) => void,
     serverTombs: StampedTombstone[] | null,
+    gen?: number,
   ): Promise<void> {
     try {
       if (tombstones.length === 0) return;
@@ -3892,12 +6529,18 @@ class SupabaseSyncEngine {
         remoteStamps,
       );
       if (toDelete.length > 0) {
-        const { error: delError } = await supabase
-          .from(table)
-          .delete()
-          .eq('user_id', userId)
-          .in('id', toDelete);
-        if (delError) return;
+        // FUNC-9: chunk the IN list — an unbounded delete URL can
+        // exceed proxy/PostgREST limits and fail every cycle.
+        for (let i = 0; i < toDelete.length; i += PUSH_CHUNK_SIZE) {
+          // FUNC-34: no server deletes after session teardown.
+          if (this.isStaleGeneration(gen)) return;
+          const { error: delError } = await supabase
+            .from(table)
+            .delete()
+            .eq('user_id', userId)
+            .in('id', toDelete.slice(i, i + PUSH_CHUNK_SIZE));
+          if (delError) return;
+        }
       }
       const clearable: string[] = [...keptByEdit];
       if (serverTombs !== null) {
@@ -3920,14 +6563,15 @@ class SupabaseSyncEngine {
           // strictly newer (parsed comparison — ISO strings from the
           // server and from device clocks are not lexicographically
           // comparable across formats/offsets).
-          const oursMs = tomb.deletedAt ? Date.parse(tomb.deletedAt) : NaN;
-          const existingMs = existing ? Date.parse(existing) : NaN;
-          if (!Number.isNaN(oursMs) && (Number.isNaN(existingMs) || oursMs > existingMs)) {
+          // P3-C3: far-future stamps are untrusted ordering evidence.
+          const oursMs = parseEditStamp(tomb.deletedAt);
+          const existingMs = parseEditStamp(existing);
+          if (oursMs !== null && (existingMs === null || oursMs > existingMs)) {
             toRecord.push(tomb);
           }
         }
         if (toRecord.length > 0) {
-          const ok = await this.recordSyncTombstones(userId, table, toRecord);
+          const ok = await this.recordSyncTombstones(userId, table, toRecord, gen);
           if (ok) clearable.push(...toDelete, ...toConfirm);
           // Not recorded → keep the local tombstones; the next push
           // retries (the rows are already deleted, so they land in
@@ -3938,7 +6582,7 @@ class SupabaseSyncEngine {
       } else {
         clearable.push(...toDelete, ...toConfirm);
       }
-      if (clearable.length > 0) clearTombstones([...new Set(clearable)]);
+      if (clearable.length > 0 && !this.isStaleGeneration(gen)) clearTombstones([...new Set(clearable)]);
     } catch {
       // Offline or unexpected — never block the push on this.
     }
@@ -3948,6 +6592,7 @@ class SupabaseSyncEngine {
   private async propagateAllDeletions(
     userId: string,
     serverTombstones: Map<TombstoneCollection, StampedTombstone[]> | null,
+    gen?: number,
   ): Promise<void> {
     const s = useStore.getState();
     const per = (collection: TombstoneCollection): StampedTombstone[] | null =>
@@ -3958,7 +6603,7 @@ class SupabaseSyncEngine {
       stampedTombstones(s.deletedPlanIds || [], s.tombstoneStamps, 'planned_workouts'),
       new Set((s.plannedWorkouts || []).map((p) => p.id)),
       (ids) => useStore.getState().clearDeletedPlanIds(ids),
-      per('planned_workouts'),
+      per('planned_workouts'), gen,
     );
     await this.propagateDeletions(
       userId,
@@ -3966,7 +6611,7 @@ class SupabaseSyncEngine {
       stampedTombstones(s.deletedPrIds || [], s.tombstoneStamps, 'personal_records'),
       new Set((s.prs || []).map((p) => p.id)),
       (ids) => useStore.getState().clearDeletedPrIds(ids),
-      per('personal_records'),
+      per('personal_records'), gen,
     );
     await this.propagateDeletions(
       userId,
@@ -3974,7 +6619,7 @@ class SupabaseSyncEngine {
       stampedTombstones(s.deletedWorkoutIds || [], s.tombstoneStamps, 'workouts'),
       new Set((s.workouts || []).map((w) => w.id)),
       (ids) => useStore.getState().clearDeletedWorkoutIds(ids),
-      per('workouts'),
+      per('workouts'), gen,
     );
     await this.propagateDeletions(
       userId,
@@ -3982,7 +6627,7 @@ class SupabaseSyncEngine {
       stampedTombstones(s.deletedMealIds || [], s.tombstoneStamps, 'meals'),
       new Set((s.meals || []).map((m) => m.id)),
       (ids) => useStore.getState().clearDeletedMealIds(ids),
-      per('meals'),
+      per('meals'), gen,
     );
     await this.propagateDeletions(
       userId,
@@ -3990,18 +6635,26 @@ class SupabaseSyncEngine {
       stampedTombstones(s.deletedBodyMetricIds || [], s.tombstoneStamps, 'body_metrics'),
       new Set((s.bodyMetrics || []).map((b) => b.id)),
       (ids) => useStore.getState().clearDeletedBodyMetricIds(ids),
-      per('body_metrics'),
+      per('body_metrics'), gen,
     );
   }
 
-  private async syncPush() {
-    // If a sync is already in flight, deduplicate by returning the same promise
-    if (this.pendingSyncPromise) {
-      return this.pendingSyncPromise;
-    }
+  private syncPush(): Promise<void> {
+    // FUNC-10: follower tabs never push (see isFollowerTab).
+    if (this.isFollowerTab()) return Promise.resolve();
+    // FUNC-33: synchronous claim, same as startSyncNow.
+    return this.claimSyncSlot(() => this.runSyncPush());
+  }
 
+  private async runSyncPush() {
     const supabase = getSupabase();
-    if (!supabase || !navigator.onLine) return;
+    if (!supabase) return;
+    if (!navigator.onLine) {
+      // FUNC-36: a debounced push that lands offline reschedules
+      // instead of stranding the edit until the next change.
+      if (this.currentUser) this.scheduleSyncRetry();
+      return;
+    }
 
     // §2: a push-only run passes through the SAME transitions as a
     // full sync (syncing -> synced / error) — one machine for both.
@@ -4021,7 +6674,30 @@ class SupabaseSyncEngine {
           return;
         }
 
-        await this.pushLocalData(user.id);
+        // P3-N5: the push-only path evaluates the same merge gate
+        // as the full sync. pushLocalData already refuses while a
+        // choice is pending, but a restored session whose gate had
+        // not evaluated yet could otherwise push unlinked guest
+        // rows into the account on the first debounced edit —
+        // the silent merge, via the side door. Linked profiles
+        // (the ordinary case) pass the cheap local verdict.
+        if (!this.currentUser || this.currentUser.id !== user.id) {
+          this.currentUser = {
+            id: user.id,
+            email: user.email,
+            name: extractUserName(user),
+            avatarUrl: user.user_metadata?.avatar_url || user.user_metadata?.picture,
+            provider: user.app_metadata?.provider || 'google',
+            isAnonymous: Boolean(user.is_anonymous),
+          };
+          this.notify();
+        }
+        if (await this.shouldGateForMergeChoice(user)) {
+          return;
+        }
+        if (gen !== this.generation) return;
+
+        await this.pushLocalData(user.id, gen);
         if (gen !== this.generation) return;
         this.markSyncSucceeded();
       } catch (err: any) {
@@ -4034,12 +6710,7 @@ class SupabaseSyncEngine {
       }
     };
 
-    let tracked: Promise<void>;
-    tracked = sync().finally(() => {
-      if (this.pendingSyncPromise === tracked) this.pendingSyncPromise = null;
-    });
-    this.pendingSyncPromise = tracked;
-    return tracked;
+    await sync();
   }
 }
 

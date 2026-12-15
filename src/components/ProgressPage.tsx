@@ -27,7 +27,6 @@ import {
   Check,
 } from 'lucide-react';
 import { getBigThreeStats, calculateDOTS, getDOTSClassification } from '@/lib/dots';
-import { calculateOneRepMax } from '@/lib/strength-standards';
 import { exerciseNamesEqual, getExerciseHistorySessions } from '@/lib/lifter-twin';
 import { computeCoreLifts } from '@/lib/core-lifts';
 import { summarizeSeries } from '@/lib/chart-a11y';
@@ -51,6 +50,14 @@ import ConfirmationModal from '@/components/ConfirmationModal';
 import type { ProgressPhoto } from '@/lib/types';
 import { kgToLbs } from '@/lib/units';
 import { calculateWorkoutVolumeKg } from '@/lib/volume';
+import {
+  mergeDailyBestPoints,
+  filterPointsToLocalRange,
+  prE1RMInUnit,
+  prWeightInUnit,
+  proratedWeekTarget,
+} from '@/lib/progress-analytics';
+import { normalizeDateToLocalDay } from '@/lib/formatters';
 
 function formatProgressDate(dateStr: string): string {
   try {
@@ -452,19 +459,17 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
       .filter((p) => exerciseNamesEqual(p.exercise, heroLift.name))
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-    // Combine into chronological progress points
-    const pointsMap = new Map<string, number>();
-    prMatches.forEach((p) => {
-      const val = userUnit === 'lbs' ? p.weightLbs : p.weightKg;
-      const e1rm = calculateOneRepMax(val, p.reps);
-      pointsMap.set(p.date, Math.round(e1rm * 10) / 10);
-    });
-    sessions.forEach((s) => {
-      pointsMap.set(s.date, Math.round(s.bestE1RM * 10) / 10);
-    });
-
-    const sortedDates = Array.from(pointsMap.keys()).sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-    const dataPoints = sortedDates.map((d) => ({ date: d, value: pointsMap.get(d)! }));
+    // FUNC-59: one BEST point per local day (same-day last-wins
+    // could chart the weaker session), PR e1RM from the stored
+    // oneRepMax (added-load recompute charted pull-ups at 0),
+    // future-dated points excluded.
+    const dataPoints = mergeDailyBestPoints(
+      [
+        prMatches.map((p) => ({ date: p.date, value: prE1RMInUnit(p, userUnit) })),
+        sessions.map((s) => ({ date: s.date, value: s.bestE1RM })),
+      ],
+      todayStr
+    );
 
     let deltaText = t('progress.noData');
     if (dataPoints.length >= 2) {
@@ -482,7 +487,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
       deltaText,
       latest1RM: dataPoints.length > 0 ? dataPoints[dataPoints.length - 1].value : heroLift.best1RMKg ? (userUnit === 'lbs' ? Math.round(kgToLbs(heroLift.best1RMKg)) : Math.round(heroLift.best1RMKg * 10) / 10) : null,
     };
-  }, [heroLift, workouts, prs, userUnit, t]);
+  }, [heroLift, workouts, prs, userUnit, t, todayStr]);
 
   // Selected exercise sessions for Screen 15
   const selectedExerciseSessions = useMemo(() => {
@@ -493,24 +498,29 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
     const prMatches = prs.filter((p) => exerciseNamesEqual(p.exercise, selectedExercise));
 
     type Row = { date: string; bestWeight: number; bestReps: number; bestE1RM: number; source: 'session' | 'pr'; sets: { weight: number; reps: number }[] };
-    const rows: Row[] = sessions.map((s) => ({
-      date: s.date,
-      bestWeight: s.bestWeight,
-      bestReps: s.bestReps,
-      bestE1RM: s.bestE1RM,
-      source: 'session' as const,
-      // Open-items J4.2: carry every set so the row can show the whole
-      // session compactly instead of implying the best set was it.
-      sets: s.sets.map((st) => ({ weight: typeof st.weight === 'number' ? st.weight : 0, reps: st.reps })),
-    }));
+    // FUNC-59: future-dated rows are not history yet.
+    const rows: Row[] = sessions
+      .filter((s) => normalizeDateToLocalDay(s.date) <= todayStr)
+      .map((s) => ({
+        date: normalizeDateToLocalDay(s.date),
+        bestWeight: s.bestWeight,
+        bestReps: s.bestReps,
+        bestE1RM: s.bestE1RM,
+        source: 'session' as const,
+        // Open-items J4.2: carry every set so the row can show the whole
+        // session compactly instead of implying the best set was it.
+        sets: s.sets.map((st) => ({ weight: typeof st.weight === 'number' ? st.weight : 0, reps: st.reps })),
+      }));
     for (const p of prMatches) {
-      const val = userUnit === 'lbs' ? p.weightLbs : p.weightKg;
-      const e1rm = Math.round(calculateOneRepMax(val, p.reps) * 10) / 10;
-      const dup = rows.some((r) => r.date === p.date && Math.abs(r.bestE1RM - e1rm) < 0.051);
+      const pDate = normalizeDateToLocalDay(p.date);
+      if (pDate > todayStr) continue;
+      // FUNC-59: stored oneRepMax, not added-load recompute.
+      const e1rm = prE1RMInUnit(p, userUnit);
+      const dup = rows.some((r) => r.date === pDate && Math.abs(r.bestE1RM - e1rm) < 0.051);
       if (!dup) {
         rows.push({
-          date: p.date,
-          bestWeight: Math.round(val * 10) / 10,
+          date: pDate,
+          bestWeight: Math.round(prWeightInUnit(p, userUnit) * 10) / 10,
           bestReps: p.reps,
           bestE1RM: e1rm,
           source: 'pr' as const,
@@ -539,7 +549,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
         hasData: true,
       };
     });
-  }, [selectedExercise, workouts, prs, userUnit, t]);
+  }, [selectedExercise, workouts, prs, userUnit, t, todayStr]);
 
   // Selected exercise 1RM and filtered progress chart for Screen 15
   const selectedExerciseAnalytics = useMemo(() => {
@@ -548,25 +558,21 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
       .filter((p) => exerciseNamesEqual(p.exercise, selectedExercise))
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-    const pointsMap = new Map<string, number>();
-    prMatches.forEach((p) => {
-      const val = userUnit === 'lbs' ? p.weightLbs : p.weightKg;
-      const e1rm = calculateOneRepMax(val, p.reps);
-      pointsMap.set(p.date, Math.round(e1rm * 10) / 10);
-    });
-    rawSessions.forEach((s) => {
-      pointsMap.set(s.date, Math.round(s.bestE1RM * 10) / 10);
-    });
-
-    const now = Date.now();
+    // FUNC-59: daily-best merge + stored PR e1RM + LOCAL-day range
+    // cutoff (the old UTC-timestamp cutoff shifted the boundary day
+    // by timezone/hour) + future exclusion.
     const daysCutoff = strengthTimeRange === '1M' ? 30 : strengthTimeRange === '3M' ? 90 : strengthTimeRange === '6M' ? 180 : 365;
-    const cutoffTime = now - daysCutoff * 86400000;
-
-    const sortedFilteredDates = Array.from(pointsMap.keys())
-      .filter((d) => new Date(d).getTime() >= cutoffTime)
-      .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-
-    const dataPoints = sortedFilteredDates.map((d) => ({ date: d, value: pointsMap.get(d)! }));
+    const dataPoints = filterPointsToLocalRange(
+      mergeDailyBestPoints(
+        [
+          prMatches.map((p) => ({ date: p.date, value: prE1RMInUnit(p, userUnit) })),
+          rawSessions.map((s) => ({ date: s.date, value: s.bestE1RM })),
+        ],
+        todayStr
+      ),
+      daysCutoff,
+      todayStr
+    );
 
     let deltaText = t('progress.noData');
     if (dataPoints.length >= 2) {
@@ -586,13 +592,17 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
       deltaText,
       latest1RM: latestVal,
     };
-  }, [selectedExercise, workouts, prs, userUnit, strengthTimeRange, t]);
+  }, [selectedExercise, workouts, prs, userUnit, strengthTimeRange, t, todayStr]);
 
   // ── 2. REAL BODY COMPOSITION & MEASUREMENTS DATA ──────────────────────────
   const sortedMetrics = useMemo(() => {
     if (!bodyMetrics || bodyMetrics.length === 0) return [];
-    return [...bodyMetrics].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [bodyMetrics]);
+    // FUNC-59: a future-dated weigh-in is not the current weight.
+    return bodyMetrics
+      .map((m) => ({ ...m, date: normalizeDateToLocalDay(m.date) }))
+      .filter((m) => /^\d{4}-\d{2}-\d{2}$/.test(m.date) && m.date <= todayStr)
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }, [bodyMetrics, todayStr]);
 
   const latestMetrics = useMemo<Partial<BodyMetricEntry>>(() => {
     return sortedMetrics.length > 0 ? sortedMetrics[0] : {};
@@ -621,18 +631,18 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
       return { dataPoints: [], deltaText: t('progress.noLogsYet'), latestWeight: null, lastLoggedDaysAgo };
     }
 
-    const now = Date.now();
+    // FUNC-59: local-day range cutoff, not a UTC timestamp.
     const daysCutoff = bodyTimeRange === '1M' ? 30 : bodyTimeRange === '3M' ? 90 : bodyTimeRange === '6M' ? 180 : 365;
-    const cutoffTime = now - daysCutoff * 86400000;
-
-    const filtered = sortedMetrics
-      .filter((m) => new Date(m.date).getTime() >= cutoffTime)
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
-    const dataPoints = filtered.map((m) => {
-      const val = userUnit === 'lbs' ? kgToLbs(m.weightKg) : m.weightKg;
-      return { date: m.date, value: Math.round(val * 10) / 10 };
-    });
+    const dataPoints = filterPointsToLocalRange(
+      [...sortedMetrics]
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+        .map((m) => {
+          const val = userUnit === 'lbs' ? kgToLbs(m.weightKg) : m.weightKg;
+          return { date: m.date, value: Math.round(val * 10) / 10 };
+        }),
+      daysCutoff,
+      todayStr
+    );
 
     let deltaText = t('progress.noLogsYet');
     if (dataPoints.length >= 2) {
@@ -679,9 +689,12 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
     const workoutDays = new Set<string>();
     workouts.forEach((w) => {
       if (w.date) {
-        const dStr = w.date.split('T')[0];
+        const dStr = normalizeDateToLocalDay(w.date);
+        // FUNC-59: a zero-set shell (exercises listed, nothing
+        // completed) is not a training day, and a future-dated row
+        // has not happened. A logged run counts (it has no sets).
         const hasCompletedSets = w.exercises.some((e) => e.sets.some(isSetCompleted));
-        if (hasCompletedSets || w.exercises.length > 0) {
+        if (dStr <= todayStr && (hasCompletedSets || w.kind === 'run')) {
           workoutDays.add(dStr);
         }
       }
@@ -693,7 +706,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
     // streak-freeze machinery Home uses. This block previously ran a
     // workout-only consecutive-days loop, so Progress and Home routinely
     // showed different streaks for the same user.
-    const normalizedWorkouts = workouts.map((w) => ({ ...w, date: w.date.split('T')[0] }));
+    const normalizedWorkouts = workouts.map((w) => ({ ...w, date: normalizeDateToLocalDay(w.date) }));
     const activeDays = buildActiveDays(normalizedWorkouts, meals);
     const streakDays = calculateStreak({
       dailyActivity: activeDays,
@@ -725,6 +738,10 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
 
     // 4 calendar weeks (Monday–Sunday), current week first.
     const weeklyTarget = trainingProfile?.daysPerWeek || 5;
+    // FUNC-59: the current week's denominator is prorated by elapsed
+    // days — Monday is not "0 of 5", four of those days are future.
+    const elapsedThisWeek = ((today.getDay() + 6) % 7) + 1;
+    const currentWeekTarget = proratedWeekTarget(weeklyTarget, elapsedThisWeek);
     let fourWeeksCompleted = 0;
     const fourWeeksBreakdown: { label: string; count: number; target: number; pct: number }[] = [];
 
@@ -741,7 +758,8 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
         }
       }
       fourWeeksCompleted += count;
-      const pct = Math.min(100, Math.round((count / weeklyTarget) * 100));
+      const effectiveTarget = w === 0 ? currentWeekTarget : weeklyTarget;
+      const pct = Math.min(100, Math.round((count / effectiveTarget) * 100));
       fourWeeksBreakdown.push({
         label: w === 0 ? t('progress.weekNCurrent', { n: 4 - w }) : t('progress.weekN', { n: 4 - w }),
         count,
@@ -750,8 +768,11 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
       });
     }
 
-    const fourWeeksTarget = weeklyTarget * 4;
-    const consistencyPct = Math.round((fourWeeksCompleted / fourWeeksTarget) * 100);
+    const fourWeeksTarget = weeklyTarget * 3 + currentWeekTarget;
+    const consistencyPct = Math.min(
+      100,
+      Math.round((fourWeeksCompleted / fourWeeksTarget) * 100)
+    );
 
     // Audit phase 5, task 5.1(i): compact week-over-week comparison
     // (Mon–Sun sessions + total volume, current week vs previous).
@@ -762,7 +783,11 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
       let sessions = 0;
       let volumeKg = 0;
       for (const wk of normalizedWorkouts) {
-        if (days.has(wk.date)) {
+        // FUNC-59: zero-set shells and future rows are not sessions.
+        const hasEffort =
+          wk.kind === 'run' ||
+          wk.exercises.some((e) => e.sets.some(isSetCompleted));
+        if (days.has(wk.date) && wk.date <= todayStr && hasEffort) {
           sessions++;
           volumeKg += calculateWorkoutVolumeKg(wk);
         }
@@ -827,14 +852,14 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
     const prMatches = prs
       .filter((pr) => exerciseNamesEqual(pr.exercise, big3Lift))
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    const pointsMap = new Map<string, number>();
-    prMatches.forEach((pr) => {
-      const val = userUnit === 'lbs' ? pr.weightLbs : pr.weightKg;
-      pointsMap.set(pr.date, Math.round(calculateOneRepMax(val, pr.reps) * 10) / 10);
-    });
-    sessions.forEach((sess) => pointsMap.set(sess.date, Math.round(sess.bestE1RM * 10) / 10));
-    const sortedDates = Array.from(pointsMap.keys()).sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-    const dataPoints = sortedDates.map((d) => ({ date: d, value: pointsMap.get(d)! }));
+    // FUNC-59: daily-best, stored PR e1RM, no future points.
+    const dataPoints = mergeDailyBestPoints(
+      [
+        prMatches.map((pr) => ({ date: pr.date, value: prE1RMInUnit(pr, userUnit) })),
+        sessions.map((sess) => ({ date: sess.date, value: sess.bestE1RM })),
+      ],
+      todayStr
+    );
     let deltaText = t('progress.noData');
     if (dataPoints.length >= 2) {
       const latest = dataPoints[dataPoints.length - 1].value;
@@ -846,7 +871,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
       deltaText = t('progress.baseline');
     }
     return { dataPoints, deltaText, latest1RM: dataPoints.length > 0 ? dataPoints[dataPoints.length - 1].value : null };
-  }, [big3Lift, workouts, prs, userUnit]);
+  }, [big3Lift, workouts, prs, userUnit, todayStr]);
   const big3Geometry = useMemo(
     () => computeChartGeometry(big3Analytics.dataPoints, 320, 110, 10, 20),
     [big3Analytics.dataPoints],
@@ -1230,7 +1255,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
               id="spotlight-pin"
               value={uiPreferences.pinnedProgressChart ?? 'auto'}
               onChange={(e) => setUiPreferences({ pinnedProgressChart: e.target.value === 'auto' ? null : e.target.value })}
-              className="appearance-none flex-1 bg-bg-secondary border border-border text-text-primary font-bold text-sm py-2 px-3 rounded-xl focus:outline-none focus:border-accent cursor-pointer"
+              className="appearance-none flex-1 bg-bg-secondary border border-border text-text-primary font-bold text-sm py-2 px-3 rounded-xl focus:outline-none focus:border-accent min-h-[44px] cursor-pointer"
             >
               <option value="auto">{t('progress.spotlightAuto')}</option>
               {SPOTLIGHT_CHARTS.map((id) => (
@@ -1244,7 +1269,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-text-primary">{t('progress.personalRecords')}</h2>
-                <p className="text-2xs text-text-muted mt-0.5">
+                <p className="text-xs text-text-muted mt-0.5">
                   {t('progress.prExplainer')}
                 </p>
               </div>
@@ -1266,7 +1291,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                     setSelectedExercise(lift.name);
                     setStrengthSubView('analytics');
                   }}
-                  className="py-3 flex items-center justify-between text-xs cursor-pointer hover:bg-bg-secondary/40 px-1 rounded-lg transition-colors group"
+                  className="py-3 min-h-[44px] flex items-center justify-between text-xs cursor-pointer hover:bg-bg-secondary/40 px-1 rounded-lg transition-colors group"
                 >
                   <span className="font-semibold text-text-primary group-hover:text-accent transition-colors">
                     {lift.name}
@@ -1335,9 +1360,10 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                 <div className="flex justify-between items-center">
                   <div className="relative inline-block">
                     <select
+                      aria-label={t('progress.exerciseSelect')}
                       value={selectedExercise}
                       onChange={(e) => setSelectedExercise(e.target.value)}
-                      className="appearance-none bg-bg-secondary border border-border text-text-primary font-bold text-sm py-1.5 pl-3 pr-8 rounded-xl focus:outline-none focus:border-accent cursor-pointer"
+                      className="appearance-none bg-bg-secondary border border-border text-text-primary font-bold text-sm py-1.5 pl-3 pr-8 rounded-xl focus:outline-none focus:border-accent min-h-[44px] cursor-pointer"
                     >
                       {availableExercises.map((ex) => (
                         <option key={ex} value={ex} className="bg-bg-card text-text-primary">
@@ -1458,7 +1484,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                           {/* Open-items J4.2: the best set is not the whole
                               session — every set, compactly, underneath. */}
                           {s.sets.length > 1 && (
-                            <span className="text-2xs text-text-muted font-mono block">
+                            <span className="text-xs text-text-muted font-mono block">
                               {s.sets.map((set) => `${set.weight}×${set.reps}`).join(' · ')}
                             </span>
                           )}
@@ -1467,7 +1493,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                           </span>
                         </div>
                         <div className="text-right">
-                          <span className="text-2xs font-mono font-medium text-text-secondary block">
+                          <span className="text-xs font-mono font-medium text-text-secondary block">
                             {formatShortDate(s.date)}
                           </span>
                           <span className="text-2xs font-mono text-[#5E615A] dark:text-[#A5A096] font-bold">
@@ -1762,13 +1788,13 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                       <div key={photo.id} className="relative group rounded-xl overflow-hidden border border-border bg-bg-elevated">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={photo.dataUrl} alt={`Progress photo from ${photo.date}`} className="w-full aspect-[3/4] object-cover" />
-                        <div className="absolute bottom-0 inset-x-0 px-2 py-1 bg-black/55 text-[0.625rem] font-mono text-white flex items-center justify-between">
+                        <div className="absolute bottom-0 inset-x-0 px-2 py-1 bg-black/55 text-2xs font-mono text-white flex items-center justify-between">
                           <span>{formatProgressDate(photo.date)}{photo.label ? ` · ${photo.label}` : ''}</span>
                           <button
                             type="button"
                             aria-label={`Delete photo from ${photo.date}`}
                             onClick={() => setPhotoPendingDelete(photo)}
-                            className="p-1 rounded hover:bg-white/20 cursor-pointer"
+                            className="tap-44 p-1 rounded hover:bg-white/20 cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -1776,7 +1802,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                       </div>
                     ))}
                   </div>
-                  <p className="text-2xs text-text-muted font-mono text-center">
+                  <p className="text-xs text-text-muted font-mono text-center">
                     {t('progress.photosDeviceNote')}
                   </p>
                 </>
@@ -1836,7 +1862,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                       <div
                         className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs font-mono transition-all ${
                           bar.isCompleted
-                            ? 'bg-[#858076] text-white shadow-xs'
+                            ? 'bg-[#858076] text-black shadow-xs'
                             : 'bg-bg-secondary border border-border/80 text-text-muted'
                         }`}
                       >
@@ -1911,7 +1937,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                 <div className="space-y-2 pt-1 text-xs font-mono">
                   {consistencyStats.fourWeeksBreakdown.map((w, idx) => (
                     <div key={idx} className="space-y-1">
-                      <div className="flex justify-between text-2xs">
+                      <div className="flex justify-between text-xs">
                         <span className="text-text-secondary">{w.label}</span>
                         <span className="text-text-primary font-bold">{w.count}/{w.target}</span>
                       </div>
@@ -1934,7 +1960,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold text-text-primary">{t('progress.habitMatrix')}</h3>
-                  <p className="text-2xs text-text-muted">{t('progress.habitMatrixHint')}</p>
+                  <p className="text-xs text-text-muted">{t('progress.habitMatrixHint')}</p>
                 </div>
               </div>
               <WorkoutHeatmap />
@@ -1954,8 +1980,14 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
         onClose={() => setPhotoPendingDelete(null)}
         onConfirm={() => {
           if (photoPendingDelete) {
-            removeProgressPhoto(photoPendingDelete.id);
-            toast.info(t('progress.photoDeletedMsg'), t('progress.photoRemovedTitle'));
+            // REL-11: don't claim deletion when the removal could
+            // not persist (photo resurrects on reload).
+            const persisted = removeProgressPhoto(photoPendingDelete.id);
+            if (persisted) {
+              toast.info(t('progress.photoDeletedMsg'), t('progress.photoRemovedTitle'));
+            } else {
+              toast.error(t('progress.photoRemoveNotSaved'), t('progress.photoRemovedTitle'));
+            }
           }
           setPhotoPendingDelete(null);
         }}
@@ -1996,7 +2028,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
               <div className="p-3 rounded-xl bg-bg-secondary border border-border flex items-center justify-between">
                 <div>
                   <h4 className="text-xs font-bold text-text-primary">{t('progress.displayUnits')}</h4>
-                  <p className="text-2xs text-text-muted">{t('progress.displayUnitsHint', { unit: userUnit.toUpperCase() })}</p>
+                  <p className="text-xs text-text-muted">{t('progress.displayUnitsHint', { unit: userUnit.toUpperCase() })}</p>
                 </div>
                 {/* Phase 4 (Task 4.1): display-units renders through
                     the ONE SegmentedControl. */}
@@ -2029,7 +2061,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">
                       {t('progress.weeklyShareCard')}
                     </h4>
-                    <p className="text-2xs text-text-muted">{t('progress.exportCardHint')}</p>
+                    <p className="text-xs text-text-muted">{t('progress.exportCardHint')}</p>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -2051,7 +2083,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">
                       {t('progress.logBodyweightMeasurements')}
                     </h4>
-                    <p className="text-2xs text-text-muted">{t('progress.measurementsHint')}</p>
+                    <p className="text-xs text-text-muted">{t('progress.measurementsHint')}</p>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -2073,7 +2105,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">
                       {t('progress.meetPlanner')}
                     </h4>
-                    <p className="text-2xs text-text-muted">{t('progress.meetHint')}</p>
+                    <p className="text-xs text-text-muted">{t('progress.meetHint')}</p>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -2095,7 +2127,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">
                       {t('progress.dotsStandards')}
                     </h4>
-                    <p className="text-2xs text-text-muted">
+                    <p className="text-xs text-text-muted">
                       {dotsScore > 0 ? t('progress.dotsCurrent', { score: Math.round(dotsScore), tier: dotsClassification.tier }) : t('progress.dotsFormulaShort')}
                     </p>
                   </div>
@@ -2121,7 +2153,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-text-primary">{t('progress.dotsTitle')}</h3>
-                  <p className="text-2xs text-text-muted">{t('progress.dotsHint')}</p>
+                  <p className="text-xs text-text-muted">{t('progress.dotsHint')}</p>
                 </div>
               </div>
               <button
@@ -2138,7 +2170,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
               <p>
                 {t('progress.dotsExplainer')}
               </p>
-              <div className="card p-3 bg-bg-secondary/70 border border-border/80 space-y-1 text-2xs font-mono">
+              <div className="card p-3 bg-bg-secondary/70 border border-border/80 space-y-1 text-xs font-mono">
                 <div className="flex justify-between py-0.5 border-b border-border/40">
                   <span className="text-text-muted">&lt; 250</span>
                   <span className="font-semibold text-text-primary">{t('progress.tierNovice')}</span>
@@ -2153,11 +2185,11 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                 </div>
                 <div className="flex justify-between py-0.5 border-b border-border/40">
                   <span className="text-text-muted">425 – 499</span>
-                  <span className="font-semibold text-amber-500">{t('progress.tierElite')}</span>
+                  <span className="font-semibold text-amber-800 dark:text-amber-400">{t('progress.tierElite')}</span>
                 </div>
                 <div className="flex justify-between py-0.5">
                   <span className="text-text-muted">500+</span>
-                  <span className="font-bold text-emerald-500">{t('progress.tierWorldClass')}</span>
+                  <span className="font-bold text-emerald-800 dark:text-emerald-400">{t('progress.tierWorldClass')}</span>
                 </div>
               </div>
             </div>

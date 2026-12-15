@@ -448,7 +448,7 @@ describe('R3: sync error banner visibility rule', () => {
     expect(shouldShowSyncError('syncing', true)).toBe(false);
   });
   it('the banner is mounted in the app shell', () => {
-    expect(readSrc('src/app/page.tsx')).toContain('<SyncErrorBanner />');
+    expect(readSrc('src/components/ClientApp.tsx')).toContain('<SyncErrorBanner />');
   });
 });
 

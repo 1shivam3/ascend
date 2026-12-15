@@ -31,10 +31,17 @@ run-checks.sh
 android/app/build/
 android/.gradle/
 
-# Generated service worker (scripts/generate-sw.js) — never commit;
-# a stale committed copy shipped once (pre-play D-PWA-1).
+# Service worker is served by src/app/sw.js/route.ts (Batch 8,
+# REL-1). A public/sw.js file must never reappear: it would shadow
+# the route and ship stale bytes (pre-play D-PWA-1).
 /public/sw.js
 
 # QA harness (Playwright)
 qa/test-results/
 playwright-report/
+
+# Android release signing — NEVER commit (docs/RELEASE.md)
+android/keystore.properties
+*.jks
+*.keystore
+.native-excluded/

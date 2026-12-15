@@ -15,8 +15,10 @@
  *     distributed backing store as the per-minute limiter
  *     (api_rate_limits via checkRateLimitForKey), so the caps hold
  *     across serverless instances.
- *  3. Shared 500/day global cap — unchanged, enforced inside the
- *     provider layer (assertAiDailyBudget) as the fleet backstop.
+ *  3. Shared 500/day global cap — enforced inside the provider
+ *     layer (assertAiDailyBudget) as the fleet backstop, counted
+ *     once per REQUEST since Batch 15 P3-H3 (per-attempt counting
+ *     let failure-engineered requests burn 5–7 slots each).
  *
  * Actor identity — the anti-spoofing rule, read this before touching
  * this file: the actor NEVER comes from the request body, query string,
@@ -56,6 +58,10 @@ import {
   checkRateLimitForKey,
   getClientIp,
 } from './rate-limit';
+import {
+  fetchWithTimeout,
+  SUPABASE_SERVER_TIMEOUT_MS,
+} from './supabase/fetch-timeout';
 
 export const AI_QUOTA_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_AI_QUOTA_SIGNED_IN_DAILY = 50;
@@ -123,6 +129,8 @@ function getVerifierClient(): AiActorVerifier | null {
     // service-role key must never be used for caller authentication.
     return createClient(url, anonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      // REL-3: token verification precedes the AI deadline; bound it.
+      global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
     }) as unknown as AiActorVerifier;
   } catch {
     return null;
@@ -191,21 +199,23 @@ export interface AiQuotaCheck {
 }
 
 /**
- * Enforce the per-actor daily quota for one AI call. Call AFTER the
- * per-minute IP check and BEFORE body parsing / provider calls, so a
- * denied call consumes nothing downstream. A denied call DOES consume
- * one daily slot on the way in (same property as the per-minute
- * limiter); the slot is claimed by this check itself.
+ * Claim one per-actor daily-quota slot for an already-resolved actor.
+ * P2-S3 (Batch 13): routes resolve the actor early (so a bad Bearer
+ * token still 401s before anything else) but claim ONLY after the
+ * request body has been parsed and validated — previously the claim
+ * ran before body parsing, so malformed/empty requests burned the
+ * shared guest bucket (10/day per IP, shared behind NAT/CGNAT) for
+ * everyone behind that IP without consuming any provider resource.
+ * The per-minute per-IP burst limit still runs first in every route,
+ * so validation work stays burst-gated; the claim still runs before
+ * any provider call. A denied claim DOES consume one daily slot on
+ * the way in (same property as the per-minute limiter).
  *
  * Throws RateLimitUnavailableError when the limiter backend is down and
  * the route is fail-closed — callers map that to 503, exactly like the
  * per-minute check.
  */
-export async function checkAiDailyQuota(
-  req: Request,
-  clientOverride?: AiActorVerifier | null,
-): Promise<AiQuotaCheck> {
-  const actor = await resolveAiActor(req, clientOverride);
+export async function claimAiDailyQuota(actor: AiActor): Promise<AiQuotaCheck> {
   const limit = aiActorDailyLimit(actor);
   // Fail-closed propagation: a limiter-backend outage throws
   // RateLimitUnavailableError, which callers map to 503 exactly like
@@ -223,6 +233,21 @@ export async function checkAiDailyQuota(
     remaining: result.remaining,
     resetMs: result.resetMs,
   };
+}
+
+/**
+ * Resolve + claim in one step, for callers that have ALREADY validated
+ * the request (coach-chat: body parsed, static replies served, only
+ * the provider path reaches the claim). Routes that have not yet
+ * validated must use resolveAiActor + claimAiDailyQuota separately
+ * (P2-S3) so invalid requests never burn the shared bucket.
+ */
+export async function checkAiDailyQuota(
+  req: Request,
+  clientOverride?: AiActorVerifier | null,
+): Promise<AiQuotaCheck> {
+  const actor = await resolveAiActor(req, clientOverride);
+  return claimAiDailyQuota(actor);
 }
 
 /**

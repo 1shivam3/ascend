@@ -61,8 +61,14 @@ describe('Stage 7 — onboarding', () => {
     // restate stale/default values.
     expect(ob).toContain('pendingProfile?.goals ?? profile?.goals');
     expect(ob).toContain("pendingProfile?.dietPreference ?? profile?.dietPreference");
-    expect(ob).toContain('trainingProfile?.injuriesOrLimitations');
-    expect(ob).toContain('trainingProfile?.daysPerWeek');
+    // FUNC-23: the training profile is STAGED until Continue/Edit
+    // (abandoned onboarding persists nothing), so the summary reads
+    // the staged commit first, falling back to the store profile.
+    expect(ob).toContain(
+      'const summaryTrainingProfile = pendingCommit?.trainingProfile ?? trainingProfile;'
+    );
+    expect(ob).toContain('summaryTrainingProfile?.injuriesOrLimitations');
+    expect(ob).toContain('summaryTrainingProfile?.daysPerWeek');
   });
 
   it('plan-offer Skip is visually equal to Accept (same geometry + weight)', () => {

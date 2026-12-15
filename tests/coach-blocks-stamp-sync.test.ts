@@ -55,13 +55,24 @@ describe('decideCoachBlocksSync — F-11 cases preserved', () => {
     ).toBe('keep-local');
   });
 
-  it('empty remote state → keep local', () => {
+  it('empty remote state, remote stamp unchanged → keep local', () => {
+    expect(
+      decideCoachBlocksSync({
+        isCrossAccountSwitch: false, local: LOCAL, remote: EMPTY,
+        remoteUpdatedAt: T1, localSignature: coachBlocksSignature(LOCAL), meta: meta(),
+      }),
+    ).toBe('keep-local');
+  });
+
+  it('FUNC-6: empty remote with a NEWER stamp adopts — a clear on another device propagates instead of resurrecting', () => {
+    // Pre-FUNC-6 this expected keep-local, which is exactly the
+    // resurrection bug: cleared state could never converge.
     expect(
       decideCoachBlocksSync({
         isCrossAccountSwitch: false, local: LOCAL, remote: EMPTY,
         remoteUpdatedAt: T2, localSignature: coachBlocksSignature(LOCAL), meta: meta(),
       }),
-    ).toBe('keep-local');
+    ).toBe('adopt');
   });
 
   it('cross-account switch → adopt the new account’s row', () => {
@@ -208,13 +219,15 @@ describe('coach-blocks sync meta persistence', () => {
       remoteStamp: T1,
       localEditedAt: null,
     });
-    expect(localStorage.getItem(COACH_BLOCKS_SYNC_META_KEY)).toContain('sig-1');
+    // Batch 17: guest meta under :guest; legacy bare key never written/adopted.
+    expect(localStorage.getItem(`${COACH_BLOCKS_SYNC_META_KEY}:guest`)).toContain('sig-1');
+    expect(localStorage.getItem(COACH_BLOCKS_SYNC_META_KEY)).toBeNull();
   });
 
   it('a malformed baseline reads as null (fails safe to keep-local)', () => {
-    localStorage.setItem(COACH_BLOCKS_SYNC_META_KEY, '{not json');
+    localStorage.setItem(`${COACH_BLOCKS_SYNC_META_KEY}:guest`, '{not json');
     expect(readCoachBlocksSyncMeta()).toBeNull();
-    localStorage.setItem(COACH_BLOCKS_SYNC_META_KEY, JSON.stringify({ nope: 1 }));
+    localStorage.setItem(`${COACH_BLOCKS_SYNC_META_KEY}:guest`, JSON.stringify({ nope: 1 }));
     expect(readCoachBlocksSyncMeta()).toBeNull();
   });
 

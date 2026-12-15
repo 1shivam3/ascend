@@ -276,9 +276,15 @@ describe('Authentication & Login Recovery Flow', () => {
             upsert: vi.fn().mockResolvedValue({ error: null }),
           };
         }
+        // Generic table: row reads resolve [], singleton reads
+        // (coach_blocks/user_state, P2-F2) use .maybeSingle() —
+        // mock the real PostgREST builder shape: clean no-row.
+        const eqResult = Object.assign(Promise.resolve({ data: [], error: null }), {
+          maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+        });
         return {
           select: vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue(Promise.resolve({ data: [], error: null })),
+            eq: vi.fn().mockReturnValue(eqResult),
           }),
           upsert: vi.fn().mockResolvedValue({ error: null }),
         };

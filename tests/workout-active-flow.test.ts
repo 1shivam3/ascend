@@ -553,7 +553,7 @@ describe('Active Workout Flow & Prescription Preservation (Task 3B-2 & 3B-2A)', 
       }
     });
 
-    it('2. verifies the zero-completion case allows saving an interrupted planned workout', () => {
+    it('2. FUNC-62: zero-completion prescribed-only session is NOT meaningful (sets still preserved)', () => {
       const plannedWorkoutWithZeroCompletions: WorkoutExercise = {
         name: 'Squat',
         sets: [
@@ -567,8 +567,8 @@ describe('Active Workout Flow & Prescription Preservation (Task 3B-2 & 3B-2A)', 
         plannedWorkoutWithZeroCompletions,
       ]);
 
-      // Meaningful planned session data exists, even though 0 were completed
-      expect(hasMeaningfulData).toBe(true);
+      // FUNC-62: prescribed-but-unattempted alone cannot save a workout
+      expect(hasMeaningfulData).toBe(false);
       expect(hasCompletedSets).toBe(false);
       expect(validExercises.length).toBe(1);
 
@@ -699,7 +699,7 @@ describe('Active Workout Flow & Prescription Preservation (Task 3B-2 & 3B-2A)', 
       expect(validExercises[0].sets.every((s) => s.status === 'completed' && !('completed' in s))).toBe(true);
     });
 
-    it('8. preserves unattempted and skipped sets in manual workout logging (handleSaveWorkout parity)', () => {
+    it('8. preserves unattempted and skipped sets in manual workout logging', () => {
       const manualExercise: WorkoutExercise = {
         name: 'Barbell Row',
         sets: [

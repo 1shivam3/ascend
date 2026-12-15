@@ -9,8 +9,8 @@ import { Button } from '@/components/ui/Button';
 import { useAppNavigation } from '@/lib/navigation';
 import { useTranslation } from '@/lib/i18n';
 import { useStore } from '@/lib/store';
-import { hasRetainedHistory } from '@/lib/history-fork';
 import { shouldOfferMergeChoice, validateAuthForm, type AuthFormMode } from '@/lib/auth-flow';
+import { writeSignInIntent } from '@/lib/auth-callback';
 import ForgotPasswordModal from '@/components/onboarding/ForgotPasswordModal';
 
 interface AuthModalProps {
@@ -97,6 +97,9 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
     setLoading(true);
     try {
       if (mode === 'signup') {
+        // P3-H1: the email-confirmation callback is honoured only
+        // with a fresh sign-in intent recorded at flow start.
+        writeSignInIntent();
         const res = await signUpWithPassword(email.trim(), password, name.trim());
         setLoading(false);
         if (res.error) {
@@ -119,16 +122,23 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
         toast.error(t('auth.signInFailed'), t('auth.loginFailed'));
         return;
       }
-      const localHasData = hasRetainedHistory(useStore.getState());
+      // Batch 17 P4-N1G: habit slices count as device data (a
+      // habit-only guest gets the merge choice). Dynamic import:
+      // the engine is already loaded by sign-in; a static import
+      // would pull it into the guest bundle (PERF-4).
+      const { localDeviceHasMergeableData } = await import('@/lib/supabase/sync');
+      const localHasData = localDeviceHasMergeableData(
+        useStore.getState() as unknown as Record<string, any>,
+      );
       const cloudHasData = await accountHasCloudData(res.user.id);
       setLoading(false);
       if (shouldOfferMergeChoice(localHasData, cloudHasData)) {
         setView('merge');
         return;
       }
-      // S4: this flow just made the merge decision itself (one-sided
-      // → no choice needed) — record it so a still-fresh OAuth/OTP
-      // intent flag cannot re-gate the sync below in the engine.
+      // This flow just made the merge decision itself (one-sided
+      // → no choice needed) — record it so the engine's state-based
+      // merge gate (P3-N5) does not re-ask on the sync below.
       suppressMergeGateFor(res.user.id);
       await syncNow();
       toast.success(t('auth.welcomeBackMsg'), t('auth.loggedIn'));
@@ -191,7 +201,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
               <h2 className="text-sm font-bold text-text-primary tracking-tight font-sans">
                 {isPermanentUser && view !== 'merge' ? t('auth.cloudAccount') : t('auth.linkAccount')}
               </h2>
-              <p className="text-2xs text-text-muted font-mono">
+              <p className="text-xs text-text-muted font-mono">
                 {isPermanentUser ? t('auth.backupActive') : t('auth.neverLose')}
               </p>
             </div>
@@ -213,10 +223,10 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
           <div className="space-y-3.5 py-1">
             <div className="space-y-1.5">
               <p className="text-xs font-bold text-text-primary">{t('auth.mergeTitle')}</p>
-              <p className="text-2xs text-text-secondary leading-relaxed">{t('auth.mergeBody')}</p>
+              <p className="text-xs text-text-secondary leading-relaxed">{t('auth.mergeBody')}</p>
             </div>
             {formError && (
-              <p className="flex items-center gap-1.5 text-2xs text-danger font-semibold">
+              <p className="flex items-center gap-1.5 text-xs text-danger font-semibold">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {formError}
               </p>
             )}
@@ -234,10 +244,10 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span className="text-xs font-bold">{t('auth.connected')}</span>
               </div>
-              <p className="text-2xs text-text-primary font-mono break-all">
+              <p className="text-xs text-text-primary font-mono break-all">
                 {user.email}
               </p>
-              <p className="text-2xs text-text-muted leading-relaxed">
+              <p className="text-xs text-text-muted leading-relaxed">
                 {t('auth.syncedBody')}
               </p>
             </div>
@@ -258,11 +268,11 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
         ) : (
           /* Sign-In With Google */
           <div className="space-y-4 pt-1">
-            <p className="text-2xs text-text-secondary leading-relaxed">
+            <p className="text-xs text-text-secondary leading-relaxed">
               {t('auth.linkBody')}
             </p>
 
-            <div className="space-y-2 p-3 rounded-xl bg-bg-secondary/40 border border-border/60 text-2xs text-text-muted">
+            <div className="space-y-2 p-3 rounded-xl bg-bg-secondary/40 border border-border/60 text-xs text-text-muted">
               <div className="flex items-center gap-2 text-text-primary">
                 <CheckCircle2 className="w-3.5 h-3.5 text-accent shrink-0" />
                 <span>{t('auth.benefitSync')}</span>
@@ -282,7 +292,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
               type="button"
               onClick={handleGoogleSignIn}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-3 py-3 px-4 rounded-xl bg-white hover:bg-zinc-100 active:scale-98 text-zinc-900 font-semibold text-xs sm:text-sm transition-all shadow-md cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+              className="w-full flex items-center justify-center gap-3 py-3 min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-100 active:scale-98 text-zinc-900 font-semibold text-xs sm:text-sm transition-all shadow-md cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
             >
               {loading ? (
                 <Loader2 className="w-4 h-4 animate-spin text-zinc-900" />
@@ -310,7 +320,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
             </button>
 
             <div className="flex items-center justify-center gap-1.5 text-2xs text-text-muted pt-1">
-              <Shield className="w-3 h-3 text-emerald-500 shrink-0" />
+              <Shield className="w-3 h-3 text-emerald-800 dark:text-emerald-400 shrink-0" />
               <span>{t('auth.rls')}</span>
             </div>
 
@@ -319,7 +329,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 onboarding screens; failures are generic, F-10). */}
             <div className="flex items-center gap-3 pt-1" aria-hidden="true">
               <span className="flex-1 h-px bg-border" />
-              <span className="text-2xs text-text-muted font-semibold">{t('auth.orContinue')}</span>
+              <span className="text-xs text-text-muted font-semibold">{t('auth.orContinue')}</span>
               <span className="flex-1 h-px bg-border" />
             </div>
 
@@ -331,7 +341,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                   role="tab"
                   aria-selected={mode === m}
                   onClick={() => { setMode(m); setFormError(null); }}
-                  className={`py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${mode === m ? 'bg-bg-card text-text-primary shadow-xs' : 'text-text-muted hover:text-text-primary'}`}
+                  className={`py-1.5 rounded-lg text-xs font-bold transition-colors min-h-[44px] cursor-pointer ${mode === m ? 'bg-bg-card text-text-primary shadow-xs' : 'text-text-muted hover:text-text-primary'}`}
                 >
                   {t(m === 'login' ? 'auth.logIn' : 'auth.signUp')}
                 </button>
@@ -342,7 +352,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
             <form onSubmit={handleEmailSubmit} noValidate className="space-y-2.5">
               {mode === 'signup' && (
                 <div className="space-y-1">
-                  <label htmlFor="auth-name" className="text-2xs font-bold text-text-secondary">{t('auth.fullName')}</label>
+                  <label htmlFor="auth-name" className="text-xs font-bold text-text-secondary">{t('auth.fullName')}</label>
                   <input
                     id="auth-name"
                     type="text"
@@ -355,7 +365,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 </div>
               )}
               <div className="space-y-1">
-                <label htmlFor="auth-email" className="text-2xs font-bold text-text-secondary">{t('auth.email')}</label>
+                <label htmlFor="auth-email" className="text-xs font-bold text-text-secondary">{t('auth.email')}</label>
                 <input
                   id="auth-email"
                   type="email"
@@ -367,7 +377,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="auth-password" className="text-2xs font-bold text-text-secondary">{t('auth.password')}</label>
+                <label htmlFor="auth-password" className="text-xs font-bold text-text-secondary">{t('auth.password')}</label>
                 <div className="relative">
                   <input
                     id="auth-password"
@@ -382,18 +392,18 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
                     aria-label={t(showPassword ? 'auth.hidePassword' : 'auth.showPassword')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-text-muted hover:text-text-primary cursor-pointer"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
                 {mode === 'signup' && (
-                  <p className="text-2xs text-text-muted">{t('auth.passwordLength')}</p>
+                  <p className="text-xs text-text-muted">{t('auth.passwordLength')}</p>
                 )}
               </div>
 
               {formError && (
-                <p className="flex items-center gap-1.5 text-2xs text-danger font-semibold">
+                <p className="flex items-center gap-1.5 text-xs text-danger font-semibold">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {formError}
                 </p>
               )}
@@ -408,7 +418,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 <button
                   type="button"
                   onClick={() => setForgotOpen(true)}
-                  className="w-full text-center text-2xs font-bold text-accent-text hover:underline cursor-pointer"
+                  className="w-full text-center text-xs font-bold text-accent-text hover:underline cursor-pointer"
                 >
                   {t('auth.forgot')}
                 </button>

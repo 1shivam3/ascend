@@ -64,11 +64,25 @@ export const getLocalDateOfTimestamp = (ms: number): string =>
  * destroyed — callers with validation (e.g. body metrics) refuse it.
  */
 export const normalizeDateToLocalDay = (dateStr: string): string => {
-  if (!dateStr) return dateStr;
+  if (!dateStr || typeof dateStr !== 'string') return dateStr;
   if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
   const ms = Date.parse(dateStr);
   if (Number.isNaN(ms)) return dateStr;
   return getLocalDateOfTimestamp(ms);
+};
+
+/**
+ * FUNC-60: is this string a REAL calendar day (YYYY-MM-DD that
+ * exists)? Shape checks alone let 2026-02-30 through, and
+ * `new Date(2026, 1, 30)` silently rolls it to Mar 2. Future days
+ * are real days here — entry-date policy (not-future) is
+ * isValidEntryDate's job.
+ */
+export const isRealCalendarDay = (s: unknown): s is string => {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 };
 
 /**
@@ -274,17 +288,14 @@ export function getWeekDateStrings(d: Date = new Date()): string[] {
  * to avoid timezone shifts and daylight savings transitions.
  */
 export const parseLocalDate = (dateStr: string): Date => {
-  if (!dateStr) return new Date();
-  const parts = dateStr.split('-');
-  if (parts.length === 3) {
-    const y = parseInt(parts[0], 10);
-    const m = parseInt(parts[1], 10) - 1;
-    const d = parseInt(parts[2], 10);
-    if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
-      return new Date(y, m, d, 12, 0, 0);
-    }
-  }
-  return new Date(dateStr);
+  // FUNC-60: empty/invalid input is an Invalid Date, never "now"
+  // (fabricated today) and never a rolled-forward calendar day
+  // (2026-02-30 -> Mar 2). Callers that need a fallback must say so.
+  if (!dateStr || typeof dateStr !== 'string') return new Date(NaN);
+  const day = normalizeDateToLocalDay(dateStr.trim());
+  if (!isRealCalendarDay(day)) return new Date(NaN);
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0);
 };
 
 /**
@@ -295,6 +306,9 @@ export const formatLocalDate = (
   options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }
 ): string => {
   const d = parseLocalDate(dateStr);
+  // FUNC-60: invalid input passes through untouched (Intl throws on
+  // an Invalid Date; fabricating today would be a lie).
+  if (Number.isNaN(d.getTime())) return dateStr ?? '';
   return d.toLocaleDateString(undefined, options);
 };
 
@@ -328,9 +342,9 @@ export const formatNumber = (n: number, locale?: string): string =>
  * "today", never as a negative age); unparseable input returns null.
  */
 export const daysSinceDate = (dateStr: string, todayStr: string): number | null => {
-  // Shape-guard first: parseLocalDate deliberately falls back to
-  // "now" for empty input, which would fabricate an age of 0 here.
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !/^\d{4}-\d{2}-\d{2}$/.test(todayStr)) return null;
+  // FUNC-60: real-calendar guard — 2026-02-30 is not a day that
+  // happened, so it has no age.
+  if (!isRealCalendarDay(dateStr) || !isRealCalendarDay(todayStr)) return null;
   const from = parseLocalDate(dateStr);
   const to = parseLocalDate(todayStr);
   if (isNaN(from.getTime()) || isNaN(to.getTime())) return null;
@@ -339,6 +353,7 @@ export const daysSinceDate = (dateStr: string, todayStr: string): number | null 
 };
 
 export const formatDate = (dateStr: string, locale?: string): string => {
+  if (Number.isNaN(parseLocalDate(dateStr).getTime())) return dateStr ?? '';
   const parts = new Intl.DateTimeFormat(locale, {
     weekday: 'short',
     day: 'numeric',
@@ -360,6 +375,7 @@ export const formatDateShort = (
   locale?: string,
   options?: { weekday?: boolean },
 ): string => {
+  if (Number.isNaN(parseLocalDate(dateStr).getTime())) return dateStr ?? '';
   const parts = new Intl.DateTimeFormat(locale, {
     ...(options?.weekday ? { weekday: 'short' as const } : {}),
     day: 'numeric',

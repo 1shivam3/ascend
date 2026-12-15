@@ -1,13 +1,16 @@
 "use client";
 
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
-import { DecodedProgram, findDuplicateProgram } from '@/lib/program-sharing';
+import { DecodedProgram, findDuplicateProgram, programMetaText } from '@/lib/program-sharing';
 import { useStore } from '@/lib/store';
-import { PlannedWorkout } from '@/lib/types';
+import { PlannedWorkout, dayPlanRef } from '@/lib/types';
+import { getTodayDayOfWeek } from '@/lib/workout-schedule';
+import ConfirmationModal from '@/components/ConfirmationModal';
 import { Download, Play, X, User, Dumbbell, Sparkles } from 'lucide-react';
 import { useToast } from './ui/Toast';
 import { useTranslation } from '@/lib/i18n';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 
 interface ImportProgramModalProps {
   program: DecodedProgram | null;
@@ -25,6 +28,7 @@ export default function ImportProgramModal({
   const modalRef = useRef<HTMLDivElement>(null);
   const { dialogProps } = useModalA11y(modalRef, isOpen, onClose);
   const addPlannedWorkout = useStore((state) => state.addPlannedWorkout);
+  const [isReplaceConfirmOpen, setIsReplaceConfirmOpen] = useState(false);
   const { t } = useTranslation();
   const toast = useToast();
 
@@ -35,7 +39,9 @@ export default function ImportProgramModal({
       id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `plan_${Date.now()}`,
       name: program.name,
       exercises: program.exercises,
-      description: program.description,
+      // FUNC-102: keep the coach note — fold it into the stored
+      // description instead of dropping it after display.
+      description: programMetaText(program.notes, program.description),
       goalTag: program.goalTag,
       intensityMode: program.intensityMode,
       createdAt: new Date().toISOString(),
@@ -55,16 +61,40 @@ export default function ImportProgramModal({
     const newPlan = createPlanObject();
     addPlannedWorkout(newPlan);
     toast.success(t('import.savedMsg', { name: program.name }), t('import.savedTitle'));
+    warnIfSaveNotPersisted(toast, t); // P4-C4T plan save
     onClose();
   };
 
+  // FUNC-32: import-and-start schedules the imported plan today —
+  // when today already has a different scheduled workout, that
+  // replacement is confirmed explicitly, naming both plans.
+  const todayScheduledPlanName = (): string | null => {
+    const st = useStore.getState();
+    const sched = st.weeklySchedule?.[getTodayDayOfWeek()];
+    if (!sched) return null;
+    const ref = dayPlanRef(sched);
+    if (ref.kind !== 'plan') return null;
+    const current = (st.plannedWorkouts || []).find((p) => p.id === ref.planId);
+    if (!current || current.name.trim().toLowerCase() === program.name.trim().toLowerCase()) return null;
+    return sched.customTitle || current.name;
+  };
+
   const handleImportAndStart = () => {
+    if (todayScheduledPlanName()) {
+      setIsReplaceConfirmOpen(true);
+      return;
+    }
+    importAndStartNow();
+  };
+
+  const importAndStartNow = () => {
     let planToStart = existingDuplicate();
     if (!planToStart) {
       planToStart = createPlanObject();
-      addPlannedWorkout(planToStart);
+      addPlannedWorkout(planToStart, { scheduleToday: true });
     }
     toast.success(t('import.startedMsg', { name: program.name }), t('import.startedTitle'));
+    warnIfSaveNotPersisted(toast, t); // P4-C4T plan save
     onClose();
     if (onStartWorkout) {
       onStartWorkout(planToStart);
@@ -72,6 +102,7 @@ export default function ImportProgramModal({
   };
 
   return (
+    <>
     <div ref={modalRef} {...dialogProps} className="modal-overlay" onClick={onClose}>
       <div
         className="modal-content max-w-md w-full p-5 space-y-4"
@@ -87,7 +118,7 @@ export default function ImportProgramModal({
               <h3 className="font-bold text-base text-text-primary leading-tight">
                 {t('import.title')}
               </h3>
-              <p className="text-2xs text-text-muted font-mono">{t('import.subtitle')}</p>
+              <p className="text-xs text-text-muted font-mono">{t('import.subtitle')}</p>
             </div>
           </div>
           <button
@@ -119,7 +150,7 @@ export default function ImportProgramModal({
           )}
 
           {program.notes && (
-            <p className="text-2xs text-text-muted italic bg-bg-secondary p-2 rounded-lg border border-border/60">
+            <p className="text-xs text-text-muted italic bg-bg-secondary p-2 rounded-lg border border-border/60">
               &quot;{program.notes}&quot;
             </p>
           )}
@@ -137,7 +168,7 @@ export default function ImportProgramModal({
                 className="flex items-center justify-between p-2 rounded-lg bg-bg-card border border-border/40 text-xs font-mono"
               >
                 <div className="flex items-center gap-2">
-                  <span className="text-2xs text-accent-text font-bold">#{idx + 1}</span>
+                  <span className="text-xs text-accent-text font-bold">#{idx + 1}</span>
                   <span className="font-bold text-text-primary">{ex.name}</span>
                 </div>
                 <div className="text-2xs text-text-secondary">
@@ -159,7 +190,7 @@ export default function ImportProgramModal({
             <button
               type="button"
               onClick={handleImportAndStart}
-              className="btn-primary w-full py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-md hover:brightness-110 active:scale-[0.98] transition-all"
+              className="btn-primary w-full py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>{t('import.startNow')}</span>
@@ -177,5 +208,23 @@ export default function ImportProgramModal({
         </div>
       </div>
     </div>
+    <ConfirmationModal
+      isOpen={isReplaceConfirmOpen}
+      onClose={() => setIsReplaceConfirmOpen(false)}
+      onConfirm={() => {
+        setIsReplaceConfirmOpen(false);
+        importAndStartNow();
+      }}
+      title={t('import.replaceTodayTitle')}
+      message={t('import.replaceTodayMsg', {
+        current: todayScheduledPlanName() || '',
+        next: program.name,
+      })}
+      confirmText={t('import.replaceTodayConfirm')}
+      cancelText={t('train.keepDraft')}
+      variant="warning"
+      icon="alert"
+    />
+    </>
   );
 }

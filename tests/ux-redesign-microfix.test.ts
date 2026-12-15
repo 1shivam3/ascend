@@ -25,18 +25,19 @@ describe('L4 rest timer — live path is pill + popover, not the overlay', () =>
     // Slice strictly between the popover render and the pill render, so
     // the pin cannot pass via the pill's own readout below it.
     const popoverStart = s.indexOf('{isRestPopoverOpen && (');
-    const pillStart = s.indexOf('{!completedSetSummary && !isRestPopoverOpen && (');
+    // Batch 13c (P2-P2): pill is the RestTimerPill leaf; guard reads the prop.
+    const pillStart = s.indexOf('{!hasCompletedSetSummary && !isRestPopoverOpen && (');
     expect(popoverStart).toBeGreaterThan(-1);
     expect(pillStart).toBeGreaterThan(popoverStart);
     const popover = s.slice(popoverStart, pillStart);
     expect(popover).toContain(
       'formatTime(restSecondsLeft > 0 ? restSecondsLeft : defaultRestDuration)'
     );
-    expect(popover).toContain('adjustTimer(-30)');
+    expect(popover).toContain('timer.adjust(-30)');
   });
 
   it('the pill hides while the popover is open (single timer UI)', () => {
-    expect(aws()).toContain('{!completedSetSummary && !isRestPopoverOpen && (');
+    expect(aws()).toContain('{!hasCompletedSetSummary && !isRestPopoverOpen && (');
   });
 
   it('Escape on the popover closes it AND pauses (dismissRestPopover)', () => {

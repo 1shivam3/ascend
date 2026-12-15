@@ -378,7 +378,7 @@ describe('SEC-19: deletion tokens need the dedicated secret', () => {
   };
 
   beforeEach(() => {
-    ENV.SUPABASE_DELETION_SECRET = 'test-dedicated-secret-123456';
+    ENV.SUPABASE_DELETION_SECRET = 'test-dedicated-secret-123456-0123456789abcdef0123456789';
     delete ENV.SUPABASE_SERVICE_ROLE_KEY;
     delete ENV.CRON_SECRET;
     delete ENV.APP_SECRET;

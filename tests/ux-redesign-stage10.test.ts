@@ -31,13 +31,24 @@ describe('Stage 10 — filter persistence + single-source derivations', () => {
   it('PRs come from one store source; e1RM and history from one function each', () => {
     const progress = read('src/components/ProgressPage.tsx');
     const prsPage = read('src/components/PRsPage.tsx');
-    expect(progress).toContain('calculateOneRepMax');
+    // FUNC-59 moved PR e1RM into progress-analytics.ts: the page
+    // calls prE1RMInUnit (stored oneRepMax first — recomputing from
+    // added load charted unweighted pull-ups at 0), and the shared
+    // calculateOneRepMax is only that helper's legacy fallback.
+    expect(progress).toContain('prE1RMInUnit');
+    expect(progress).toContain("from '@/lib/progress-analytics'");
+    expect(progress).not.toContain('calculateOneRepMax');
+    const analytics = read('src/lib/progress-analytics.ts');
+    expect(analytics).toContain("import { calculateOneRepMax } from './strength-standards'");
+    expect(analytics).toContain('pr.oneRepMax');
     expect(progress).toContain('getExerciseHistorySessions');
     expect(prsPage).toContain('useStore');
     expect(progress).toContain('prs');
-    // No second e1RM formula: the only 1RM calculator import is the shared one.
-    expect(progress).not.toContain('brzycki');
-    expect(progress).not.toContain('1.0278');
+    // No second e1RM formula anywhere in the chain.
+    for (const src of [progress, analytics]) {
+      expect(src).not.toContain('brzycki');
+      expect(src).not.toContain('1.0278');
+    }
   });
 
   it("primary actions are never behind an expander (Today + Train + You)", () => {

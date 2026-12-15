@@ -18,6 +18,7 @@ import {
   Flame,
 } from 'lucide-react';
 import { useStore } from '@/lib/store';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 import { useToday } from '@/lib/use-today';
 import { WorkoutExercise, WorkoutSet, WorkoutEntry, PersonalRecord, PlannedWorkout } from '@/lib/types';
 import {
@@ -25,14 +26,15 @@ import {
   calculateOneRepMax,
   getEffectiveExerciseLoad,
 } from '@/lib/strength-standards';
-import { MAX_WORKOUT_WEIGHT_KG } from '@/lib/workout-engine';
+import { MAX_WORKOUT_WEIGHT_KG, MAX_SET_REPS } from '@/lib/workout-engine';
 import ExerciseSelectorModal from '@/components/ExerciseSelectorModal';
 import { useToast } from '@/components/ui/Toast';
 import { useTranslation } from '@/lib/i18n';
 import type { StringKey } from '@/lib/i18n/en';
 import { safeRandomId, getLocalTodayStr } from '@/lib/formatters';
 import { DEFAULT_BODYWEIGHT_KG } from '@/lib/defaults';
-import { kgToLbs, lbsToKg } from '@/lib/units';
+import { kgToLbs, lbsToKg, convertWeight } from '@/lib/units';
+import { prComparisonE1RMKg, priorPRBests } from '@/lib/pr-reevaluation';
 
 interface LogPastWorkoutModalProps {
   isOpen: boolean;
@@ -58,7 +60,8 @@ export default function LogPastWorkoutModal({
   onSaved,
 }: LogPastWorkoutModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
-  const { dialogProps } = useModalA11y(modalRef, isOpen, onClose);
+  const savingRef = useRef(false);
+  const { dialogProps } = useModalA11y(modalRef, isOpen, () => { savingRef.current = false; onClose(); });
   const { t } = useTranslation();
   const profile = useStore((state) => state.profile);
   const plannedWorkouts = useStore((state) => state.plannedWorkouts || []);
@@ -79,21 +82,36 @@ export default function LogPastWorkoutModal({
 
   const [date, setDate] = useState(todayStr);
   const [workoutName, setWorkoutName] = useState(() => t('lp.defaultName'));
-  const [durationMinutes, setDurationMinutes] = useState('45');
+  const [durationMinutes, setDurationMinutes] = useState('');
   const [notes, setNotes] = useState('');
   const [isExerciseSelectorOpen, setIsExerciseSelectorOpen] = useState(false);
   const [quickPlanId, setQuickPlanId] = useState('');
 
-  const [exercises, setExercises] = useState<WorkoutExercise[]>([
-    {
-      name: 'Bench Press',
-      sets: [
-        { weight: userUnit === 'lbs' ? 135 : 60, reps: 10, unit: userUnit, rpe: 8, completed: true },
-        { weight: userUnit === 'lbs' ? 135 : 60, reps: 8, unit: userUnit, rpe: 8, completed: true },
-        { weight: userUnit === 'lbs' ? 135 : 60, reps: 8, unit: userUnit, rpe: 8.5, completed: true },
-      ],
-    },
-  ]);
+  // FUNC-20: honest empty start. The old pre-filled completed Bench
+  // Press meant one tap logged a workout (and PRs) never entered.
+  const [exercises, setExercises] = useState<WorkoutExercise[]>([]);
+
+  // Reset the whole form on every open: stale state from the last
+  // save re-saved duplicates, and the date stuck at first-mount
+  // today. Render-phase adjustment (React's recommended pattern
+  // for prop-driven state resets), not an effect.
+  const [wasOpen, setWasOpen] = useState(false);
+  if (isOpen && !wasOpen) {
+    setWasOpen(true);
+    setDate(todayStr);
+    setWorkoutName(t('lp.defaultName'));
+    setDurationMinutes('');
+    setNotes('');
+    setQuickPlanId('');
+    setExercises([]);
+  } else if (!isOpen && wasOpen) {
+    setWasOpen(false);
+  }
+
+  const handleClose = () => {
+    savingRef.current = false;
+    onClose();
+  };
 
   // Compute live session stats
   const sessionStats = useMemo(() => {
@@ -123,7 +141,11 @@ export default function LogPastWorkoutModal({
     setWorkoutName(plan.name);
     const loaded: WorkoutExercise[] = plan.exercises.map((pEx) => {
       const isBW = isBodyweightExercise(pEx.name);
-      const w = isBW ? 0 : (pEx.targetWeight || (userUnit === 'lbs' ? 115 : 50));
+      // FUNC-20: targetWeight is in targetUnit — convert, never
+      // relabel. Bodyweight keeps its added load (0 only if none).
+      const w = pEx.targetWeight !== undefined
+        ? Math.round(convertWeight(pEx.targetWeight, pEx.targetUnit ?? userUnit, userUnit) * 10) / 10
+        : isBW ? 0 : (userUnit === 'lbs' ? 115 : 50);
       const r = pEx.targetReps || 8;
       const count = Math.max(1, pEx.targetSets || 3);
 
@@ -133,7 +155,7 @@ export default function LogPastWorkoutModal({
           weight: w,
           reps: r,
           unit: userUnit,
-          rpe: 8,
+          rpe: undefined,
           completed: true,
         });
       }
@@ -154,6 +176,7 @@ export default function LogPastWorkoutModal({
    * as completed with prescribed weights/reps. No manual exercise entry.
    */
   const handleQuickLogPlan = () => {
+    if (savingRef.current) return;
     const plan = plannedWorkouts.find((p) => p.id === quickPlanId);
     if (!plan) {
       toast.error(t('lp.toastPickPlan'), t('lp.toastNoPlan'));
@@ -161,7 +184,9 @@ export default function LogPastWorkoutModal({
     }
     const completedExercises: WorkoutExercise[] = plan.exercises.map((pEx) => {
       const isBW = isBodyweightExercise(pEx.name);
-      const w = isBW ? 0 : (pEx.targetWeight || (userUnit === 'lbs' ? 115 : 50));
+      const w = pEx.targetWeight !== undefined
+        ? Math.round(convertWeight(pEx.targetWeight, pEx.targetUnit ?? userUnit, userUnit) * 10) / 10
+        : isBW ? 0 : (userUnit === 'lbs' ? 115 : 50);
       const r = pEx.targetReps || 8;
       const count = Math.max(1, pEx.targetSets || 3);
       const sets: WorkoutSet[] = [];
@@ -193,15 +218,21 @@ export default function LogPastWorkoutModal({
       exercises: completedExercises,
     };
 
+    savingRef.current = true;
     addWorkout(entry);
     if (onSaved) onSaved(entry);
     toast.success(t('lp.toastLoggedComplete', { name: plan.name, count: completedExercises.length }), t('lp.toastLogged'));
-    onClose();
+    warnIfSaveNotPersisted(toast, t); // P3-C4
+    handleClose();
   };
 
   const handleAddExerciseFromLibrary = (selected: { name: string; isBodyweight: boolean; defaultWeightKg?: number; defaultReps?: number }) => {
     const isBW = selected.isBodyweight || isBodyweightExercise(selected.name);
-    const defaultW = isBW ? 0 : (selected.defaultWeightKg || (userUnit === 'lbs' ? 115 : 50));
+    const defaultW = isBW
+      ? 0
+      : selected.defaultWeightKg !== undefined
+        ? Math.round(convertWeight(selected.defaultWeightKg, 'kg', userUnit) * 10) / 10
+        : (userUnit === 'lbs' ? 115 : 50);
     const defaultR = selected.defaultReps || 8;
 
     setExercises((prev) => [
@@ -219,10 +250,6 @@ export default function LogPastWorkoutModal({
   };
 
   const handleRemoveExercise = (idx: number) => {
-    if (exercises.length <= 1) {
-      toast.error(t('lp.toastMinOne'), t('lp.toastCannotRemove'));
-      return;
-    }
     setExercises((prev) => prev.filter((_, i) => i !== idx));
   };
 
@@ -393,6 +420,8 @@ export default function LogPastWorkoutModal({
   });
 
   const handleSavePastWorkout = () => {
+    // FUNC-20: idempotent save — a double tap must not log twice.
+    if (savingRef.current) return;
     const validExercises = exercises
       .map((ex) => {
         const isBW = isBodyweightExercise(ex.name);
@@ -420,6 +449,19 @@ export default function LogPastWorkoutModal({
       return;
     }
 
+    // P3-C2: over-cap weight/reps are rejected with an honest toast
+    // at entry — never saved as 99,999 kg and silently rewritten to
+    // the cap on reload. Caps match update/persist (500 kg
+    // unit-aware, 100 reps); the store clamp is only a backstop.
+    const weightCap = userUnit === 'lbs' ? 1102.3 : MAX_WORKOUT_WEIGHT_KG;
+    const overCap = validExercises.some((ex) =>
+      ex.sets.some((s) => (parseFloat(String(s.weight)) || 0) > weightCap || s.reps > MAX_SET_REPS),
+    );
+    if (overCap) {
+      toast.error(t('lp.toastTooHeavy'), t('lp.toastTooHeavyT'));
+      return;
+    }
+
     const workoutId = safeRandomId('wk');
 
     const parsedDuration = parseInt(durationMinutes, 10);
@@ -436,47 +478,65 @@ export default function LogPastWorkoutModal({
       exercises: validExercises,
     };
 
-    // Auto-detect PRs
-    let newPRsCount = 0;
+    // Auto-detect PRs (FUNC-24): compute per aggregated exercise
+    // (duplicate blocks evaluate once, against the same stored best),
+    // mint only AFTER the workout is saved — never orphan records.
+    const pendingPRs: PersonalRecord[] = [];
     const userBW = profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG;
-    validExercises.forEach((ex) => {
-      const isBW = isBodyweightExercise(ex.name);
-      ex.sets.forEach((s) => {
-        if (s.isWarmup) return;
+    const byExercise = new Map<string, { name: string; sets: WorkoutSet[] }>();
+    for (const ex of validExercises) {
+      const key = ex.name.trim().toLowerCase();
+      const agg = byExercise.get(key) || { name: ex.name, sets: [] };
+      agg.sets.push(...ex.sets);
+      byExercise.set(key, agg);
+    }
+    for (const { name, sets } of byExercise.values()) {
+      const isBW = isBodyweightExercise(name);
+      const existingBests = priorPRBests(
+        prs.filter((p) => p.exercise.toLowerCase() === name.toLowerCase()),
+      );
+      let best: { w: number; wKg: number; r: number; e1rm: number; rpe?: number } | null = null;
+      for (const s of sets) {
+        if (s.isWarmup) continue;
         const w = parseFloat(String(s.weight)) || 0;
         const r = parseInt(String(s.reps), 10) || 0;
-        if (r <= 0) return;
-        if (!isBW && w <= 0) return;
-
+        if (r <= 0) continue;
+        if (!isBW && w <= 0) continue;
         const wKg = userUnit === 'lbs' ? lbsToKg(w) : w;
-        const effectiveLoadKg = getEffectiveExerciseLoad(ex.name, wKg, userBW);
-        const current1RM = calculateOneRepMax(effectiveLoadKg, r);
-        // SIM-P1-06: above-cap loads never mint PRs (typo guard, same
-        // 500 kg ceiling as the live workout flow).
+        // SIM-P1-06 + FUNC-90: above-cap EFFECTIVE loads (incl.
+        // bodyweight + absurd added load) never mint PRs.
+        const effectiveKg = getEffectiveExerciseLoad(name, wKg, userBW);
+        if (!Number.isFinite(effectiveKg) || effectiveKg > MAX_WORKOUT_WEIGHT_KG) continue;
+        const e1rm = calculateOneRepMax(effectiveKg, r);
+        if (!best || e1rm > best.e1rm) best = { w, wKg, r, e1rm, rpe: s.rpe };
+      }
+      // P3-A2: same like-for-like gate as finish detection — a
+      // multi-rep estimate compares discontinuity-free against the
+      // best standing value; a tested single against tested singles.
+      const comparison = best ? prComparisonE1RMKg(best.e1rm, best.r) : 0;
+      const threshold =
+        best && best.r === 1 ? existingBests.testedKg : existingBests.comparisonKg;
+      if (best && comparison > threshold && comparison > 0) {
+        const wLbs = userUnit === 'kg' ? kgToLbs(best.w) : best.w;
+        pendingPRs.push({
+          id: safeRandomId('pr'),
+          exercise: name,
+          weightKg: Math.round(best.wKg * 10) / 10,
+          weightLbs: Math.round(wLbs * 10) / 10,
+          reps: best.r,
+          oneRepMax: Math.round(best.e1rm * 10) / 10,
+          date: entry.date,
+          workoutId,
+          notes: `Logged past workout: ${workoutName}${best.rpe ? ` @${best.rpe}` : ''}${best.r > 1 ? ' · estimated 1RM' : ''}`,
+          prType: '1rm',
+        });
+      }
+    }
+    const newPRsCount = pendingPRs.length;
 
-        const existingBest = prs
-          .filter((p) => p.exercise.toLowerCase() === ex.name.toLowerCase())
-          .reduce((max, p) => Math.max(max, p.oneRepMax), 0);
-
-        if (current1RM > existingBest && current1RM > 0 && wKg <= MAX_WORKOUT_WEIGHT_KG) {
-          const wLbs = userUnit === 'kg' ? kgToLbs(w) : w;
-          const prRecord: PersonalRecord = {
-            id: safeRandomId('pr'),
-            exercise: ex.name,
-            weightKg: Math.round(wKg * 10) / 10,
-            weightLbs: Math.round(wLbs * 10) / 10,
-            reps: r,
-            oneRepMax: Math.round(current1RM * 10) / 10,
-            date: entry.date,
-            notes: `Logged past workout: ${workoutName}${s.rpe ? ` @${s.rpe}` : ''}`,
-          };
-          addPR(prRecord);
-          newPRsCount++;
-        }
-      });
-    });
-
+    savingRef.current = true;
     addWorkout(entry);
+    pendingPRs.forEach((pr) => addPR(pr));
     if (onSaved) onSaved(entry);
 
     if (newPRsCount > 0) {
@@ -484,13 +544,14 @@ export default function LogPastWorkoutModal({
     } else {
       toast.success(t('lp.toastSaved', { count: validExercises.length, date }), t('lp.toastSavedT'));
     }
+    warnIfSaveNotPersisted(toast, t); // P3-C4
 
-    onClose();
+    handleClose();
   };
 
   return (
     <>
-      <div ref={modalRef} {...dialogProps} className="modal-overlay z-50" onClick={onClose}>
+      <div ref={modalRef} {...dialogProps} className="modal-overlay z-50" onClick={handleClose}>
         <div
           className="modal-content max-w-lg w-full max-h-[92vh] flex flex-col p-0 overflow-hidden animate-scale-in rounded-3xl border border-border shadow-2xl bg-bg-card"
           onClick={(e) => e.stopPropagation()}
@@ -512,7 +573,7 @@ export default function LogPastWorkoutModal({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors cursor-pointer"
             aria-label={t('common.close')}
             >
@@ -568,7 +629,7 @@ export default function LogPastWorkoutModal({
                         {t('lp.logComplete')}
                       </button>
                     </div>
-                    <p className="text-2xs text-text-muted">
+                    <p className="text-xs text-text-muted">
                       {t('lp.quickHint')}
                     </p>
                   </div>
@@ -576,7 +637,7 @@ export default function LogPastWorkoutModal({
                 {/* Date */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-2xs font-mono font-semibold uppercase text-text-muted">
+                    <label htmlFor="lp-date" className="text-2xs font-mono font-semibold uppercase text-text-muted">
                       {t('lp.date')}
                     </label>
                     <div className="flex items-center gap-1">
@@ -584,7 +645,7 @@ export default function LogPastWorkoutModal({
                         type="button"
                         onClick={() => setDate(todayStr)}
                         className={`text-2xs font-mono px-1.5 py-0.5 rounded transition-colors ${
-                          date === todayStr ? 'bg-accent text-bg-primary font-bold' : 'text-text-muted hover:text-accent-text bg-bg-card'
+                          date === todayStr ? 'bg-accent text-accent-on font-bold' : 'text-text-muted hover:text-accent-text bg-bg-card'
                         }`}
                       >
                         {t('lp.today')}
@@ -593,7 +654,7 @@ export default function LogPastWorkoutModal({
                         type="button"
                         onClick={() => setDate(yesterdayStr)}
                         className={`text-2xs font-mono px-1.5 py-0.5 rounded transition-colors ${
-                          date === yesterdayStr ? 'bg-accent text-bg-primary font-bold' : 'text-text-muted hover:text-accent-text bg-bg-card'
+                          date === yesterdayStr ? 'bg-accent text-accent-on font-bold' : 'text-text-muted hover:text-accent-text bg-bg-card'
                         }`}
                       >
                         {t('lp.yesterday')}
@@ -601,6 +662,7 @@ export default function LogPastWorkoutModal({
                     </div>
                   </div>
                   <input
+                    id="lp-date"
                     type="date"
                     value={date}
                     max={todayStr}
@@ -611,11 +673,12 @@ export default function LogPastWorkoutModal({
 
                 {/* Duration */}
                 <div>
-                  <label className="text-2xs font-mono font-semibold uppercase text-text-muted block mb-1">
+                  <label htmlFor="lp-duration" className="text-2xs font-mono font-semibold uppercase text-text-muted block mb-1">
                     {t('lp.duration')}
                   </label>
                   <div className="relative">
                     <input
+                      id="lp-duration"
                       type="number"
                       min="1"
                       max="300"
@@ -632,10 +695,11 @@ export default function LogPastWorkoutModal({
 
                 {/* Session Name */}
                 <div>
-                  <label className="text-2xs font-mono font-semibold uppercase text-text-muted block mb-1">
+                  <label htmlFor="lp-title" className="text-2xs font-mono font-semibold uppercase text-text-muted block mb-1">
                     {t('lp.sessionTitle')}
                   </label>
                   <input
+                    id="lp-title"
                     type="text"
                     value={workoutName}
                     onChange={(e) => setWorkoutName(e.target.value)}
@@ -657,7 +721,7 @@ export default function LogPastWorkoutModal({
                         key={plan.id}
                         type="button"
                         onClick={() => handleLoadPlan(plan)}
-                        className="px-3 py-1 rounded-full bg-bg-card hover:bg-accent/15 border border-border hover:border-accent/40 text-text-secondary hover:text-accent font-semibold whitespace-nowrap transition-all active:scale-95 cursor-pointer"
+                        className="px-3 py-1 rounded-full bg-bg-card hover:bg-accent/15 border border-border hover:border-accent/40 text-text-secondary hover:text-accent font-semibold whitespace-nowrap transition-all active:scale-95 min-h-[44px] cursor-pointer"
                       >
                         {plan.name}
                       </button>
@@ -699,7 +763,7 @@ export default function LogPastWorkoutModal({
                         </span>
                         <div>
                           <h4 className="text-sm font-bold text-text-primary leading-tight">{ex.name}</h4>
-                          <span className="text-2xs text-text-muted font-mono">
+                          <span className="text-xs text-text-muted font-mono">
                             {isBW ? t('lp.bodyweight') : t('lp.loaded', { unit: userUnit })}
                           </span>
                         </div>
@@ -709,7 +773,7 @@ export default function LogPastWorkoutModal({
                         <button
                           type="button"
                           onClick={() => handleAddSet(exIdx)}
-                          className="text-xs font-semibold text-accent-text hover:bg-accent/10 px-2 py-1 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                          className="text-xs font-semibold text-accent-text hover:bg-accent/10 px-2 py-1 rounded-lg transition-colors flex items-center gap-1 min-h-[44px] cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>{t('lp.set')}</span>
@@ -718,7 +782,7 @@ export default function LogPastWorkoutModal({
                           <button
                             type="button"
                             onClick={() => handleRemoveExercise(exIdx)}
-                            className="p-1.5 rounded-lg text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                            className="p-1.5 rounded-lg text-text-muted hover:text-red-800 dark:hover:text-red-300 hover:bg-red-500/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                             title={t('lp.removeExercise')}
                             aria-label={t('lp.removeExercise')}
                           >
@@ -733,7 +797,7 @@ export default function LogPastWorkoutModal({
                           onClick={() => setExercises((prev) => prev.map((e, i) => i === exIdx ? { ...e, reportsPain: !e.reportsPain } : e))}
                           title={t('lp.painToggleHint')}
                             aria-label={t('lp.painToggleHint')}
-                          className={`text-xs font-semibold px-2 py-1 rounded-lg transition-colors cursor-pointer ${ex.reportsPain ? 'text-warning bg-warning/10' : 'text-text-muted hover:text-warning hover:bg-warning/10'}`}
+                          className={`text-xs font-semibold px-2 py-1 rounded-lg transition-colors min-h-[44px] cursor-pointer ${ex.reportsPain ? 'text-warning bg-warning/10' : 'text-text-muted hover:text-warning hover:bg-warning/10'}`}
                         >
                           {ex.reportsPain ? '✓ ' : ''}{t('lp.painToggle')}
                         </button>
@@ -743,7 +807,7 @@ export default function LogPastWorkoutModal({
                     {/* Sets Table */}
                     <div className="space-y-2">
                       {/* Table Column Labels */}
-                      <div className="grid grid-cols-12 gap-2 text-[0.625rem] font-mono font-semibold uppercase text-text-muted px-1">
+                      <div className="grid grid-cols-12 gap-2 text-2xs font-mono font-semibold uppercase text-text-muted px-1">
                         <span className="col-span-1 text-center">#</span>
                         <span className="col-span-5 text-center">{isBW ? t('lp.added', { unit: userUnit }) : t('lp.load', { unit: userUnit })}</span>
                         <span className="col-span-3 text-center">{t('lp.reps')}</span>
@@ -768,6 +832,7 @@ export default function LogPastWorkoutModal({
                               type="text"
                               inputMode="decimal"
                               placeholder={isBW ? '0 (BW)' : '60'}
+                              aria-label={`${t('lp.set')} ${sIdx + 1} — ${isBW ? t('lp.added', { unit: userUnit }) : t('lp.load', { unit: userUnit })}`}
                               value={set.weight === 0 && isBW ? '' : (set.weight ?? '')}
                               onFocus={(e) => e.target.select()}
                               onChange={(e) => {
@@ -788,6 +853,7 @@ export default function LogPastWorkoutModal({
                               type="text"
                               inputMode="numeric"
                               placeholder="8"
+                              aria-label={`${t('lp.set')} ${sIdx + 1} — ${t('lp.reps')}`}
                               value={set.reps ?? ''}
                               onFocus={(e) => e.target.select()}
                               onChange={(e) => {
@@ -807,7 +873,7 @@ export default function LogPastWorkoutModal({
                             <select
                               value={set.rpe || 0}
                               onChange={(e) => handleSetChange(exIdx, sIdx, 'rpe', e.target.value)}
-                              className="w-full bg-bg-secondary border border-border/60 rounded-xl px-1.5 py-1.5 text-xs font-mono font-bold text-text-primary outline-none focus:border-accent cursor-pointer text-center truncate"
+                              className="w-full bg-bg-secondary border border-border/60 rounded-xl px-1.5 py-1.5 text-xs font-mono font-bold text-text-primary outline-none focus:border-accent min-h-[44px] cursor-pointer text-center truncate"
                               title={t('lp.rpeTitle')}
                             aria-label={t('lp.rpeTitle')}
                             >
@@ -825,7 +891,7 @@ export default function LogPastWorkoutModal({
                               <button
                                 type="button"
                                 onClick={() => handleRemoveSet(exIdx, sIdx)}
-                                className="p-1 rounded text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                                className="p-1 rounded text-text-muted hover:text-red-800 dark:hover:text-red-300 hover:bg-red-500/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                                 title={t('lp.removeSet')}
                             aria-label={t('lp.removeSet')}
                               >
@@ -835,7 +901,7 @@ export default function LogPastWorkoutModal({
                               <button
                                 type="button"
                                 onClick={() => handleDuplicateSet(exIdx, sIdx)}
-                                className="p-1 rounded text-text-muted hover:text-accent hover:bg-accent/10 transition-colors cursor-pointer"
+                                className="p-1 rounded text-text-muted hover:text-accent hover:bg-accent/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                                 title={t('lp.duplicateSet')}
                             aria-label={t('lp.duplicateSet')}
                               >
@@ -857,7 +923,7 @@ export default function LogPastWorkoutModal({
                               key={delta}
                               type="button"
                               onClick={() => handleAdjustWeight(exIdx, ex.sets.length - 1, delta)}
-                              className="px-2 py-0.5 rounded-lg bg-bg-secondary hover:bg-bg-tertiary border border-border/60 text-text-secondary hover:text-text-primary text-[0.625rem] font-mono font-bold active:scale-95 transition-all cursor-pointer"
+                              className="px-2 py-0.5 rounded-lg bg-bg-secondary hover:bg-bg-tertiary border border-border/60 text-text-secondary hover:text-text-primary text-2xs font-mono font-bold active:scale-95 transition-all cursor-pointer"
                             >
                               {delta > 0 ? `+${delta}` : delta}
                             </button>
@@ -886,7 +952,7 @@ export default function LogPastWorkoutModal({
           <div className="p-4 sm:p-5 border-t border-border/70 bg-bg-card/90 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="btn-secondary py-2.5 px-4 text-xs font-semibold rounded-xl cursor-pointer"
             >
               {t('common.cancel')}

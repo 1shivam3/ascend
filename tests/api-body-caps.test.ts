@@ -54,7 +54,7 @@ describe('B2: non-AI routes cap JSON bodies before parsing', () => {
     expect((await res.json()).error).toBe('PAYLOAD_TOO_LARGE');
   });
 
-  it('subscribe POST still treats a small malformed body as {} (validation 400, not 413)', async () => {
+  it('subscribe POST rejects a small malformed body as MALFORMED_JSON (SEC-9 typed 400, not 413/500)', async () => {
     const req = new Request('http://test.local/api/notifications/subscribe', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -62,7 +62,7 @@ describe('B2: non-AI routes cap JSON bodies before parsing', () => {
     });
     const res = await subscribePost(req);
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toBe('INVALID_SUBSCRIPTION');
+    expect((await res.json()).error).toBe('MALFORMED_JSON');
   });
 
   it('delete-account route uses the capped read with a 413 path (source-level)', () => {

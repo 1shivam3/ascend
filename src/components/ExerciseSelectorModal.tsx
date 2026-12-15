@@ -93,7 +93,7 @@ export default function ExerciseSelectorModal({
             </div>
             <div>
               <h3 className="font-bold text-sm text-text-primary">{title ?? t('exsel.addExercise')}</h3>
-              <p className="text-2xs text-text-muted">{t('exsel.subtitle')}</p>
+              <p className="text-xs text-text-muted">{t('exsel.subtitle')}</p>
             </div>
           </div>
           <button
@@ -113,6 +113,7 @@ export default function ExerciseSelectorModal({
             <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <TextInput
               placeholder={t('exsel.searchPlaceholder')}
+              aria-label={t('exsel.searchPlaceholder')}
               value={searchQuery}
               onChange={setSearchQuery}
               autoFocus
@@ -134,7 +135,7 @@ export default function ExerciseSelectorModal({
             <button
               type="button"
               onClick={() => setSelectedMuscle('All')}
-              className={`px-3 py-1 rounded-full font-semibold transition-all shrink-0 cursor-pointer ${
+              className={`px-3 py-1 rounded-full font-semibold transition-all shrink-0 min-h-[44px] cursor-pointer ${
                 selectedMuscle === 'All'
                   ? 'bg-accent text-accent-on shadow-xs'
                   : 'bg-bg-secondary text-text-secondary hover:text-text-primary border border-border/60'
@@ -147,7 +148,7 @@ export default function ExerciseSelectorModal({
                 key={m}
                 type="button"
                 onClick={() => setSelectedMuscle(m)}
-                className={`px-3 py-1 rounded-full font-semibold transition-all shrink-0 cursor-pointer ${
+                className={`px-3 py-1 rounded-full font-semibold transition-all shrink-0 min-h-[44px] cursor-pointer ${
                   selectedMuscle === m
                     ? 'bg-accent text-accent-on shadow-xs'
                     : 'bg-bg-secondary text-text-secondary hover:text-text-primary border border-border/60'
@@ -171,7 +172,7 @@ export default function ExerciseSelectorModal({
                     key={m}
                     type="button"
                     onClick={() => setCustomMuscle(m)}
-                    className={`px-2.5 py-1 rounded-full font-semibold transition-all shrink-0 cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-full font-semibold transition-all shrink-0 min-h-[44px] cursor-pointer ${
                       active
                         ? 'bg-accent/85 text-accent-on'
                         : 'bg-bg-secondary/60 text-text-muted hover:text-text-primary border border-border/50'

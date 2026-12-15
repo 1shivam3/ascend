@@ -58,7 +58,7 @@ export default function TelemetryConsentBanner() {
             type="button"
             onClick={handleDecline}
             aria-label={t('telemetry.closeAria')}
-            className="text-text-muted hover:text-text-primary p-1 -mr-1 -mt-1 rounded-lg transition-colors cursor-pointer"
+            className="tap-44 text-text-muted hover:text-text-primary p-1 -mr-1 -mt-1 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -72,14 +72,14 @@ export default function TelemetryConsentBanner() {
           <button
             type="button"
             onClick={handleDecline}
-            className="flex-1 py-2 px-3 rounded-xl border border-border bg-bg-elevated hover:bg-bg-secondary text-text-secondary hover:text-text-primary text-xs font-semibold transition-all cursor-pointer text-center"
+            className="flex-1 py-2 px-3 rounded-xl border border-border bg-bg-elevated hover:bg-bg-secondary text-text-secondary hover:text-text-primary text-xs font-semibold transition-all min-h-[44px] cursor-pointer text-center"
           >
             {t('telemetry.decline')}
           </button>
           <button
             type="button"
             onClick={handleAccept}
-            className="flex-1 py-2 px-3 rounded-xl bg-accent text-stone-950 font-black hover:bg-accent/90 text-xs transition-all shadow-xs cursor-pointer text-center"
+            className="flex-1 py-2 px-3 rounded-xl bg-accent text-accent-on font-black hover:bg-accent-dim hover:text-accent-on-dim text-xs transition-all shadow-xs min-h-[44px] cursor-pointer text-center"
           >
             {t('telemetry.accept')}
           </button>

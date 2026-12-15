@@ -96,12 +96,9 @@ describe('Check 6a — merge-choice decision level', () => {
   });
 
   it('the sign-in gate gates the canonical guest-upgrade case', () => {
-    const now = Date.now();
     const base = {
-      intentAt: now - 1_000,
-      now,
       isAnonymous: false,
-      profileId: 'guest_abc123',
+      profile: { id: 'guest_abc123' },
       userId: 'account-user-1',
       localHasData: true,
       cloudHasData: true,
@@ -113,22 +110,20 @@ describe('Check 6a — merge-choice decision level', () => {
     expect(evaluateSignInMergeGate({ ...base, cloudHasData: false })).toBe('proceed');
     expect(evaluateSignInMergeGate({ ...base, localHasData: false })).toBe('proceed');
     // Device already linked to THIS account: a normal sync.
-    expect(evaluateSignInMergeGate({ ...base, profileId: 'account-user-1' })).toBe('proceed');
-    // No fresh sign-in intent: never gate.
-    expect(evaluateSignInMergeGate({ ...base, intentAt: null })).toBe('proceed');
+    expect(evaluateSignInMergeGate({ ...base, profile: { id: 'account-user-1' } })).toBe('proceed');
+    // P3-N5: no sign-in intent input — restored/slow sessions gate
+    // on state alone (the old intent window silent-merged them).
+    expect(evaluateSignInMergeGate(base)).toBe('gate');
   });
 
   it('a recorded resolution stands the gate down for the SAME data only', () => {
-    const now = Date.now();
     const signature = mergeChoiceDataSignature({
       workouts: [{ id: 'w1' }],
       meals: [{ id: 'm1' }],
     });
     const base = {
-      intentAt: now - 1_000,
-      now,
       isAnonymous: false,
-      profileId: 'guest_abc123',
+      profile: { id: 'guest_abc123' },
       userId: 'account-user-1',
       localHasData: true,
       cloudHasData: true,

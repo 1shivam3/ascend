@@ -22,9 +22,9 @@ import { getLocalTodayStr } from '@/lib/formatters';
 import type { WorkoutEntry } from '@/lib/types';
 
 const STATUS_STYLES: Record<RecoveryStatus, string> = {
-  fresh: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
-  recent: 'bg-sky-500/10 text-sky-400 border-sky-500/30',
-  fatigued: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
+  fresh: 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 border-emerald-500/30',
+  recent: 'bg-sky-500/10 text-sky-800 dark:text-sky-400 border-sky-500/30',
+  fatigued: 'bg-amber-500/10 text-amber-800 dark:text-amber-400 border-amber-500/30',
   never: 'bg-bg-secondary text-text-muted border-border',
 };
 
@@ -62,13 +62,13 @@ export default function MuscleVolumeSection({ workouts }: { workouts: WorkoutEnt
       {/* Weekly sets per muscle, with previous week ghost bar.
           Audit phase 5, task 5.1(i): caption names the comparison so
           each row's "X vs Y (±Z)" figures are self-explanatory. */}
-      <p className="text-2xs font-semibold text-text-muted -mb-1">
+      <p className="text-xs font-semibold text-text-muted -mb-1">
         {t('progress.thisWeek')} vs {t('progress.lastWeek')}
       </p>
       <div className="space-y-2.5">
         {volume.rows.map((row) => (
           <div key={row.muscle} className="space-y-1">
-            <div className="flex justify-between text-2xs">
+            <div className="flex justify-between text-xs">
               <span className="text-text-secondary font-semibold">{row.muscle}</span>
               <span className="text-text-primary font-bold font-mono">
                 {row.sets}
@@ -76,7 +76,7 @@ export default function MuscleVolumeSection({ workouts }: { workouts: WorkoutEnt
                   {' '}
                   vs {row.prevSets}
                   {row.delta !== 0 && (
-                    <span className={row.delta > 0 ? ' text-emerald-400' : ' text-amber-400'}>
+                    <span className={row.delta > 0 ? ' text-emerald-800 dark:text-emerald-400' : ' text-amber-800 dark:text-amber-400'}>
                       {' '}
                       ({row.delta > 0 ? '+' : ''}
                       {row.delta})
@@ -104,7 +104,7 @@ export default function MuscleVolumeSection({ workouts }: { workouts: WorkoutEnt
             progress.thisWeek / progress.lastWeek keys (added for this),
             and a caption above names the per-row comparison — the bare
             "X vs Y" figures were unlabeled before. */}
-        <p className="text-2xs text-text-muted flex items-center gap-1.5">
+        <p className="text-xs text-text-muted flex items-center gap-1.5">
           <span aria-hidden="true" className="inline-block w-2.5 h-2.5 rounded-full bg-accent shrink-0" />
           {t('progress.thisWeek')}
           <span aria-hidden="true" className="inline-block w-2.5 h-2.5 rounded-full bg-border shrink-0" />
@@ -125,7 +125,7 @@ export default function MuscleVolumeSection({ workouts }: { workouts: WorkoutEnt
             >
               <div className="min-w-0">
                 <span className="text-xs font-bold text-text-primary block">{row.muscle}</span>
-                <span className="text-2xs text-text-muted block">
+                <span className="text-xs text-text-muted block">
                   {row.daysSince === null
                     ? t('progress.recoveryNever')
                     : row.daysSince === 0
@@ -144,7 +144,7 @@ export default function MuscleVolumeSection({ workouts }: { workouts: WorkoutEnt
       </div>
 
       <CollapsibleDetails label={t('progress.volumeWhyLabel')}>
-        <p className="text-2xs text-text-secondary leading-relaxed">
+        <p className="text-xs text-text-secondary leading-relaxed">
           Volume counts completed working sets (warm-ups excluded) for each exercise&rsquo;s
           main muscle, Monday to Sunday. Recovery is a simple guide, not a measurement:
           a muscle is <strong>Fatigued</strong> after 8+ working sets in the last 48 hours,{' '}

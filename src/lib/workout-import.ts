@@ -2,6 +2,7 @@ import { WorkoutEntry, WorkoutExercise, WorkoutSet, PersonalRecord, Unit } from 
 import { calculateOneRepMax } from './strength-standards';
 import { parseImportedDateString } from './formatters';
 import { kgToLbs, lbsToKg } from './units';
+import { clampWorkoutReps, clampWorkoutWeight } from './workout-engine';
 
 /**
  * Universal CSV Workout Importer for Strong, Hevy, FitNotes, and generic workout logs.
@@ -151,9 +152,6 @@ export function parseWorkoutCSV(csvText: string, options: ParseWorkoutCSVOptions
     const repsVal = repsIdx !== -1 && parts[repsIdx] ? parseInt(parts[repsIdx].replace(/[^0-9]/g, ''), 10) : 0;
     const rpeVal = rpeIdx !== -1 && parts[rpeIdx] ? parseFloat(parts[rpeIdx].replace(/[^0-9.]/g, '')) : NaN;
 
-    const weight = isNaN(weightVal) ? 0 : Math.min(1000, Math.max(0, weightVal));
-    const reps = isNaN(repsVal) ? 1 : Math.min(500, Math.max(1, repsVal));
-
     // Per-row unit: dedicated unit column wins, then the header's unit, then
     // the caller's fallback (their profile unit). Never silently hardcode kg.
     let rowUnit: Unit = headerUnit || fallbackUnit;
@@ -162,6 +160,14 @@ export function parseWorkoutCSV(csvText: string, options: ParseWorkoutCSVOptions
       if (u.includes('lb') || u.includes('pound')) rowUnit = 'lbs';
       else if (u.includes('kg') || u.includes('kilo')) rowUnit = 'kg';
     }
+
+    // P4-C2P (Batch 17): clamp at the import boundary with the
+    // SAME caps as addWorkout/addPR (500 kg / 1102.3 lbs unit-aware,
+    // 100 reps) BEFORE sets are stored or PRs derived — a crafted
+    // CSV row (99,999 kg × 500) used to mint an uncapped PR even
+    // though the workout beside it clamped on save/reload.
+    const weight = isNaN(weightVal) ? 0 : clampWorkoutWeight(weightVal, rowUnit);
+    const reps = isNaN(repsVal) ? 1 : Math.max(1, clampWorkoutReps(repsVal));
 
     const workoutName =
       workoutNameIdx !== -1 && parts[workoutNameIdx]
@@ -261,7 +267,8 @@ export function parseWorkoutCSV(csvText: string, options: ParseWorkoutCSVOptions
     weightKg: data.weight,
     weightLbs: Math.round(kgToLbs(data.weight) * 10) / 10,
     reps: data.reps,
-    oneRepMax: Math.round(data.e1RM * 10) / 10,
+    // P4-C2P: same oneRepMax ceiling addPR enforces.
+    oneRepMax: Math.min(500, Math.round(data.e1RM * 10) / 10),
     date: data.date,
     notes: 'Imported from workout history CSV',
   }));

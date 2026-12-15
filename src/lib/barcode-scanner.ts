@@ -102,6 +102,22 @@ export function validatePer100gMacros(m: {
   return null;
 }
 
+/**
+ * FUNC-75 remainder: a catalog product whose nutrition is entirely
+ * zero (creatine legitimately is; a broken catalog row also is)
+ * must never confirm-add silently as a 0-kcal meal. The modal asks
+ * an explicit second confirmation naming the product.
+ */
+export function isZeroMacroItem(m: {
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}): boolean {
+  const zero = (v: number) => !Number.isFinite(v) || Math.round(v * 10) === 0;
+  return zero(m.calories) && zero(m.proteinG) && zero(m.carbsG) && zero(m.fatG);
+}
+
 /** True when the OS-level detector is available in this browser. */
 export function supportsNativeBarcodeDetector(): boolean {
   return typeof window !== 'undefined' && 'BarcodeDetector' in window;
@@ -110,4 +126,50 @@ export function supportsNativeBarcodeDetector(): boolean {
 /** Pick the fastest available decode engine for this browser. */
 export function selectScannerEngine(): ScannerEngine {
   return supportsNativeBarcodeDetector() ? 'native' : 'zxing';
+}
+
+export interface MacroSet {
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  sugarG?: number;
+}
+
+/**
+ * FUNC-30: derive per-serving macros from per-100g values when the
+ * serving size in grams is known but no per-serving block was
+ * provided. Without this, catalog/custom/OFF products with a known
+ * serving (whey scoop 36 g) defaulted the portion to 100 g — a 2.8x
+ * logging error the user had to notice and correct by hand.
+ * Lives here (pure, no client deps) so the API route can share it.
+ */
+export function derivePerServing(
+  per100g: MacroSet,
+  servingQuantityG: number | undefined
+): MacroSet | undefined {
+  if (
+    typeof servingQuantityG !== 'number' ||
+    !Number.isFinite(servingQuantityG) ||
+    servingQuantityG <= 0
+  ) {
+    return undefined;
+  }
+  const scale = (v: number) => Number(((v * servingQuantityG) / 100).toFixed(1));
+  return {
+    calories: Math.round((per100g.calories * servingQuantityG) / 100),
+    proteinG: scale(per100g.proteinG),
+    carbsG: scale(per100g.carbsG),
+    fatG: scale(per100g.fatG),
+    ...(typeof per100g.sugarG === 'number' ? { sugarG: scale(per100g.sugarG) } : {}),
+  };
+}
+
+/** Serving grams from a label string like "1 scoop (36g)" when the
+ *  numeric serving_quantity field is missing. */
+export function parseServingGrams(servingSize: string | undefined): number | undefined {
+  if (!servingSize) return undefined;
+  const m = servingSize.match(/([\d.]+)\s*g\b/i);
+  const v = m ? parseFloat(m[1]) : NaN;
+  return Number.isFinite(v) && v > 0 ? v : undefined;
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { GET } from '../src/app/api/barcode/route';
+import { resetBarcodeCacheForTests } from '../src/lib/barcode-cache';
 
 /**
  * Barcode money-path — API route half (P0-5). Exercises the OFF v2 → v0
@@ -33,6 +34,7 @@ async function bodyOf(r: Response) {
 }
 
 beforeEach(() => {
+  resetBarcodeCacheForTests(); // P3-H5: response cache must not leak between cases
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockReset();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -187,5 +189,38 @@ describe('GET /api/barcode — v0 fallback and not-found', () => {
     const b = await bodyOf(await GET(req('1234567890123')));
     expect(b).toMatchObject({ found: false, barcode: '1234567890123' });
     expect(fetchMock).toHaveBeenCalledTimes(2); // v2 tried, then v0
+  });
+});
+
+describe('GET /api/barcode — Batch 6 serving derivation + nutriment hardening', () => {
+  it('FUNC-30: local catalog derives perServing from servingQuantity (whey scoop)', async () => {
+    const b = await bodyOf(await GET(req('8906067022137')));
+    expect(b.perServing).toEqual({ calories: 140, proteinG: 25.2, carbsG: 3.6, fatG: 2.5 });
+  });
+
+  it('FUNC-30: OFF serving_quantity without *_serving nutriments still derives perServing', async () => {
+    fetchMock.mockResolvedValue(offV2({
+      product_name: 'Scoop Whey',
+      serving_size: '1 scoop (36 g)',
+      serving_quantity: 36,
+      nutriments: {
+        'energy-kcal_100g': 388, proteins_100g: 70, carbohydrates_100g: 10, fat_100g: 7, sugars_100g: 3,
+      },
+    }));
+    const b = await bodyOf(await GET(req('1234567890123')));
+    expect(b.servingQuantity).toBe(36);
+    expect(b.perServing).toEqual({ calories: 140, proteinG: 25.2, carbsG: 3.6, fatG: 2.5, sugarG: 1.1 });
+  });
+
+  it('FUNC-75: string nutriments are coerced, impossible per-100g values clamped', async () => {
+    fetchMock.mockResolvedValue(offV2({
+      product_name: 'Junk Data Bar',
+      nutriments: {
+        'energy-kcal_100g': '450', proteins_100g: '500', carbohydrates_100g: -3, fat_100g: '20', sugars_100g: '-5',
+      },
+    }));
+    const b = await bodyOf(await GET(req('1234567890123')));
+    expect(b.found).toBe(true);
+    expect(b.per100g).toEqual({ calories: 450, proteinG: 100, carbsG: 0, fatG: 20, sugarG: 0 });
   });
 });

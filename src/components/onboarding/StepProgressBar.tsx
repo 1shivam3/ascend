@@ -21,7 +21,11 @@ export default function StepProgressBar({
 }: StepProgressBarProps) {
   const { t } = useTranslation();
   return (
-    <div className="w-full max-w-md mx-auto pt-4 pb-6 px-4">
+    <div
+      // AND-11: onboarding header clears the status bar.
+      style={{ paddingTop: 'calc(1rem + env(safe-area-inset-top, 0px))' }}
+      className="w-full max-w-md mx-auto pt-4 pb-6 px-4"
+    >
       {/* Top Navigation Row */}
       <div className="flex items-center justify-between mb-4">
         <button

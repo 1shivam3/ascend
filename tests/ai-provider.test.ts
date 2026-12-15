@@ -6,6 +6,31 @@ import {
   OPENROUTER_VISION_MODELS,
 } from '@/lib/ai-provider';
 
+import {
+  resetRateLimitStoreForTests,
+  setRateLimiterSupabaseForTests,
+} from '@/lib/rate-limit';
+
+// P2-S9: the global AI cap check is failClosed — provider execution
+// now requires a working limiter. Install a counting in-memory RPC
+// fake (same allowed/count/reset_ms contract as the real RPC) so
+// these cascade tests exercise providers, not limiter config.
+function installCountingLimiter() {
+  const counts = new Map<string, number>();
+  resetRateLimitStoreForTests();
+  setRateLimiterSupabaseForTests({
+    rpc: async (_fn: string, args: any) => {
+      const key = String(args.p_key);
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return {
+        data: [{ allowed: count <= args.p_max_requests, count, reset_ms: 3600000 }],
+        error: null,
+      };
+    },
+  });
+}
+
 const mockGenerateContent = vi.fn();
 vi.mock('@google/genai', () => ({
   GoogleGenAI: class {
@@ -61,6 +86,7 @@ describe('AI Multi-Provider Engine', () => {
       process.env = { ...originalEnv };
       vi.restoreAllMocks();
       mockGenerateContent.mockReset();
+      installCountingLimiter();
     });
 
     afterEach(() => {
@@ -338,6 +364,7 @@ describe('AI Multi-Provider Engine', () => {
       process.env = { ...originalEnv };
       vi.restoreAllMocks();
       mockGenerateContent.mockReset();
+      installCountingLimiter();
     });
 
     afterEach(() => {

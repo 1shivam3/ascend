@@ -1,6 +1,10 @@
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration (short route;
+// valid on Vercel Hobby). Owner: confirm plan limit in dashboard.
+export const maxDuration = 15;
 export const dynamic = 'force-dynamic';
 
 // Common offline / quick catalog for popular fitness & Indian products
@@ -308,6 +312,122 @@ const COMMON_BARCODES: Record<string, {
 
 import { checkRateLimit } from '@/lib/rate-limit';
 import { rateLimitResponse, redactSecrets } from '@/lib/server-security';
+import { derivePerServing, parseServingGrams } from '@/lib/barcode-scanner';
+import {
+  barcodeCacheGet,
+  barcodeCacheSet,
+  BARCODE_DAILY_UPSTREAM_CAP,
+  BARCODE_FOUND_TTL_MS,
+  BARCODE_NOT_FOUND_TTL_MS,
+} from '@/lib/barcode-cache';
+
+/**
+ * FUNC-75: OFF nutriments are community data — values arrive as
+ * strings, negatives, or physically impossible per-100g amounts
+ * (protein 500 g/100 g). Coerce and clamp like manual entry instead
+ * of crashing on toFixed or passing junk through.
+ */
+function num(v: unknown): number | undefined {
+  const n = typeof v === 'string' ? parseFloat(v) : (v as number);
+  return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
+}
+function clampMacro100(v: number | undefined): number {
+  return Math.min(100, Math.max(0, Number((v ?? 0).toFixed(1))));
+}
+function clampCalories100(v: number | undefined): number {
+  return Math.min(1000, Math.max(0, Math.round(v ?? 0)));
+}
+
+/**
+ * P2-S7: upstream OFF JSON was parsed unbounded (res.json()) and
+ * name/brand/servingSize passed through unclamped; a huge
+ * serving_quantity scaled per-serving macros without limit. Cap the
+ * upstream read, clamp every passthrough string, and bound serving
+ * grams + per-serving values to physically sane maxima.
+ */
+const MAX_UPSTREAM_BYTES = 1024 * 1024; // OFF product JSON is far smaller
+const MAX_SERVING_GRAMS = 5000;
+const MAX_SERVING_CALORIES = 10000;
+const MAX_SERVING_MACRO_G = 1000;
+
+async function readUpstreamJsonCapped(res: Response): Promise<any> {
+  const stream = (res as unknown as { body?: ReadableStream<Uint8Array> | null }).body;
+  if (!stream || typeof stream.getReader !== 'function') {
+    if (typeof res.text === 'function') {
+      const text = await res.text();
+      if (text.length > MAX_UPSTREAM_BYTES) throw new Error('upstream body too large');
+      return JSON.parse(text);
+    }
+    // Test doubles only: a real fetch Response always has body/text.
+    return res.json();
+  }
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > MAX_UPSTREAM_BYTES) {
+          await reader.cancel().catch(() => {});
+          throw new Error('upstream body too large');
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // Already cancelled or released.
+    }
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(merged));
+}
+
+function clampText(v: unknown, max: number): string | undefined {
+  return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
+}
+
+function clampServingGrams(v: number | undefined): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return undefined;
+  return Math.min(MAX_SERVING_GRAMS, v);
+}
+
+function clampServingCalories(v: number): number {
+  return Math.min(MAX_SERVING_CALORIES, Math.max(0, Math.round(v || 0)));
+}
+
+function clampServingMacro(v: number): number {
+  return Math.min(MAX_SERVING_MACRO_G, Math.max(0, Number((v || 0).toFixed(1))));
+}
+
+
+
+/** P3-H5: cache (when ttlMs > 0) + public Cache-Control; degraded = no-store. */
+function barcodeJson(
+  code: string,
+  payload: Record<string, unknown>,
+  ttlMs: number,
+): NextResponse {
+  barcodeCacheSet(code, payload, ttlMs);
+  return NextResponse.json(payload, {
+    headers: {
+      'Cache-Control':
+        ttlMs > 0
+          ? `public, s-maxage=${Math.floor(ttlMs / 1000)}, stale-while-revalidate=3600`
+          : 'no-store',
+    },
+  });
+}
 
 export async function GET(req: Request) {
   // 1. Rate limiting: 60 barcode lookups per minute per client IP
@@ -344,12 +464,41 @@ export async function GET(req: Request) {
         servingSize: match.servingSize,
         servingQuantity: match.servingQuantity,
         per100g: match.per100g,
+        // FUNC-30: catalog serving was returned without perServing,
+        // so the modal defaulted whey to 100 g instead of 1 scoop.
+        perServing: derivePerServing(match.per100g, match.servingQuantity),
       });
     }
 
+    // 1b. P3-H5: warm-instance cache — repeat lookups cost no
+    // upstream fetch and don't count against the daily cap.
+    const cached = barcodeCacheGet(code);
+    if (cached) {
+      return NextResponse.json(cached, {
+        headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=3600' },
+      });
+    }
+
+    // 1c. P3-H5: daily per-IP cap on upstream (OFF) lookups.
+    const dailyLimit = await checkRateLimit(req, {
+      windowMs: 24 * 60 * 60 * 1000,
+      maxRequests: BARCODE_DAILY_UPSTREAM_CAP,
+      keyPrefix: 'barcode-daily',
+    });
+    if (!dailyLimit.success) {
+      return rateLimitResponse(dailyLimit.resetMs);
+    }
+
     // 2. Query Open Food Facts API v2
+    // REL-16: one shared 6s budget across v2+v0 (was 4s+4s), and
+    // upstream failure is reported as degraded, not "not found".
+    const offDeadline = Date.now() + 6000;
+    let upstreamFailed = false;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6500);
+    const timeoutId = setTimeout(
+      () => controller.abort(),
+      Math.max(500, Math.min(4000, offDeadline - Date.now())),
+    );
 
     try {
       const offUrl = `https://world.openfoodfacts.org/api/v2/product/${code}.json`;
@@ -361,98 +510,114 @@ export async function GET(req: Request) {
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
+      if (!res.ok && res.status >= 500) upstreamFailed = true;
 
       if (res.ok) {
-        const data = await res.json();
+        const data = await readUpstreamJsonCapped(res);
         if (data.status === 1 && data.product) {
           const p = data.product;
           const n = p.nutriments || {};
 
-          const name = (
-            p.product_name ||
-            p.product_name_en ||
-            (p.brands ? `${p.brands} Product` : `Product (${code})`)
-          ).trim();
-          const brand = p.brands ? p.brands.trim() : undefined;
+          const brand = clampText(p.brands, 200);
+          const name =
+            clampText(p.product_name, 200) ||
+            clampText(p.product_name_en, 200) ||
+            (brand ? `${brand} Product` : `Product (${code})`);
 
-          const kcal100 = Math.round(
-            n['energy-kcal_100g'] ??
-            n['energy-kcal'] ??
-            (n['energy_100g'] ? n['energy_100g'] / 4.184 : 0)
+          const kcal100 = clampCalories100(
+            num(n['energy-kcal_100g']) ??
+            num(n['energy-kcal']) ??
+            (num(n['energy_100g']) ? num(n['energy_100g'])! / 4.184 : 0)
           );
-          const prot100 = Number((n['proteins_100g'] ?? n['proteins'] ?? 0).toFixed(1));
-          const carbs100 = Number((n['carbohydrates_100g'] ?? n['carbohydrates'] ?? 0).toFixed(1));
-          const fat100 = Number((n['fat_100g'] ?? n['fat'] ?? 0).toFixed(1));
+          const prot100 = clampMacro100(num(n['proteins_100g']) ?? num(n['proteins']));
+          const carbs100 = clampMacro100(num(n['carbohydrates_100g']) ?? num(n['carbohydrates']));
+          const fat100 = clampMacro100(num(n['fat_100g']) ?? num(n['fat']));
           // Sugar was fetched and silently dropped — it matters (diabetes,
           // added-sugar awareness), so pass it through when OFF provides it.
           // Fall back to the unsuffixed field like the other macros do:
           // products that report only `sugars` used to lose it entirely.
-          const sugarRaw = n['sugars_100g'] ?? n['sugars'];
-          const sugar100 = sugarRaw !== undefined ? Number(sugarRaw.toFixed(1)) : undefined;
+          const sugarRaw = num(n['sugars_100g']) ?? num(n['sugars']);
+          const sugar100 = sugarRaw !== undefined ? clampMacro100(sugarRaw) : undefined;
 
           // Serving size in grams, for deriving per-serving values OFF
           // didn't provide (below).
-          const servingG =
-            typeof p.serving_quantity === 'number' && p.serving_quantity > 0
+          const servingG = clampServingGrams(
+            (typeof p.serving_quantity === 'number' && p.serving_quantity > 0
               ? p.serving_quantity
-              : (() => {
-                  const m = String(p.serving_size ?? '').match(/([\d.]+)\s*g\b/);
-                  const v = m ? parseFloat(m[1]) : NaN;
-                  return Number.isFinite(v) && v > 0 ? v : undefined;
-                })();
+              : undefined) ?? parseServingGrams(p.serving_size),
+          );
           const scale100 = (v100: number) =>
             servingG ? Number(((v100 * servingG) / 100).toFixed(1)) : 0;
 
           let perServing = undefined;
-          if (n['energy-kcal_serving'] !== undefined || n['proteins_serving'] !== undefined) {
+          if (num(n['energy-kcal_serving']) !== undefined || num(n['proteins_serving']) !== undefined) {
             // Fill any macro OFF left out from the per-100g values instead
             // of reporting a hard zero (a whey with only energy-kcal_serving
             // used to scan as 0 g protein per serving).
-            const sugarServRaw = n['sugars_serving'] ?? (sugar100 !== undefined ? (sugar100 * (servingG ?? 0)) / 100 : undefined);
+            const sugarServRaw = num(n['sugars_serving']) ?? (sugar100 !== undefined ? (sugar100 * (servingG ?? 0)) / 100 : undefined);
             perServing = {
-              calories: Math.round(
-                n['energy-kcal_serving'] ??
-                (n['energy_serving'] ? n['energy_serving'] / 4.184 : 0)
-              ) || (servingG ? Math.round((kcal100 * servingG) / 100) : 0),
-              proteinG: Number((n['proteins_serving'] ?? scale100(prot100)).toFixed(1)),
-              carbsG: Number((n['carbohydrates_serving'] ?? scale100(carbs100)).toFixed(1)),
-              fatG: Number((n['fat_serving'] ?? scale100(fat100)).toFixed(1)),
-              ...(sugarServRaw !== undefined && (n['sugars_serving'] !== undefined || servingG)
-                ? { sugarG: Number(sugarServRaw.toFixed(1)) }
+              calories: clampServingCalories(
+                Math.round(
+                  num(n['energy-kcal_serving']) ??
+                  (num(n['energy_serving']) ? num(n['energy_serving'])! / 4.184 : 0)
+                ) || (servingG ? Math.round((kcal100 * servingG) / 100) : 0),
+              ),
+              proteinG: clampServingMacro(num(n['proteins_serving']) ?? scale100(prot100)),
+              carbsG: clampServingMacro(num(n['carbohydrates_serving']) ?? scale100(carbs100)),
+              fatG: clampServingMacro(num(n['fat_serving']) ?? scale100(fat100)),
+              ...(sugarServRaw !== undefined && (num(n['sugars_serving']) !== undefined || servingG)
+                ? { sugarG: clampServingMacro(sugarServRaw) }
                 : {}),
             };
           }
 
-          return NextResponse.json({
+          return barcodeJson(code, {
             found: true,
             source: 'open_food_facts',
             barcode: code,
             name,
             brand,
-            servingSize: p.serving_size,
-            servingQuantity: p.serving_quantity,
+            servingSize: clampText(p.serving_size, 100),
+            servingQuantity: servingG,
             per100g: {
-              calories: Math.max(0, kcal100),
-              proteinG: Math.max(0, prot100),
-              carbsG: Math.max(0, carbs100),
-              fatG: Math.max(0, fat100),
-              ...(sugar100 !== undefined ? { sugarG: Math.max(0, sugar100) } : {}),
+              calories: kcal100,
+              proteinG: prot100,
+              carbsG: carbs100,
+              fatG: fat100,
+              ...(sugar100 !== undefined ? { sugarG: sugar100 } : {}),
             },
-            perServing,
-          });
+            // FUNC-30: serving_quantity known but no *_serving
+            // nutriments used to mean no perServing and a 100 g default.
+            perServing:
+              perServing ??
+              derivePerServing(
+                {
+                  calories: kcal100,
+                  proteinG: prot100,
+                  carbsG: carbs100,
+                  fatG: fat100,
+                  ...(sugar100 !== undefined ? { sugarG: sugar100 } : {}),
+                },
+                servingG
+              ),
+          }, BARCODE_FOUND_TTL_MS);
         }
       }
     } catch (fetchErr) {
+      upstreamFailed = true;
       console.warn('Open Food Facts v2 query failed or timed out:', fetchErr);
     }
 
     // 3. Fallback: Open Food Facts v0 API endpoint
-    // Gauntlet SEC-12: the v2 fetch above has a 6.5s abort timeout but
+    // Gauntlet SEC-12: the v2 fetch above has a 4s abort timeout but
     // this fallback had none — a stalled v0 hung the route indefinitely.
     let v0TimeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
       const v0Controller = new AbortController();
-      v0TimeoutId = setTimeout(() => v0Controller.abort(), 6500);
+      v0TimeoutId = setTimeout(
+        () => v0Controller.abort(),
+        Math.max(500, offDeadline - Date.now()),
+      );
       const v0Res = await fetch(`https://world.openfoodfacts.org/api/v0/product/${code}.json`, {
         headers: {
           'User-Agent': 'ASCEND-StrengthTracker/2.0 (web@ascend.app)',
@@ -460,45 +625,73 @@ export async function GET(req: Request) {
         },
         signal: v0Controller.signal,
       });
+      if (!v0Res.ok && v0Res.status >= 500) upstreamFailed = true;
       if (v0Res.ok) {
-        const v0Data = await v0Res.json();
+        const v0Data = await readUpstreamJsonCapped(v0Res);
         if (v0Data.status === 1 && v0Data.product) {
           const p = v0Data.product;
           const n = p.nutriments || {};
-          const name = (p.product_name || p.product_name_en || `Item ${code}`).trim();
-          const kcal100 = Math.round(n['energy-kcal_100g'] ?? n['energy-kcal'] ?? (n['energy_100g'] ? n['energy_100g'] / 4.184 : 0));
-          const v0SugarRaw = n['sugars_100g'] ?? n['sugars'];
-          return NextResponse.json({
+          const name =
+            clampText(p.product_name, 200) ||
+            clampText(p.product_name_en, 200) ||
+            `Item ${code}`;
+          const kcal100 = clampCalories100(
+            num(n['energy-kcal_100g']) ??
+            num(n['energy-kcal']) ??
+            (num(n['energy_100g']) ? num(n['energy_100g'])! / 4.184 : 0)
+          );
+          const v0SugarRaw = num(n['sugars_100g']) ?? num(n['sugars']);
+          const v0Per100g = {
+            calories: kcal100,
+            proteinG: clampMacro100(num(n['proteins_100g']) ?? num(n['proteins'])),
+            carbsG: clampMacro100(num(n['carbohydrates_100g']) ?? num(n['carbohydrates'])),
+            fatG: clampMacro100(num(n['fat_100g']) ?? num(n['fat'])),
+            ...(v0SugarRaw !== undefined ? { sugarG: clampMacro100(v0SugarRaw) } : {}),
+          };
+          const v0ServingG = clampServingGrams(
+            (typeof p.serving_quantity === 'number' && p.serving_quantity > 0
+              ? p.serving_quantity
+              : undefined) ?? parseServingGrams(p.serving_size),
+          );
+          return barcodeJson(code, {
             found: true,
             source: 'open_food_facts_v0',
             barcode: code,
             name,
-            brand: p.brands,
-            per100g: {
-              calories: Math.max(0, kcal100),
-              proteinG: Number((n['proteins_100g'] ?? n['proteins'] ?? 0).toFixed(1)),
-              carbsG: Number((n['carbohydrates_100g'] ?? n['carbohydrates'] ?? 0).toFixed(1)),
-              fatG: Number((n['fat_100g'] ?? n['fat'] ?? 0).toFixed(1)),
-              ...(v0SugarRaw !== undefined
-                ? { sugarG: Number(Number(v0SugarRaw).toFixed(1)) }
-                : {}),
-            },
-          });
+            brand: clampText(p.brands, 200),
+            servingSize: clampText(p.serving_size, 100),
+            servingQuantity: v0ServingG,
+            per100g: v0Per100g,
+            perServing: derivePerServing(v0Per100g, v0ServingG),
+          }, BARCODE_FOUND_TTL_MS);
         }
       }
-    } catch {} finally {
+    } catch {
+      upstreamFailed = true;
+    } finally {
       if (v0TimeoutId) clearTimeout(v0TimeoutId);
     }
 
-    // Not found in any database
-    return NextResponse.json({
-      found: false,
-      barcode: code,
-      message: 'Product not found in Open Food Facts or local databases.',
-    });
+    // Not found in any database — or upstream failed (REL-16):
+    // degraded tells the client "lookup unavailable, try again"
+    // instead of presenting the new-barcode form for a real product.
+    // P3-H5: cache genuine not-founds briefly; degraded (upstream
+    // failure) is never cached so recovery is immediate.
+    return barcodeJson(
+      code,
+      {
+        found: false,
+        ...(upstreamFailed ? { degraded: true } : {}),
+        barcode: code,
+        message: upstreamFailed
+          ? 'Barcode lookup is temporarily unavailable. Please try again.'
+          : 'Product not found in Open Food Facts or local databases.',
+      },
+      upstreamFailed ? 0 : BARCODE_NOT_FOUND_TTL_MS,
+    );
   } catch (err: any) {
     const rawMsg = err?.message || 'Error looking up barcode.';
-    console.error('Barcode API route error:', redactSecrets(rawMsg));
+    reportServerError(req, '/api/barcode', err); // REL-5
     return NextResponse.json(
       { error: 'SERVER_ERROR', message: 'Error looking up barcode. Please try again later.' },
       { status: 500 }

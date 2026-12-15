@@ -165,6 +165,11 @@ describe('§6 pull stamps provenance', () => {
       workouts: [{ id: 'w1', name: 'W', date: '2026-11-01', exercises: [] } as any],
     });
     await syncEngine.triggerSyncNow();
+    // P3-N5: guest data + cloud data gates for the merge choice
+    // first (no intent window); resolving 'merge' runs the pull
+    // that rebuilds/links the profile.
+    expect(syncEngine.getStatus().pendingMergeChoice).toBe(true);
+    await syncEngine.resolveMergeChoice('merge');
     const profile = useStore.getState().profile as any;
     expect(profile.id).toBe('uid-b');
     expect(profile.createdByUid).toBe('uid-b');

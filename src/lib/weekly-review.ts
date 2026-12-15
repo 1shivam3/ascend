@@ -33,7 +33,7 @@ import type {
   WorkoutEntry,
   WorkoutSet,
 } from './types';
-import { getMondayOfWeek, parseLocalDate, formatVolume } from './formatters';
+import { getMondayOfWeek, parseLocalDate, formatVolume, normalizeDateToLocalDay } from './formatters';
 import { getExerciseMuscle, getExerciseSecondaryMuscles } from './exercise-library';
 import { calculateOneRepMax } from './strength-standards';
 import { canonicalizeExerciseName } from './workout-outcome-evidence';
@@ -173,7 +173,9 @@ function weekdayOf(dateStr: string): DayOfWeek {
 }
 
 function inWeek(dateStr: string, monday: string): boolean {
-  return dateStr >= monday && dateStr <= addDaysStr(monday, 6);
+  // FUNC-60: compare LOCAL days — ISO timestamps normalize first.
+  const day = normalizeDateToLocalDay(dateStr || '');
+  return day >= monday && day <= addDaysStr(monday, 6);
 }
 
 function round1(n: number): number {
@@ -256,11 +258,34 @@ export function buildWeeklyReview(input: WeeklyReviewInput): WeeklyReview {
   // preserved exactly — a configured day that is not a rest day
   // counts (including unassigned days; narrowing that is a separate
   // product decision, not part of the representation change).
-  const scheduledDays = WEEKDAYS.filter(
-    (d) => weeklySchedule[d] && dayPlanRef(weeklySchedule[d]).kind !== 'rest'
+  // FUNC-60: a day scheduled with a plan that no longer exists is
+  // not a planned session — counting deleted plans manufactured
+  // missed days. (Unassigned non-rest days keep the historical
+  // predicate; only dangling plan refs are dropped.)
+  // Legacy rows carry the plan NAME in the id field — both resolve.
+  const livePlanIds = new Set(
+    (input.plannedWorkouts ?? []).flatMap((p) => [p.id, p.name])
   );
+  const scheduledDays = WEEKDAYS.filter((d) => {
+    if (!weeklySchedule[d]) return false;
+    const ref = dayPlanRef(weeklySchedule[d]);
+    if (ref.kind === 'rest') return false;
+    if (ref.kind === 'plan' && !livePlanIds.has(ref.planId)) return false;
+    return true;
+  });
+  // FUNC-60: a zero-set shell row is not a trained day (a logged run
+  // counts — it carries no sets).
   const trainedDays = new Set(
-    workouts.filter((w) => inWeek(w.date, monday)).map((w) => weekdayOf(w.date))
+    workouts
+      .filter(
+        (w) =>
+          inWeek(normalizeDateToLocalDay(w.date), monday) &&
+          (w.kind === 'run' ||
+            (w.exercises ?? []).some((ex) =>
+              (ex.sets ?? []).some((s) => isSetCompleted(s))
+            ))
+      )
+      .map((w) => weekdayOf(normalizeDateToLocalDay(w.date)))
   );
   // UI-1b-02 (cold-start eligibility): a scheduled day may only be
   // scored — planned, completed, or missed — when it fell on or after
@@ -373,8 +398,10 @@ export function buildWeeklyReview(input: WeeklyReviewInput): WeeklyReview {
   // plateau proposals applied in the window).
   const coachLines: string[] = [];
   const coachLinesI18n: (LocalizedSentence | null)[] = [];
+  // FUNC-60: createdAt is an ISO timestamp — slicing its UTC date
+  // put early-morning IST decisions in the previous week. Local day.
   const weekDecisions = input.policyRecords.filter((r) =>
-    inWeek((r.createdAt || '').slice(0, 10), monday)
+    inWeek(normalizeDateToLocalDay(r.createdAt || ''), monday)
   );
   const progressions = weekDecisions.filter(
     (r) => r.ruleId === 'LOAD-PROG-01' || r.ruleId === 'REP-PROG-01'

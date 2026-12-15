@@ -74,8 +74,10 @@ export function dedupeBodyMetricsByDate<T extends { id: string; date?: string; u
       bestByDate.set(r.date, r);
       continue;
     }
-    const curTs = cur.updatedAt ? Date.parse(cur.updatedAt) || 0 : 0;
-    const rTs = r.updatedAt ? Date.parse(r.updatedAt) || 0 : 0;
+    // P3-C3: a far-future stamp is untrusted ordering evidence
+    // (parseEditStamp) — it reads as oldest here, never as newest.
+    const curTs = parseEditStamp(cur.updatedAt) ?? 0;
+    const rTs = parseEditStamp(r.updatedAt) ?? 0;
     if (rTs > curTs) bestByDate.set(r.date, r);
   }
   const keep = new Set(Array.from(bestByDate.values()).map((r) => r.id));
@@ -131,10 +133,11 @@ export interface PullSliceInput {
  *   is the merge base. Slices with no remote-only addition are omitted
  *   (returning them would rewrite identical content with new array
  *   references and fire persist/subscribers for nothing).
- * - Replace branch (cross-account switch): server rows still win, but
- *   rows the user deleted locally (fresh tombstones) are filtered out
- *   instead of resurrected. Server-side cleanup of those rows happens
- *   on the next push, which is unchanged behaviour for this branch.
+ * - Replace branch (cross-account switch): server rows win as-is.
+ *   P3-N3: the caller passes NO local tombstones here — they belong
+ *   to the previous account and filtering through them ate the new
+ *   account's deterministic-id rows. The new account's own server
+ *   tombstones apply stamp-gated in the caller's post-pass.
  *
  * The profile update is NOT recomputed here — it carries its own
  * last-write-wins logic; its mid-sync race is guarded at the apply
@@ -312,10 +315,11 @@ export function isLocalProfileNewer(
   localUpdatedAt: string | undefined | null,
   remoteUpdatedAt: string | undefined | null,
 ): boolean {
-  if (!localUpdatedAt || !remoteUpdatedAt) return false;
-  const local = Date.parse(localUpdatedAt);
-  const remote = Date.parse(remoteUpdatedAt);
-  if (Number.isNaN(local) || Number.isNaN(remote)) return false;
+  // P3-C3: far-future stamps are untrusted (parseEditStamp) on
+  // BOTH sides — a skewed clock cannot mint a "newer" profile.
+  const local = parseEditStamp(localUpdatedAt);
+  const remote = parseEditStamp(remoteUpdatedAt);
+  if (local === null || remote === null) return false;
   return local > remote;
 }
 
@@ -385,15 +389,18 @@ export function shouldDropStaleProfileUpdate(args: {
  *   rule — it guards an apply-time race, not a merge, and a false
  *   negative there only defers to the next sync.
  *
- * CLOCK-SKEW ASSUMPTION (§9): "newest" is judged by DEVICE clocks —
- * row stamps are written by whichever device edited the row, so two
- * devices with skewed clocks can pick the wrong winner. Mitigation
- * in place: tombstone deleted_at values are SERVER-stamped (the
- * sync_tombstones DB default), so delete-vs-edit compares one
- * server stamp against one device stamp; fully server-stamped row
- * edits would need a DB trigger on every synced table (migration,
- * not yet proposed). The conflict log below keeps the evidence
- * when a pick loses an edit.
+ * CLOCK-SKEW (P3-C3): "newest" is judged by DEVICE clocks — row
+ * stamps are written by whichever device edited the row. A stamp
+ * more than MAX_CLOCK_SKEW_MS in the future is not credible
+ * ordering evidence and parseEditStamp reads it as MISSING, so a
+ * device set a year ahead cannot win every conflict for a year:
+ * its edits still sync as content (absent-row push, union merge),
+ * they just cannot outrank a credible stamp, and once the clock
+ * is fixed the next honest edit heals the row. Within the skew
+ * allowance a fast clock still wins normally. Fully
+ * server-stamped row edits would need a DB trigger on every
+ * synced table (migration, not yet proposed). The conflict log
+ * below keeps the evidence when a pick loses an edit.
  *
  * KNOWN RESIDUALS (not fixed here, by scope):
  * - Deletion boundary: CLOSED by the sync-convergence pass (S1/S2)
@@ -405,11 +412,33 @@ export function shouldDropStaleProfileUpdate(args: {
  *   (sync.ts: recordSyncConflicts), so a lost edit is diagnosable.
  */
 
-/** Parse an edit stamp to epoch ms, or null when missing/unparseable. */
-export function parseEditStamp(stamp: string | undefined | null): number | null {
+/**
+ * P3-C3: how far ahead of this device's clock a stamp may be and
+ * still count as ordering evidence — the same 5-minute allowance
+ * the draft repair uses (persist-sanitize FUNC-61). Beyond it the
+ * stamp is untrusted, not clamped: clamping a +1yr stamp to
+ * "now" at comparison time would re-clamp it to a fresh "now" on
+ * every later comparison, so it would beat every honest edit
+ * forever. Reading it as missing bounds the damage to the skewed
+ * device's own conflict outcomes (the fail-safe side everywhere
+ * else in sync) and self-heals once its clock is corrected.
+ */
+export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * Parse an edit stamp to epoch ms, or null when missing,
+ * unparseable, or implausibly far in the future (P3-C3).
+ * `nowMs` is injectable for tests; production reads the clock.
+ */
+export function parseEditStamp(
+  stamp: string | undefined | null,
+  nowMs: number = Date.now(),
+): number | null {
   if (!stamp) return null;
   const ms = Date.parse(stamp);
-  return Number.isNaN(ms) ? null : ms;
+  if (Number.isNaN(ms)) return null;
+  if (ms > nowMs + MAX_CLOCK_SKEW_MS) return null;
+  return ms;
 }
 
 /** Pull-side winner for one row present on both sides. */
