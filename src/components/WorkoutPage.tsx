@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
 import { tabListKeyDown } from '@/lib/tab-keyboard';
-import { useStore, shouldAutosaveDraft, isStaleDraft } from '@/lib/store';
+import { useStore, shouldAutosaveDraft, isStaleDraft, draftNeedsReplaceConfirm } from '@/lib/store';
 import { useRestTimer } from '@/lib/use-rest-timer';
 import { resolveDefaultCoachSegment } from '@/lib/coach-session';
 import { renderLocalizedSentence } from '@/lib/coach-i18n';
@@ -122,7 +122,7 @@ import {
 } from '@/lib/workout-schedule';
 import { plural, safeRandomId, getLocalTodayStr, formatLocalDate, parseLocalDate, formatNumber, formatDuration, formatDate, formatDateShort, formatMonthName } from '@/lib/formatters';
 import { calculateWorkoutVolumeKg } from '@/lib/volume';
-import { planPRChangesAfterSetEdit, computeSessionPRMarks, flaggedPRSets, isPRSet, type SessionPRMark } from '@/lib/pr-reevaluation';
+import { computeSessionPRMarks, flaggedPRSets, isPRSet, type SessionPRMark } from '@/lib/pr-reevaluation';
 import { getSessionDuration } from '@/lib/workout-elapsed';
 import { useAppNavigation } from '@/lib/navigation';
 import { kgToLbs, lbsToKg } from '@/lib/units';
@@ -764,29 +764,11 @@ function HistorySetChip({
         ? e
         : { ...e, sets: e.sets.map((s, si) => (si === setIndex ? editedSet : s)) },
     );
+    // FUNC-22: updateWorkout already reconciles derived PRs against
+    // the NEW history. The chip used to ALSO run the set-edit planner
+    // from the pre-update snapshot (stale prs/workouts), double-
+    // applying creates/deletes. One reconciliation path only.
     st.updateWorkout(fresh.id, { exercises: newExercises });
-
-    // PR re-evaluation for this exercise (all blocks of it in the
-    // session, as finish detection sees the whole session).
-    const name = fresh.exercises[exerciseIndex].name;
-    const aggregate = (exs: WorkoutExercise[]) =>
-      exs
-        .filter((e) => e.name.trim().toLowerCase() === name.trim().toLowerCase())
-        .flatMap((e) => e.sets);
-    const plan = planPRChangesAfterSetEdit({
-      exerciseName: name,
-      workoutDate: fresh.date,
-      editedWorkoutId: fresh.id,
-      oldSets: aggregate(oldExercises),
-      newSets: aggregate(newExercises),
-      prs: st.prs,
-      allWorkouts: st.workouts,
-      bodyweightKg: st.profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG,
-      userUnit: st.profile?.unit || 'kg',
-    });
-    if (plan.deleteId) st.deletePR(plan.deleteId);
-    if (plan.update) st.updatePR(plan.update.id, plan.update.fields);
-    if (plan.create) st.addPR({ id: safeRandomId('pr'), ...plan.create });
 
     setIsEditing(false);
     toast.success(t('history.setUpdated'));
@@ -1569,24 +1551,36 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
     toast.success(t('toast.workoutResumed'), t('toast.titleWorkoutRestored'));
   };
 
-  // "Start Workout" on Home saves a fresh draft and navigates here — a draft
-  // created seconds ago with zero completed sets is a session being STARTED,
-  // not resumed. Open it immediately instead of making the user hunt for a
-  // Resume button behind an alarming "IN-PROGRESS DETECTED" banner.
+  // "Start Workout" on Home saves a fresh draft with explicit
+  // autoStart intent and navigates here — open it immediately
+  // instead of making the user hunt for a Resume button behind an
+  // alarming "IN-PROGRESS DETECTED" banner. FUNC-13: intent only,
+  // never an age/no-work heuristic — a just-paused session also
+  // matches "young draft, no completed sets" and must stay paused.
   const autoStartRef = useRef<string | null>(null);
   useEffect(() => {
-    if (activeWorkoutDraft && !isModalOpen && autoStartRef.current !== activeWorkoutDraft.savedAt) {
-      const hasWork = activeWorkoutDraft.exercises.some((e) =>
-        (e.sets || []).some((s) => isSetCompleted(s) || s.status === 'skipped')
-      );
-      const ageMs = Date.now() - new Date(activeWorkoutDraft.savedAt).getTime();
-      if (!hasWork && ageMs < 120000) {
-        autoStartRef.current = activeWorkoutDraft.savedAt;
-        handleResumeWorkout();
-      }
+    if (
+      activeWorkoutDraft?.autoStart &&
+      !isModalOpen &&
+      autoStartRef.current !== activeWorkoutDraft.savedAt
+    ) {
+      autoStartRef.current = activeWorkoutDraft.savedAt;
+      handleResumeWorkout();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeWorkoutDraft, isModalOpen]);
+
+  // FUNC-14: a start action that would replace a draft holding
+  // logged work asks first. The pending action runs only on confirm;
+  // cancelling leaves the draft (and its Resume banner) untouched.
+  const [pendingReplaceStart, setPendingReplaceStart] = useState<(() => void) | null>(null);
+  const guardDraftReplace = (incomingPlanId: string | null, start: () => void) => {
+    if (draftNeedsReplaceConfirm(useStore.getState().activeWorkoutDraft, incomingPlanId)) {
+      setPendingReplaceStart(() => start);
+      return;
+    }
+    start();
+  };
 
   const handleDiscardDraft = () => {
     // UX #1: discarding used to be instant and irreversible — a stray
@@ -1784,6 +1778,10 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
   // ─── Start plan → pre-fill logger ────────────────────────────────────────
 
   const handleStartPlan = (plan: PlannedWorkout) => {
+    guardDraftReplace(plan.id, () => startPlanNow(plan));
+  };
+
+  const startPlanNow = (plan: PlannedWorkout) => {
     setSessionStartTime(Date.now());
     const userPrs = useStore.getState().prs;
     const applications = useStore.getState().policyDecisionApplications || [];
@@ -2078,7 +2076,9 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
       const nameTaken = plannedWorkouts.some(
         (p) => p.name.toLowerCase() === planData.name.toLowerCase()
       );
-      addPlannedWorkout(newPlan);
+      // Creating your own plan schedules it today (explicit intent);
+      // duplicate/save-suggested/import paths do not (FUNC-32).
+      addPlannedWorkout(newPlan, { scheduleToday: true });
       toast.success(nameTaken ? t('toast.planCreatedCopy', { name: planData.name }) : t('toast.planCreated', { name: planData.name }), t('toast.titlePlanCreated'));
     }
     setEditingPlan(null);
@@ -2180,6 +2180,10 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
   // ─── Suggested Workout Handlers ───────────────────────────────────────────
 
   const handleStartSuggestedWorkout = (workoutName: string, suggestedExercises: PlannedExercise[]) => {
+    guardDraftReplace(null, () => startSuggestedWorkoutNow(workoutName, suggestedExercises));
+  };
+
+  const startSuggestedWorkoutNow = (workoutName: string, suggestedExercises: PlannedExercise[]) => {
     setSessionStartTime(Date.now());
     const userPrs = useStore.getState().prs;
     const applications = useStore.getState().policyDecisionApplications || [];
@@ -3047,10 +3051,16 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               const totalSets = completedSetsCount > 0
                 ? completedSetsCount
                 : workout.exercises.reduce((sum, e) => sum + e.sets.length, 0);
-              const performedExercises = workout.exercises.filter(
-                (e) => e.sets.some((s) => isSetCompleted(s) || s.status === 'skipped')
+              // FUNC-22: keep each displayed exercise's index in the
+              // UNFILTERED array — a set edit must write the exercise
+              // the user tapped, not whichever sits at the filtered
+              // position.
+              const exercisePairs = workout.exercises.map((ex, exerciseIndex) => ({ ex, exerciseIndex }));
+              const performedPairs = exercisePairs.filter(
+                ({ ex }) => ex.sets.some((s) => isSetCompleted(s) || s.status === 'skipped')
               );
-              const displayExercises = performedExercises.length > 0 ? performedExercises : workout.exercises;
+              const displayPairs = performedPairs.length > 0 ? performedPairs : exercisePairs;
+              const displayExercises = displayPairs.map((p) => p.ex);
               // Audit phase 5, task 5.1(h): the collapsed row leads
               // with the workout's own title and carries volume +
               // duration — previously it showed only the date and an
@@ -3091,7 +3101,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
                   {isExpanded && (
                     <div className="mt-4 flex flex-col gap-3 border-t border-border pt-4">
                       {workout.kind === 'run' && <RunDistanceRow workout={workout} />}
-                      {displayExercises.map((ex, i) => {
+                      {displayPairs.map(({ ex, exerciseIndex: i }) => {
                         const effortSummary = ex.sets.some((s) => s.rpe !== undefined)
                           ? calculateSetEffortDrift(ex.sets)
                           : null;
@@ -3412,6 +3422,26 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
         cancelText={t('train.keepDraft')}
         variant="danger"
         icon="trash"
+      />
+
+      {/* ── Replace In-Progress Draft Confirmation (FUNC-14) ─────────── */}
+      <ConfirmationModal
+        isOpen={!!pendingReplaceStart}
+        onClose={() => setPendingReplaceStart(null)}
+        onConfirm={() => {
+          const start = pendingReplaceStart;
+          setPendingReplaceStart(null);
+          // The user chose discard: clear the old draft now so
+          // cancelling the new session cannot resurrect it.
+          clearWorkoutDraft();
+          start?.();
+        }}
+        title={t('train.replaceDraftTitle')}
+        message={t('train.replaceDraftMsg')}
+        confirmText={t('train.replaceDraftConfirm')}
+        cancelText={t('train.keepDraft')}
+        variant="danger"
+        icon="alert"
       />
 
       {/* ── First-plan progressive prompt (simplified onboarding) ──────── */}

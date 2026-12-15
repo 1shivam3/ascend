@@ -79,12 +79,15 @@ Common Hinglish speech patterns:
 - "5 rep 80 kg" -> Weight: 80, Reps: 5
 - "assi pe paanch" -> Weight: 80, Reps: 5
 - "bodyweight 10 rep" -> Weight: 0, Reps: 10
+- "225 lbs pe 5" -> Weight: 225, Unit: "lbs", Reps: 5 (kilo/kg -> "kg"; pound/lbs -> "lbs")
 - Current active exercise context is "${fallbackExercise}". Default unit is "${userUnit}".
+- "unit" is the unit the weight was SPOKEN in; use null when no unit was spoken. Never convert the weight yourself.
 
 Respond with ONLY raw JSON matching this schema:
 {
   "exerciseName": string or null,
   "weight": number,
+  "unit": "kg" or "lbs" or null,
   "reps": number,
   "rpe": number or null,
   "setIndex": number or null
@@ -125,7 +128,12 @@ Respond with ONLY raw JSON matching this schema:
     // result on a 4-second hands-free timer, so an unclamped hallucination
     // (99999 kg, RPE 999) would land in the log — and in PR/e1RM math —
     // unless the user cancels in time.
-    const maxWeight = userUnit === 'lbs' ? Math.ceil(kgToLbs(MAX_PR_WEIGHT_KG)) : MAX_PR_WEIGHT_KG;
+    // FUNC-15: carry the spoken unit through. Invalid/absent unit
+    // falls back to the profile default; the weight clamp ceiling is
+    // in the SPOKEN unit so a legit 600 lbs is not clamped as 600 kg.
+    const unit: 'kg' | 'lbs' =
+      parsed.unit === 'kg' || parsed.unit === 'lbs' ? parsed.unit : userUnit;
+    const maxWeight = unit === 'lbs' ? Math.ceil(kgToLbs(MAX_PR_WEIGHT_KG)) : MAX_PR_WEIGHT_KG;
     const clampNum = (v: unknown, min: number, max: number): number | undefined => {
       if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
       return Math.min(max, Math.max(min, v));
@@ -145,6 +153,7 @@ Respond with ONLY raw JSON matching this schema:
       result: {
         exerciseName: parsed.exerciseName || fallbackExercise,
         weight,
+        unit,
         reps,
         rpe,
         setIndex,

@@ -107,6 +107,7 @@ export default function PostWorkoutTakeModal({
           weight: parseFloat(String(s.weight)) || 0,
           reps: parseInt(String(s.reps), 10) || 0,
           rpe: typeof s.rpe === 'number' ? s.rpe : undefined,
+          isWarmup: !!(s as any).isWarmup,
           unit: (s.unit as 'kg' | 'lbs') || store.profile?.unit || 'kg',
         }));
       const canonicalTarget =

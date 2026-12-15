@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
 import { DecodedProgram, findDuplicateProgram } from '@/lib/program-sharing';
 import { useStore } from '@/lib/store';
-import { PlannedWorkout } from '@/lib/types';
+import { PlannedWorkout, dayPlanRef } from '@/lib/types';
+import { getTodayDayOfWeek } from '@/lib/workout-schedule';
+import ConfirmationModal from '@/components/ConfirmationModal';
 import { Download, Play, X, User, Dumbbell, Sparkles } from 'lucide-react';
 import { useToast } from './ui/Toast';
 import { useTranslation } from '@/lib/i18n';
@@ -25,6 +27,7 @@ export default function ImportProgramModal({
   const modalRef = useRef<HTMLDivElement>(null);
   const { dialogProps } = useModalA11y(modalRef, isOpen, onClose);
   const addPlannedWorkout = useStore((state) => state.addPlannedWorkout);
+  const [isReplaceConfirmOpen, setIsReplaceConfirmOpen] = useState(false);
   const { t } = useTranslation();
   const toast = useToast();
 
@@ -58,11 +61,33 @@ export default function ImportProgramModal({
     onClose();
   };
 
+  // FUNC-32: import-and-start schedules the imported plan today —
+  // when today already has a different scheduled workout, that
+  // replacement is confirmed explicitly, naming both plans.
+  const todayScheduledPlanName = (): string | null => {
+    const st = useStore.getState();
+    const sched = st.weeklySchedule?.[getTodayDayOfWeek()];
+    if (!sched) return null;
+    const ref = dayPlanRef(sched);
+    if (ref.kind !== 'plan') return null;
+    const current = (st.plannedWorkouts || []).find((p) => p.id === ref.planId);
+    if (!current || current.name.trim().toLowerCase() === program.name.trim().toLowerCase()) return null;
+    return sched.customTitle || current.name;
+  };
+
   const handleImportAndStart = () => {
+    if (todayScheduledPlanName()) {
+      setIsReplaceConfirmOpen(true);
+      return;
+    }
+    importAndStartNow();
+  };
+
+  const importAndStartNow = () => {
     let planToStart = existingDuplicate();
     if (!planToStart) {
       planToStart = createPlanObject();
-      addPlannedWorkout(planToStart);
+      addPlannedWorkout(planToStart, { scheduleToday: true });
     }
     toast.success(t('import.startedMsg', { name: program.name }), t('import.startedTitle'));
     onClose();
@@ -72,6 +97,7 @@ export default function ImportProgramModal({
   };
 
   return (
+    <>
     <div ref={modalRef} {...dialogProps} className="modal-overlay" onClick={onClose}>
       <div
         className="modal-content max-w-md w-full p-5 space-y-4"
@@ -177,5 +203,23 @@ export default function ImportProgramModal({
         </div>
       </div>
     </div>
+    <ConfirmationModal
+      isOpen={isReplaceConfirmOpen}
+      onClose={() => setIsReplaceConfirmOpen(false)}
+      onConfirm={() => {
+        setIsReplaceConfirmOpen(false);
+        importAndStartNow();
+      }}
+      title={t('import.replaceTodayTitle')}
+      message={t('import.replaceTodayMsg', {
+        current: todayScheduledPlanName() || '',
+        next: program.name,
+      })}
+      confirmText={t('import.replaceTodayConfirm')}
+      cancelText={t('train.keepDraft')}
+      variant="warning"
+      icon="alert"
+    />
+    </>
   );
 }

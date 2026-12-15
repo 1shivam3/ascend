@@ -38,6 +38,7 @@ import { DEFAULT_BODYWEIGHT_KG } from './defaults';
 import { isSetCompleted } from './types';
 import type { PersonalRecord, Unit, WorkoutEntry, WorkoutSet } from './types';
 import { kgToLbs, lbsToKg } from './units';
+import { normalizeDateToLocalDay } from './formatters';
 
 export interface SessionTopSet {
   weightKg: number;
@@ -83,9 +84,22 @@ export function computeSessionBest(
   sets: WorkoutSet[],
   historyWorkouts: WorkoutEntry[],
   bodyweightKg: number,
+  sessionDate?: string,
 ): SessionBest {
   const isBW = isBodyweightExercise(exerciseName);
   const userBW = bodyweightKg || DEFAULT_BODYWEIGHT_KG;
+  // FUNC-21: rep-PR comparison is against PAST sessions only. A
+  // later session beating the rep count must not retroactively
+  // erase this session's PR. Callers that replay in date order pass
+  // strictly-earlier sessions; the date filter here is the guard for
+  // every other caller. Same-day sessions are excluded by the strict
+  // comparison — replay order is the same-day tie-break.
+  const sessionDay = sessionDate ? normalizeDateToLocalDay(sessionDate) : null;
+  const pastHistory = sessionDay
+    ? (historyWorkouts || []).filter(
+        (w) => normalizeDateToLocalDay(w.date) < sessionDay,
+      )
+    : historyWorkouts || [];
   let topSet: SessionTopSet | null = null;
   let bestRepPR: SessionRepPR | null = null;
 
@@ -104,7 +118,7 @@ export function computeSessionBest(
     }
 
     let maxPrevRepsAtWeight = 0;
-    for (const pastWk of historyWorkouts || []) {
+    for (const pastWk of pastHistory) {
       for (const pastEx of pastWk.exercises || []) {
         if (pastEx.name.toLowerCase() !== exerciseName.toLowerCase()) continue;
         for (const pastSet of pastEx.sets || []) {
@@ -265,17 +279,22 @@ export function planPRChangesAfterSetEdit(args: {
   userUnit: Unit;
 }): PRChangePlan {
   const { exerciseName, workoutDate, editedWorkoutId, oldSets, newSets, prs, allWorkouts, bodyweightKg, userUnit } = args;
-  const history = (allWorkouts || []).filter((w) => w.id !== editedWorkoutId);
+  // FUNC-21: strictly-past history only (see computeSessionBest).
+  const history = (allWorkouts || []).filter(
+    (w) =>
+      w.id !== editedWorkoutId &&
+      normalizeDateToLocalDay(w.date) < normalizeDateToLocalDay(workoutDate),
+  );
 
-  const oldBest = computeSessionBest(exerciseName, oldSets, history, bodyweightKg);
+  const oldBest = computeSessionBest(exerciseName, oldSets, history, bodyweightKg, workoutDate);
   const attributable = findAttributablePR(prs, exerciseName, workoutDate, oldBest);
 
   const otherRecords = (prs || []).filter(
     (pr) => pr.exercise.trim().toLowerCase() === exerciseName.trim().toLowerCase() && pr.id !== attributable?.id,
   );
-  const priorBest1RMKg = otherRecords.length > 0 ? Math.max(...otherRecords.map((p) => p.oneRepMax || 0)) : 0;
+  const priorBest1RMKg = otherRecords.reduce((m, p) => (Number.isFinite(p.oneRepMax) ? Math.max(m, p.oneRepMax) : m), 0);
 
-  const newBest = computeSessionBest(exerciseName, newSets, history, bodyweightKg);
+  const newBest = computeSessionBest(exerciseName, newSets, history, bodyweightKg, workoutDate);
   const newOutcome = gateSessionOutcome(newBest, priorBest1RMKg);
   const isFirstExposure = otherRecords.length === 0;
 
@@ -491,15 +510,19 @@ export function replayExerciseOutcomes(args: {
 
   const outcomes: ReplayOutcome[] = [];
   let runningBestKg = 0;
-  for (const { w } of sessions) {
+  for (let sessionIdx = 0; sessionIdx < sessions.length; sessionIdx++) {
+    const { w } = sessions[sessionIdx];
     const ownedBestByThen = owned
       .filter((pr) => pr.date <= w.date)
-      .reduce((m, pr) => Math.max(m, pr.oneRepMax || 0), 0);
+      .reduce((m, pr) => (Number.isFinite(pr.oneRepMax) ? Math.max(m, pr.oneRepMax) : m), 0);
     const gateBestKg = Math.max(runningBestKg, ownedBestByThen);
     const sets = (w.exercises || [])
       .filter((e) => e.name.trim().toLowerCase() === key)
       .flatMap((e) => e.sets || []);
-    const history = (allWorkouts || []).filter((other) => other.id !== w.id);
+    // FUNC-21: strictly-earlier sessions only — a later session
+    // beating the rep count must not erase this session's rep PR.
+    // Same-day tie-break is replay (history) order.
+    const history = sessions.slice(0, sessionIdx).map((s) => s.w);
     const best = computeSessionBest(exerciseName, sets, history, bodyweightKg);
     const outcome = gateSessionOutcome(best, gateBestKg);
     if (outcome) {

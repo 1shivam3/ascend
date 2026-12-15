@@ -12,6 +12,7 @@ import {
   ATHLETE_GOAL_CONFIGS,
   DEFAULT_GOALS,
   isSetCompleted,
+  isActiveSetCompleted,
 } from './types';
 import { getLocalTodayStr } from './formatters';
 import {
@@ -22,7 +23,7 @@ import {
   isBodyweightExercise,
   isDumbbellExercise,
 } from './strength-standards';
-import { kgToLbs, lbsToKg } from './units';
+import { kgToLbs, lbsToKg, convertWeight } from './units';
 
 /**
  * Calculates within-session effort drift and rep drop across comparable working sets.
@@ -261,10 +262,23 @@ export function generateTrainingDecision(
 
   // ── CASE A: Exceeded Target RPE / Elevated Effort Drift ─────────────────────
   if (effort.hasEffortSpike || effort.averageRpe >= 9.2) {
-    const reductionKg = Math.max(increment, Math.round((lastWeight * 0.035) / increment) * increment);
-    const safeWeight = Math.max(userUnit === 'kg' ? 20 : 45, lastWeight - reductionKg);
-    const deltaKg = Math.round((safeWeight - lastWeight) * 10) / 10;
-    const deltaPercent = Math.round((deltaKg / Math.max(1, lastWeight)) * 1000) / 10;
+    const reduction = Math.max(increment, Math.round((lastWeight * 0.035) / increment) * increment);
+    // FUNC-18: a fatigue REDUCTION must never prescribe more than the
+    // last load. The old barbell floor (20kg/45lbs) applied to every
+    // exercise: lateral raise 5kg -> 20kg, pull-ups 0 -> +20kg. The
+    // empty-bar floor now applies only to barbell work already at or
+    // above bar weight; everything else floors at 0.
+    const barWeight = userUnit === 'kg' ? 20 : 45;
+    const reduced = lastWeight - reduction;
+    const safeWeight =
+      String(getEquipmentType(exerciseName)).toLowerCase() === 'barbell' && lastWeight >= barWeight
+        ? Math.max(barWeight, reduced)
+        : Math.min(lastWeight, Math.max(0, reduced));
+    const delta = Math.round((safeWeight - lastWeight) * 10) / 10;
+    // FUNC-17: deltaKg is true kilograms; delta stays in userUnit for
+    // the explanation text.
+    const deltaKg = Math.round(convertWeight(delta, userUnit, 'kg') * 10) / 10;
+    const deltaPercent = Math.round((delta / Math.max(1, lastWeight)) * 1000) / 10;
 
     const deficitNote = hasFatLoss
       ? ` Under your active goal of Fat Loss, managing systemic fatigue is vital.`
@@ -274,6 +288,7 @@ export function generateTrainingDecision(
       id: `decision_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       exerciseName,
       date: todayStr,
+      unit: userUnit,
       programIntent: 'readiness_adaptation',
       previousPerformance: {
         weight: lastWeight,
@@ -290,7 +305,7 @@ export function generateTrainingDecision(
       expectedRpe: 8.0,
       reasonType: 'exceeded_rpe',
       headline: 'Target RPE Exceeded — Load Adjusted',
-      explanation: `In your previous session (${lastSession.date}), effort spiked to RPE ${effort.averageRpe} with a within-session drift of +${effort.rpeDriftPerSet} RPE/set.${deficitNote} Load is adjusted by ${deltaKg}${userUnit} (${deltaPercent}%) to restore clean bar velocity at target RPE 8.0 across comparable exposures.`,
+      explanation: `In your previous session (${lastSession.date}), effort spiked to RPE ${effort.averageRpe} with a within-session drift of +${effort.rpeDriftPerSet} RPE/set.${deficitNote} Load is adjusted by ${delta}${userUnit} (${deltaPercent}%) to restore clean bar velocity at target RPE 8.0 across comparable exposures.`,
       deltaKg,
       deltaPercent,
       confidence,
@@ -309,6 +324,7 @@ export function generateTrainingDecision(
       id: `decision_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       exerciseName,
       date: todayStr,
+      unit: userUnit,
       programIntent: isHypertrophyFocus ? 'hypertrophy' : 'technique',
       previousPerformance: {
         weight: lastWeight,
@@ -339,8 +355,9 @@ export function generateTrainingDecision(
   const allSetsClean = lastSets.every((s) => (s.rpe ?? 8) <= 8.0 && s.reps >= 4);
   if (allSetsClean || (evidenceCount >= 2 && effort.averageRpe <= 8.0)) {
     const nextWeight = lastWeight + increment;
-    const deltaKg = increment;
-    const deltaPercent = Math.round((deltaKg / Math.max(1, lastWeight)) * 1000) / 10;
+    // FUNC-17: deltaKg is true kilograms (increment is in userUnit).
+    const deltaKg = Math.round(convertWeight(increment, userUnit, 'kg') * 10) / 10;
+    const deltaPercent = Math.round((increment / Math.max(1, lastWeight)) * 1000) / 10;
 
     // Reps & sets targets tailored to athlete's active goals
     let targetRepPrescription = Math.max(4, lastReps - 1);
@@ -396,6 +413,7 @@ export function generateTrainingDecision(
       id: `decision_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       exerciseName,
       date: todayStr,
+      unit: userUnit,
       programIntent: intent,
       previousPerformance: {
         weight: lastWeight,
@@ -440,6 +458,7 @@ export function generateTrainingDecision(
     id: `decision_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     exerciseName,
     date: todayStr,
+    unit: userUnit,
     programIntent: isHyper ? 'hypertrophy' : 'strength',
     previousPerformance: {
       weight: lastWeight,
@@ -751,20 +770,38 @@ export function adaptWorkoutForConstraints(
   const changesSummary: string[] = [];
   let timeSavedMinutes = 0;
 
+  // FUNC-11: completed/skipped work is the user's logged history —
+  // Adapt may only trim or rewrite sets not yet attempted. Draft
+  // semantics: typed reps alone never count as completed.
+  const isLogged = (s: WorkoutSet) => isActiveSetCompleted(s) || s.status === 'skipped';
+  const trimToCap = (sets: WorkoutSet[], cap: number): { sets: WorkoutSet[]; removed: number } => {
+    const loggedCount = sets.filter(isLogged).length;
+    let pendingBudget = Math.max(0, cap - loggedCount);
+    const kept = sets.filter((s) => {
+      if (isLogged(s)) return true;
+      if (pendingBudget > 0) { pendingBudget--; return true; }
+      return false;
+    });
+    return { sets: kept, removed: sets.length - kept.length };
+  };
+
   // ── 1. TIME CONSTRAINT (e.g. 30m, 45m quick mode) ──────────────────────────
   if (constraint.type === 'time') {
     const limit = constraint.availableMinutes || 45;
 
     // A. Keep Exercise 0 (Main Compound) with full intensity, cap working sets at 3
     if (adapted[0] && adapted[0].sets.length > 3) {
-      const removedSets = adapted[0].sets.length - 3;
-      adapted[0].sets = adapted[0].sets.slice(0, 3);
-      timeSavedMinutes += removedSets * 3;
-      changesSummary.push(`Capped ${adapted[0].name} at 3 primary sets (saved ~${removedSets * 3}m)`);
+      const { sets, removed } = trimToCap(adapted[0].sets, 3);
+      if (removed > 0) {
+        adapted[0].sets = sets;
+        timeSavedMinutes += removed * 3;
+        changesSummary.push(`Capped ${adapted[0].name} at 3 primary sets (saved ~${removed * 3}m)`);
+      }
     }
 
-    // B. Trim lowest-priority accessory if session is long
-    if (adapted.length > 3) {
+    // B. Trim lowest-priority accessory if session is long — never
+    // one the user has already logged work on.
+    if (adapted.length > 3 && !adapted[adapted.length - 1].sets.some(isLogged)) {
       const removedEx = adapted.pop()!;
       timeSavedMinutes += 10;
       changesSummary.push(`Dropped accessory (${removedEx.name}) to protect core compound volume (saved ~10m)`);
@@ -775,10 +812,12 @@ export function adaptWorkoutForConstraints(
       const isCompound = isMainCompoundLift(adapted[i].name);
       const capSets = isCompound ? 3 : 2;
       if (adapted[i].sets.length > capSets) {
-        const removed = adapted[i].sets.length - capSets;
-        adapted[i].sets = adapted[i].sets.slice(0, capSets);
-        timeSavedMinutes += removed * 2.5;
-        changesSummary.push(`Streamlined ${adapted[i].name} to ${capSets} focused sets (saved ~${Math.round(removed * 2.5)}m)`);
+        const { sets, removed } = trimToCap(adapted[i].sets, capSets);
+        if (removed > 0) {
+          adapted[i].sets = sets;
+          timeSavedMinutes += removed * 2.5;
+          changesSummary.push(`Streamlined ${adapted[i].name} to ${capSets} focused sets (saved ~${Math.round(removed * 2.5)}m)`);
+        }
       }
     }
 
@@ -806,10 +845,13 @@ export function adaptWorkoutForConstraints(
       let stimulusReason = 'Preserved primary movement stimulus on alternative apparatus';
 
       if (swapOptions && swapOptions.length > 0) {
-        const chosen = substituteName
-          ? swapOptions.find((o) => o.target.toLowerCase() === substituteName.toLowerCase()) || swapOptions[0]
-          : swapOptions[0];
-        newName = chosen.target;
+        const matched = substituteName
+          ? swapOptions.find((o) => o.target.toLowerCase() === substituteName.toLowerCase())
+          : undefined;
+        const chosen = matched || swapOptions[0];
+        // An explicit substitute choice is honored even when it is
+        // not one of the authored swap targets.
+        newName = substituteName || chosen.target;
         targetSets = currentEx.sets.length > 0 ? currentEx.sets.length : chosen.targetSets;
         targetReps = chosen.targetReps;
         targetRpe = chosen.targetRpe;
@@ -833,22 +875,47 @@ export function adaptWorkoutForConstraints(
         targetWeight = Math.max(userUnit === 'kg' ? 12 : 25, Math.round(targetWeight * 0.35));
       }
 
-      const nextSets: WorkoutSet[] = Array.from({ length: targetSets }, () => ({
-        weight: targetWeight,
-        reps: targetReps,
-        rpe: targetRpe,
-        unit: currentEx.sets[0]?.unit || userUnit,
-        completed: false,
-      }));
+      const loggedSets = currentEx.sets.filter(isLogged);
+      const pendingCount = currentEx.sets.length - loggedSets.length;
+      const nextSets: WorkoutSet[] = Array.from(
+        { length: loggedSets.length > 0 ? pendingCount : targetSets },
+        () => ({
+          weight: targetWeight,
+          reps: targetReps,
+          rpe: targetRpe,
+          unit: currentEx.sets[0]?.unit || userUnit,
+          completed: false,
+        }),
+      );
 
-      adapted[exIndex] = {
-        ...currentEx,
-        name: newName,
-        sets: nextSets,
-      };
+      if (loggedSets.length > 0 && pendingCount === 0) {
+        // Everything already logged: swapping would falsify history.
+        changesSummary.push(`"${currentEx.name}" is already fully logged — left unchanged`);
+        return { adaptedExercises: adapted, changesSummary, timeSavedMinutes: 0 };
+      }
+      if (loggedSets.length > 0) {
+        // Completed work stays under the original movement name; only
+        // the remaining sets move to the substitute.
+        adapted[exIndex] = { ...currentEx, sets: loggedSets };
+        adapted.splice(exIndex + 1, 0, {
+          ...currentEx,
+          name: newName,
+          planExerciseId: undefined,
+          appliedDecisionId: undefined,
+          sets: nextSets,
+        });
+      } else {
+        adapted[exIndex] = {
+          ...currentEx,
+          name: newName,
+          planExerciseId: undefined,
+          appliedDecisionId: undefined,
+          sets: nextSets,
+        };
+      }
 
       changesSummary.push(`Swapped "${currentEx.name}" → "${newName}" (${stimulusReason})`);
-      changesSummary.push(`Prescribed: ${targetSets} sets × ${targetReps} reps @ target RPE ${targetRpe}. Select working load by feel on the new apparatus.`);
+      changesSummary.push(`Prescribed: ${nextSets.length} sets × ${targetReps} reps @ target RPE ${targetRpe}. Select working load by feel on the new apparatus.`);
       return { adaptedExercises: adapted, changesSummary, timeSavedMinutes: 8 };
     }
   }
@@ -857,16 +924,21 @@ export function adaptWorkoutForConstraints(
   if (constraint.type === 'readiness' || constraint.type === 'fatigue') {
     let trimmedSets = 0;
     for (let i = 0; i < adapted.length; i++) {
-      // Reduce 1 set across secondary exercises
+      // Reduce 1 not-yet-attempted set across secondary exercises;
+      // logged sets are never removed (FUNC-11).
       if (i > 0 && adapted[i].sets.length > 2) {
-        adapted[i].sets = adapted[i].sets.slice(0, adapted[i].sets.length - 1);
-        trimmedSets++;
+        const sets = adapted[i].sets;
+        const lastPending = sets.map((s, idx) => ({ s, idx })).filter(({ s }) => !isLogged(s)).pop();
+        if (lastPending) {
+          adapted[i].sets = sets.filter((_, idx) => idx !== lastPending.idx);
+          trimmedSets++;
+        }
       }
-      // Cap RPE at 7.5 to preserve movement pattern without excessive fatigue
-      adapted[i].sets = adapted[i].sets.map((s) => ({
-        ...s,
-        rpe: Math.min(7.5, s.rpe ?? 7.5),
-      }));
+      // Cap target RPE at 7.5 on pending sets only; a logged RPE is
+      // history, and an absent RPE stays absent (never fabricated).
+      adapted[i].sets = adapted[i].sets.map((s) =>
+        isLogged(s) || s.rpe === undefined ? s : { ...s, rpe: Math.min(7.5, s.rpe) },
+      );
     }
 
     const calculatedTimeSaved = Math.max(5, Math.round(trimmedSets * 2.5));

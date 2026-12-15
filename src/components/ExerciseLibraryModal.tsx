@@ -277,7 +277,7 @@ export default function ExerciseLibraryModal({
             </div>
           ) : (
             filteredExercises.map((ex) => {
-              const lastPerf = getLastExercisePerformance(ex.name, workouts);
+              const lastPerf = getLastExercisePerformance(ex.name, workouts, userUnit);
               const matchingPR = prs.find(
                 (p) => p.exercise.toLowerCase() === ex.name.toLowerCase()
               );

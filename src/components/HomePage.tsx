@@ -24,7 +24,8 @@ import {
   Video,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { useStore } from '@/lib/store';
+import { useStore, draftNeedsReplaceConfirm, draftHasLoggedWork } from '@/lib/store';
+import ConfirmationModal from '@/components/ConfirmationModal';
 import { useToday } from '@/lib/use-today';
 import { useTranslation } from '@/lib/i18n';
 
@@ -431,6 +432,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   };
 
   // Launch or resume workout session
+  const [pendingReplacePlan, setPendingReplacePlan] = useState<PlannedWorkout | null>(null);
   const handleStartWorkoutFromHome = (targetPlan?: PlannedWorkout | null) => {
     if (sessionInfo.status === 'completed' && !targetPlan) {
       onNavigate('workout');
@@ -441,6 +443,25 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       ? plannedWorkouts.find((p) => p.id === sessionInfo.plannedWorkoutId)
       : null) || plannedWorkouts[0];
 
+    // FUNC-14: never silently overwrite a draft holding logged work.
+    // Same plan = resume it; different plan = ask first.
+    const existingDraft = useStore.getState().activeWorkoutDraft;
+    if (planToStart && draftHasLoggedWork(existingDraft)) {
+      const existingPlanId = existingDraft!.startedFromPlanId || existingDraft!.planId || null;
+      if (existingPlanId === planToStart.id) {
+        saveWorkoutDraft({ ...existingDraft!, autoStart: true, savedAt: new Date().toISOString() });
+        onNavigate('workout');
+        return;
+      }
+      if (draftNeedsReplaceConfirm(existingDraft, planToStart.id)) {
+        setPendingReplacePlan(planToStart);
+        return;
+      }
+    }
+    startWorkoutFromHomeNow(planToStart);
+  };
+
+  const startWorkoutFromHomeNow = (planToStart: PlannedWorkout | null | undefined) => {
     if (planToStart && planToStart.exercises && planToStart.exercises.length > 0) {
       const applications = useStore.getState().policyDecisionApplications || [];
       // %1RM mode (opt-in per plan): suggested loads for main compounds.
@@ -1630,6 +1651,24 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       <ChallengesSheet
         isOpen={isChallengesSheetOpen}
         onClose={() => setIsChallengesSheetOpen(false)}
+      />
+
+      {/* ── Replace In-Progress Draft Confirmation (FUNC-14) ─────────── */}
+      <ConfirmationModal
+        isOpen={!!pendingReplacePlan}
+        onClose={() => setPendingReplacePlan(null)}
+        onConfirm={() => {
+          const plan = pendingReplacePlan;
+          setPendingReplacePlan(null);
+          useStore.getState().clearWorkoutDraft();
+          if (plan) startWorkoutFromHomeNow(plan);
+        }}
+        title={t('train.replaceDraftTitle')}
+        message={t('train.replaceDraftMsg')}
+        confirmText={t('train.replaceDraftConfirm')}
+        cancelText={t('train.keepDraft')}
+        variant="danger"
+        icon="alert"
       />
 
     </div>

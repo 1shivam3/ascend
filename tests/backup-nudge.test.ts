@@ -189,7 +189,10 @@ describe('wiring (source pins)', () => {
   it('the nudge uses the real export path, records it, and mounts AuthModal', () => {
     const src = read('src/components/BackupNudge.tsx');
     expect(src).toContain('decideBackupNudge');
-    expect(src).toContain('exportFullBackupJSON()');
+    // FUNC-26: export must snapshot LIVE store state at click time,
+    // not the persisted blob (which can be stale/empty).
+    expect(src).toContain('exportFullBackupJSON(');
+    expect(src).toContain('useStore.getState()');
     expect(src).toContain('recordBackupExported()');
     expect(src).toContain('<AuthModal');
     expect(src).toContain('markBackupNudgeShown');

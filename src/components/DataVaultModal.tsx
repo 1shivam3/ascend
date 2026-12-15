@@ -8,7 +8,7 @@ import { ensureDeleteWillPersist } from '@/lib/delete-persist-guard';
 import { parseWorkoutCSV } from '@/lib/workout-import';
 import { localizedUserMessage } from '@/lib/user-error';
 import { getLocalTodayStr, formatDate } from '@/lib/formatters';
-import { buildFullBackup, getCustomBarcodes } from '@/lib/storage';
+import { buildFullBackup, getCustomBarcodes, restoreBackupSideData } from '@/lib/storage';
 import { useSupabaseSync } from '@/lib/supabase/useSupabaseSync';
 import { dataLocationMessageKey, getDataLocationStatus, isPermanentAccount } from '@/lib/data-location';
 import { getLastBackupAt, recordBackupExported } from '@/lib/backup-nudge';
@@ -177,6 +177,10 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
 
         const success = importAllData(parsed);
         if (success) {
+          // FUNC-28: custom barcodes + progress photos live outside
+          // the store blob — without this the vault restore silently
+          // dropped them under a success toast (Settings already did).
+          restoreBackupSideData(parsed);
           toast.success(t('vault.restoredToast'), t('vault.dataRestored'));
           // Gauntlet DI-07: tell the user when import had to fix dates.
           const fixedDates = getLastImportNormalizedCount();

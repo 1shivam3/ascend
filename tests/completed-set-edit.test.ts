@@ -304,7 +304,11 @@ describe('edit surfaces (source pins)', () => {
 
   it('History renders the set editor and re-evaluates PRs on save', () => {
     expect(workoutPage).toContain('function HistorySetChip');
-    expect(workoutPage).toContain('planPRChangesAfterSetEdit({');
+    // FUNC-22: PR re-evaluation happens inside updateWorkout
+    // (reconcileDerivedPRs against the new history); the chip must
+    // not ALSO plan from the pre-update snapshot.
+    expect(workoutPage).toContain('st.updateWorkout(fresh.id, { exercises: newExercises });');
+    expect(workoutPage).not.toContain('planPRChangesAfterSetEdit({');
     expect(workoutPage).toContain("workout.kind === 'run' && <RunDistanceRow workout={workout} />");
   });
 

@@ -487,6 +487,13 @@ export interface ActiveWorkoutDraft {
   sessionStartTime?: number;
   /** updatedAt: ISO time of the last save of this draft. */
   savedAt: string;
+  /**
+   * Explicit "open this session now" intent, set ONLY by a Start
+   * action (FUNC-13). Autosave/pause saves construct drafts without
+   * it, so a paused session never auto-resumes; the Train page
+   * auto-opens a draft only when this is true.
+   */
+  autoStart?: boolean;
 }
 
 /** Ghee/oil amount the user says is in a dish, beyond what's visible.
@@ -985,6 +992,16 @@ export interface TrainingDecision {
   id: string;
   exerciseName: string;
   date: string; // YYYY-MM-DD
+  /**
+   * FUNC-17: unit every weight on this decision is expressed in
+   * (previousPerformance, nextPrescription, actualExecution,
+   * userOverrideWeight). Optional only so decisions persisted before
+   * this field existed still load; those legacy weights were in the
+   * then-current profile unit, which is unrecoverable — readers must
+   * treat a missing unit as "already in the display unit" (the old
+   * behavior) rather than converting. New decisions always set it.
+   */
+  unit?: Unit;
   programIntent: 'strength' | 'hypertrophy' | 'technique' | 'readiness_adaptation' | 'progressive_overload';
   previousPerformance: {
     weight: number;
@@ -1009,6 +1026,12 @@ export interface TrainingDecision {
   reasonType: TrainingDecisionReason;
   headline: string;
   explanation: string;
+  /**
+   * Load change in true kilograms. For unit-tagged decisions this is
+   * convertWeight(delta, unit, 'kg'); legacy unitless decisions
+   * stored the delta in the then-current profile unit despite the
+   * name — display code distinguishes via `unit` presence.
+   */
   deltaKg: number;
   deltaPercent: number;
   confidence: 'high' | 'established' | 'early_signal' | 'calibrating' | 'medium';

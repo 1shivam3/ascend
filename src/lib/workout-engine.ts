@@ -34,7 +34,7 @@ import { resolvePlannedDay, workoutHasCompletedSet } from './scheduled-days';
 import { dayPlanRef } from './types';
 import { calculateSetEffortDrift } from './lifter-twin';
 import { canonicalizeExerciseName } from './workout-outcome-evidence';
-import { kgToLbs, lbsToKg } from './units';
+import { kgToLbs, lbsToKg, convertWeight } from './units';
 
 export {
   getSetExecutionStatus,
@@ -142,6 +142,8 @@ export interface NextSessionTargetInput {
   reps: number;
   rpe?: number;
   unit?: Unit;
+  /** FUNC-19: warm-up sets never drive the next-session target. */
+  isWarmup?: boolean;
 }
 
 export interface NextSessionTarget {
@@ -211,7 +213,22 @@ export function getNextSessionTarget(
   userUnit: Unit = 'kg',
   opts?: { hadPain?: boolean }
 ): NextSessionTarget | null {
-  let done = (completedSets || []).filter((s) => s.reps > 0);
+  // FUNC-19: warm-ups excluded; every weight normalized into userUnit
+  // before any comparison (input sets may mix kg and lbs), and the
+  // rep target comes from the SAME set as the top weight — the old
+  // code combined max weight from one set with max reps from another
+  // and labelled the raw number userUnit (100 lbs x5 + 60 kg x8
+  // became "~102.5 kg x 8").
+  let done = (completedSets || [])
+    .filter((s) => s.reps > 0 && !s.isWarmup)
+    .map((s) => ({
+      ...s,
+      weight:
+        typeof s.weight === 'number' && Number.isFinite(s.weight)
+          ? Math.round(convertWeight(s.weight, s.unit ?? userUnit, userUnit) * 10) / 10
+          : s.weight,
+      unit: userUnit,
+    }));
   if (done.length === 0) return null;
 
   // P0-1 (UI/UX audit 2026-11-06): a loaded exercise whose sets were
@@ -231,7 +248,17 @@ export function getNextSessionTarget(
 
   const step = userUnit === 'lbs' ? 5 : 2.5;
   const maxW = Math.max(...done.map((s) => (typeof s.weight === 'number' && !isNaN(s.weight) ? s.weight : 0)));
-  const topReps = Math.max(...done.map((s) => s.reps));
+  // FUNC-19: reps paired with the top-weight set; bodyweight work
+  // (maxW 0) progresses on best reps instead.
+  const topSet = done.reduce(
+    (prev, curr) =>
+      (typeof curr.weight === 'number' && !isNaN(curr.weight) ? curr.weight : 0) >
+      (typeof prev.weight === 'number' && !isNaN(prev.weight) ? prev.weight : 0)
+        ? curr
+        : prev,
+    done[0]
+  );
+  const topReps = maxW > 0 ? topSet.reps : Math.max(...done.map((s) => s.reps));
   const rpes = done.map((s) => s.rpe).filter((r): r is number => typeof r === 'number' && !isNaN(r));
   const avgRpe = rpes.length > 0 ? rpes.reduce((a, b) => a + b, 0) / rpes.length : undefined;
   const rpeStr = avgRpe !== undefined ? `avg RPE ${Math.round(avgRpe * 10) / 10}` : null;
@@ -360,7 +387,15 @@ export function prefillUnsetSetsFromHistory(
     const src = lastSets[Math.min(i, lastSets.length - 1)];
     if (!src || typeof src.weight !== 'number' || isNaN(src.weight)) return s;
     changed = true;
-    return { ...s, weight: src.weight, reps: src.reps };
+    // FUNC-19: convert into the target set's unit (history may be in
+    // the other unit — 100 lbs must not prefill as 100 kg). Reps
+    // still inherit from the SAME history set (P0-1).
+    const targetUnit = s.unit ?? src.unit ?? 'kg';
+    return {
+      ...s,
+      weight: Math.round(convertWeight(src.weight, src.unit ?? targetUnit, targetUnit) * 10) / 10,
+      reps: src.reps,
+    };
   });
   return changed ? next : sets;
 }
@@ -616,6 +651,8 @@ export function createWorkoutDraftFromPlan(
     startedFromPlanId: plan.id,
     sessionStartTime: options?.sessionStartTime || Date.now(),
     savedAt: new Date().toISOString(),
+    // Explicit Start intent (FUNC-13): Train auto-opens this draft.
+    autoStart: true,
   };
 }
 
@@ -807,9 +844,14 @@ export function getExercisePrescription(
 
   if (committedDecision && (committedDecision.status === 'accepted' || committedDecision.status === 'overridden')) {
     const isOverride = committedDecision.status === 'overridden';
-    const prescribedW = isOverride && committedDecision.userOverrideWeight !== undefined
+    // FUNC-17: decision weights are expressed in decision.unit;
+    // convert into the current display unit. Legacy unitless
+    // decisions are assumed already in userUnit (old behavior).
+    const decisionUnit = committedDecision.unit ?? userUnit;
+    const prescribedRaw = isOverride && committedDecision.userOverrideWeight !== undefined
       ? committedDecision.userOverrideWeight
       : committedDecision.nextPrescription.weight;
+    const prescribedW = Math.round(convertWeight(prescribedRaw, decisionUnit, userUnit) * 10) / 10;
     const prescribedReps = committedDecision.nextPrescription.reps;
     const prescribedSets = committedDecision.nextPrescription.sets;
     const prescribedRpe = committedDecision.nextPrescription.targetRpe;
@@ -2308,7 +2350,7 @@ export function getTodaySessionState(
           const firstEx = nextPlan.exercises[0];
           let loadHint: string | undefined = undefined;
           if (firstEx) {
-            const pastPerf = getLastExercisePerformance(firstEx.name, workouts);
+            const pastPerf = getLastExercisePerformance(firstEx.name, workouts, userUnit);
             if (pastPerf && pastPerf.bestWeight > 0) {
               loadHint = `Last: ${pastPerf.bestWeight}${userUnit} × ${pastPerf.bestReps}`;
             }
@@ -2363,7 +2405,7 @@ export function getTodaySessionState(
         const firstEx = matchedPlan.exercises[0];
         let loadHint: string | undefined = undefined;
         if (firstEx) {
-          const pastPerf = getLastExercisePerformance(firstEx.name, workouts);
+          const pastPerf = getLastExercisePerformance(firstEx.name, workouts, userUnit);
           if (pastPerf && pastPerf.bestWeight > 0) {
             loadHint = `Last: ${pastPerf.bestWeight}${userUnit} × ${pastPerf.bestReps}`;
           }
@@ -2401,7 +2443,7 @@ export function getTodaySessionState(
     const firstEx = plan.exercises[0];
     let loadHint: string | undefined = undefined;
     if (firstEx) {
-      const pastPerf = getLastExercisePerformance(firstEx.name, workouts);
+      const pastPerf = getLastExercisePerformance(firstEx.name, workouts, userUnit);
       if (pastPerf && pastPerf.bestWeight > 0) {
         loadHint = `Last: ${pastPerf.bestWeight}${userUnit} × ${pastPerf.bestReps}`;
       }

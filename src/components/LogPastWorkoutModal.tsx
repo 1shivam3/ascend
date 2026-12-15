@@ -32,7 +32,7 @@ import { useTranslation } from '@/lib/i18n';
 import type { StringKey } from '@/lib/i18n/en';
 import { safeRandomId, getLocalTodayStr } from '@/lib/formatters';
 import { DEFAULT_BODYWEIGHT_KG } from '@/lib/defaults';
-import { kgToLbs, lbsToKg } from '@/lib/units';
+import { kgToLbs, lbsToKg, convertWeight } from '@/lib/units';
 
 interface LogPastWorkoutModalProps {
   isOpen: boolean;
@@ -58,7 +58,8 @@ export default function LogPastWorkoutModal({
   onSaved,
 }: LogPastWorkoutModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
-  const { dialogProps } = useModalA11y(modalRef, isOpen, onClose);
+  const savingRef = useRef(false);
+  const { dialogProps } = useModalA11y(modalRef, isOpen, () => { savingRef.current = false; onClose(); });
   const { t } = useTranslation();
   const profile = useStore((state) => state.profile);
   const plannedWorkouts = useStore((state) => state.plannedWorkouts || []);
@@ -79,21 +80,36 @@ export default function LogPastWorkoutModal({
 
   const [date, setDate] = useState(todayStr);
   const [workoutName, setWorkoutName] = useState(() => t('lp.defaultName'));
-  const [durationMinutes, setDurationMinutes] = useState('45');
+  const [durationMinutes, setDurationMinutes] = useState('');
   const [notes, setNotes] = useState('');
   const [isExerciseSelectorOpen, setIsExerciseSelectorOpen] = useState(false);
   const [quickPlanId, setQuickPlanId] = useState('');
 
-  const [exercises, setExercises] = useState<WorkoutExercise[]>([
-    {
-      name: 'Bench Press',
-      sets: [
-        { weight: userUnit === 'lbs' ? 135 : 60, reps: 10, unit: userUnit, rpe: 8, completed: true },
-        { weight: userUnit === 'lbs' ? 135 : 60, reps: 8, unit: userUnit, rpe: 8, completed: true },
-        { weight: userUnit === 'lbs' ? 135 : 60, reps: 8, unit: userUnit, rpe: 8.5, completed: true },
-      ],
-    },
-  ]);
+  // FUNC-20: honest empty start. The old pre-filled completed Bench
+  // Press meant one tap logged a workout (and PRs) never entered.
+  const [exercises, setExercises] = useState<WorkoutExercise[]>([]);
+
+  // Reset the whole form on every open: stale state from the last
+  // save re-saved duplicates, and the date stuck at first-mount
+  // today. Render-phase adjustment (React's recommended pattern
+  // for prop-driven state resets), not an effect.
+  const [wasOpen, setWasOpen] = useState(false);
+  if (isOpen && !wasOpen) {
+    setWasOpen(true);
+    setDate(todayStr);
+    setWorkoutName(t('lp.defaultName'));
+    setDurationMinutes('');
+    setNotes('');
+    setQuickPlanId('');
+    setExercises([]);
+  } else if (!isOpen && wasOpen) {
+    setWasOpen(false);
+  }
+
+  const handleClose = () => {
+    savingRef.current = false;
+    onClose();
+  };
 
   // Compute live session stats
   const sessionStats = useMemo(() => {
@@ -123,7 +139,11 @@ export default function LogPastWorkoutModal({
     setWorkoutName(plan.name);
     const loaded: WorkoutExercise[] = plan.exercises.map((pEx) => {
       const isBW = isBodyweightExercise(pEx.name);
-      const w = isBW ? 0 : (pEx.targetWeight || (userUnit === 'lbs' ? 115 : 50));
+      // FUNC-20: targetWeight is in targetUnit — convert, never
+      // relabel. Bodyweight keeps its added load (0 only if none).
+      const w = pEx.targetWeight !== undefined
+        ? Math.round(convertWeight(pEx.targetWeight, pEx.targetUnit ?? userUnit, userUnit) * 10) / 10
+        : isBW ? 0 : (userUnit === 'lbs' ? 115 : 50);
       const r = pEx.targetReps || 8;
       const count = Math.max(1, pEx.targetSets || 3);
 
@@ -133,7 +153,7 @@ export default function LogPastWorkoutModal({
           weight: w,
           reps: r,
           unit: userUnit,
-          rpe: 8,
+          rpe: undefined,
           completed: true,
         });
       }
@@ -154,6 +174,7 @@ export default function LogPastWorkoutModal({
    * as completed with prescribed weights/reps. No manual exercise entry.
    */
   const handleQuickLogPlan = () => {
+    if (savingRef.current) return;
     const plan = plannedWorkouts.find((p) => p.id === quickPlanId);
     if (!plan) {
       toast.error(t('lp.toastPickPlan'), t('lp.toastNoPlan'));
@@ -161,7 +182,9 @@ export default function LogPastWorkoutModal({
     }
     const completedExercises: WorkoutExercise[] = plan.exercises.map((pEx) => {
       const isBW = isBodyweightExercise(pEx.name);
-      const w = isBW ? 0 : (pEx.targetWeight || (userUnit === 'lbs' ? 115 : 50));
+      const w = pEx.targetWeight !== undefined
+        ? Math.round(convertWeight(pEx.targetWeight, pEx.targetUnit ?? userUnit, userUnit) * 10) / 10
+        : isBW ? 0 : (userUnit === 'lbs' ? 115 : 50);
       const r = pEx.targetReps || 8;
       const count = Math.max(1, pEx.targetSets || 3);
       const sets: WorkoutSet[] = [];
@@ -193,15 +216,20 @@ export default function LogPastWorkoutModal({
       exercises: completedExercises,
     };
 
+    savingRef.current = true;
     addWorkout(entry);
     if (onSaved) onSaved(entry);
     toast.success(t('lp.toastLoggedComplete', { name: plan.name, count: completedExercises.length }), t('lp.toastLogged'));
-    onClose();
+    handleClose();
   };
 
   const handleAddExerciseFromLibrary = (selected: { name: string; isBodyweight: boolean; defaultWeightKg?: number; defaultReps?: number }) => {
     const isBW = selected.isBodyweight || isBodyweightExercise(selected.name);
-    const defaultW = isBW ? 0 : (selected.defaultWeightKg || (userUnit === 'lbs' ? 115 : 50));
+    const defaultW = isBW
+      ? 0
+      : selected.defaultWeightKg !== undefined
+        ? Math.round(convertWeight(selected.defaultWeightKg, 'kg', userUnit) * 10) / 10
+        : (userUnit === 'lbs' ? 115 : 50);
     const defaultR = selected.defaultReps || 8;
 
     setExercises((prev) => [
@@ -219,10 +247,6 @@ export default function LogPastWorkoutModal({
   };
 
   const handleRemoveExercise = (idx: number) => {
-    if (exercises.length <= 1) {
-      toast.error(t('lp.toastMinOne'), t('lp.toastCannotRemove'));
-      return;
-    }
     setExercises((prev) => prev.filter((_, i) => i !== idx));
   };
 
@@ -393,6 +417,8 @@ export default function LogPastWorkoutModal({
   });
 
   const handleSavePastWorkout = () => {
+    // FUNC-20: idempotent save — a double tap must not log twice.
+    if (savingRef.current) return;
     const validExercises = exercises
       .map((ex) => {
         const isBW = isBodyweightExercise(ex.name);
@@ -436,47 +462,55 @@ export default function LogPastWorkoutModal({
       exercises: validExercises,
     };
 
-    // Auto-detect PRs
-    let newPRsCount = 0;
+    // Auto-detect PRs (FUNC-24): compute per aggregated exercise
+    // (duplicate blocks evaluate once, against the same stored best),
+    // mint only AFTER the workout is saved — never orphan records.
+    const pendingPRs: PersonalRecord[] = [];
     const userBW = profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG;
-    validExercises.forEach((ex) => {
-      const isBW = isBodyweightExercise(ex.name);
-      ex.sets.forEach((s) => {
-        if (s.isWarmup) return;
+    const byExercise = new Map<string, { name: string; sets: WorkoutSet[] }>();
+    for (const ex of validExercises) {
+      const key = ex.name.trim().toLowerCase();
+      const agg = byExercise.get(key) || { name: ex.name, sets: [] };
+      agg.sets.push(...ex.sets);
+      byExercise.set(key, agg);
+    }
+    for (const { name, sets } of byExercise.values()) {
+      const isBW = isBodyweightExercise(name);
+      const existingBest = prs
+        .filter((p) => p.exercise.toLowerCase() === name.toLowerCase())
+        .reduce((max, p) => (Number.isFinite(p.oneRepMax) ? Math.max(max, p.oneRepMax) : max), 0);
+      let best: { w: number; wKg: number; r: number; e1rm: number; rpe?: number } | null = null;
+      for (const s of sets) {
+        if (s.isWarmup) continue;
         const w = parseFloat(String(s.weight)) || 0;
         const r = parseInt(String(s.reps), 10) || 0;
-        if (r <= 0) return;
-        if (!isBW && w <= 0) return;
-
+        if (r <= 0) continue;
+        if (!isBW && w <= 0) continue;
         const wKg = userUnit === 'lbs' ? lbsToKg(w) : w;
-        const effectiveLoadKg = getEffectiveExerciseLoad(ex.name, wKg, userBW);
-        const current1RM = calculateOneRepMax(effectiveLoadKg, r);
-        // SIM-P1-06: above-cap loads never mint PRs (typo guard, same
-        // 500 kg ceiling as the live workout flow).
+        // SIM-P1-06: above-cap loads never mint PRs (typo guard).
+        if (wKg > MAX_WORKOUT_WEIGHT_KG) continue;
+        const e1rm = calculateOneRepMax(getEffectiveExerciseLoad(name, wKg, userBW), r);
+        if (!best || e1rm > best.e1rm) best = { w, wKg, r, e1rm, rpe: s.rpe };
+      }
+      if (best && best.e1rm > existingBest && best.e1rm > 0) {
+        const wLbs = userUnit === 'kg' ? kgToLbs(best.w) : best.w;
+        pendingPRs.push({
+          id: safeRandomId('pr'),
+          exercise: name,
+          weightKg: Math.round(best.wKg * 10) / 10,
+          weightLbs: Math.round(wLbs * 10) / 10,
+          reps: best.r,
+          oneRepMax: Math.round(best.e1rm * 10) / 10,
+          date: entry.date,
+          notes: `Logged past workout: ${workoutName}${best.rpe ? ` @${best.rpe}` : ''}`,
+        });
+      }
+    }
+    const newPRsCount = pendingPRs.length;
 
-        const existingBest = prs
-          .filter((p) => p.exercise.toLowerCase() === ex.name.toLowerCase())
-          .reduce((max, p) => Math.max(max, p.oneRepMax), 0);
-
-        if (current1RM > existingBest && current1RM > 0 && wKg <= MAX_WORKOUT_WEIGHT_KG) {
-          const wLbs = userUnit === 'kg' ? kgToLbs(w) : w;
-          const prRecord: PersonalRecord = {
-            id: safeRandomId('pr'),
-            exercise: ex.name,
-            weightKg: Math.round(wKg * 10) / 10,
-            weightLbs: Math.round(wLbs * 10) / 10,
-            reps: r,
-            oneRepMax: Math.round(current1RM * 10) / 10,
-            date: entry.date,
-            notes: `Logged past workout: ${workoutName}${s.rpe ? ` @${s.rpe}` : ''}`,
-          };
-          addPR(prRecord);
-          newPRsCount++;
-        }
-      });
-    });
-
+    savingRef.current = true;
     addWorkout(entry);
+    pendingPRs.forEach((pr) => addPR(pr));
     if (onSaved) onSaved(entry);
 
     if (newPRsCount > 0) {
@@ -485,12 +519,12 @@ export default function LogPastWorkoutModal({
       toast.success(t('lp.toastSaved', { count: validExercises.length, date }), t('lp.toastSavedT'));
     }
 
-    onClose();
+    handleClose();
   };
 
   return (
     <>
-      <div ref={modalRef} {...dialogProps} className="modal-overlay z-50" onClick={onClose}>
+      <div ref={modalRef} {...dialogProps} className="modal-overlay z-50" onClick={handleClose}>
         <div
           className="modal-content max-w-lg w-full max-h-[92vh] flex flex-col p-0 overflow-hidden animate-scale-in rounded-3xl border border-border shadow-2xl bg-bg-card"
           onClick={(e) => e.stopPropagation()}
@@ -512,7 +546,7 @@ export default function LogPastWorkoutModal({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors cursor-pointer"
             aria-label={t('common.close')}
             >
@@ -886,7 +920,7 @@ export default function LogPastWorkoutModal({
           <div className="p-4 sm:p-5 border-t border-border/70 bg-bg-card/90 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="btn-secondary py-2.5 px-4 text-xs font-semibold rounded-xl cursor-pointer"
             >
               {t('common.cancel')}

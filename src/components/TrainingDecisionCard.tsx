@@ -17,6 +17,7 @@ import { useToast } from './ui/Toast';
 import { Button } from '@/components/ui/Button';
 import { useTranslation } from '@/lib/i18n';
 import { Card } from '@/components/ui/Card';
+import { convertWeight } from '@/lib/units';
 import { Badge } from '@/components/ui/Badge';
 
 interface TrainingDecisionCardProps {
@@ -40,8 +41,19 @@ export default function TrainingDecisionCard({
   const { t } = useTranslation();
   const toast = useToast();
 
+  // FUNC-17: decision weights live in decision.unit; everything this
+  // card shows or accepts is in userUnit. Legacy unitless decisions
+  // are assumed already in userUnit (old behavior).
+  const decisionUnit = decision.unit ?? userUnit;
+  const disp = (w: number) => Math.round(convertWeight(w, decisionUnit, userUnit) * 10) / 10;
+  // deltaKg is true kg on unit-tagged decisions; legacy stored the
+  // delta in the then-current unit despite the name.
+  const deltaDisplay = decision.unit
+    ? Math.round(convertWeight(decision.deltaKg, 'kg', userUnit) * 10) / 10
+    : decision.deltaKg;
+
   const [isOverriding, setIsOverriding] = useState(false);
-  const [customWeight, setCustomWeight] = useState<number>(decision.nextPrescription.weight);
+  const [customWeight, setCustomWeight] = useState<number>(disp(decision.nextPrescription.weight));
 
   const isAccepted = decision.status === 'accepted';
   const isOverridden = decision.status === 'overridden';
@@ -54,19 +66,21 @@ export default function TrainingDecisionCard({
 
   const handleAccept = () => {
     acceptTrainingDecision(decision.exerciseName, decision);
-    toast.success(t('decision.acceptedMsg', { weight: decision.nextPrescription.weight, unit: userUnit, exercise: decision.exerciseName }), t('decision.acceptedTitle'));
+    toast.success(t('decision.acceptedMsg', { weight: disp(decision.nextPrescription.weight), unit: userUnit, exercise: decision.exerciseName }), t('decision.acceptedTitle'));
     if (onAccepted) onAccepted({ ...decision, status: 'accepted' });
   };
 
   const handleOverride = () => {
-    overrideTrainingDecision(decision.exerciseName, customWeight, decision);
+    // Input is in userUnit; storage is in decision.unit.
+    const storedOverride = Math.round(convertWeight(customWeight, userUnit, decisionUnit) * 10) / 10;
+    overrideTrainingDecision(decision.exerciseName, storedOverride, decision);
     toast.info(t('decision.overriddenMsg', { exercise: decision.exerciseName, weight: customWeight, unit: userUnit }), t('decision.overriddenTitle'));
     setIsOverriding(false);
-    if (onOverridden) onOverridden({ ...decision, userOverrideWeight: customWeight, status: 'overridden' });
+    if (onOverridden) onOverridden({ ...decision, userOverrideWeight: storedOverride, status: 'overridden' });
   };
 
-  const isPositive = decision.deltaKg > 0;
-  const isNegative = decision.deltaKg < 0;
+  const isPositive = deltaDisplay > 0;
+  const isNegative = deltaDisplay < 0;
 
   return (
     <Card variant="default" padding="md" className="space-y-3 font-sans border-border/80">
@@ -84,11 +98,11 @@ export default function TrainingDecisionCard({
         <div>
           {isPositive ? (
             <Badge variant="success" size="sm">
-              +{decision.deltaKg} {userUnit}
+              +{deltaDisplay} {userUnit}
             </Badge>
           ) : isNegative ? (
             <Badge variant="warning" size="sm">
-              {decision.deltaKg} {userUnit}
+              {deltaDisplay} {userUnit}
             </Badge>
           ) : (
             <Badge variant="neutral" size="sm">
@@ -103,7 +117,7 @@ export default function TrainingDecisionCard({
         <div className="p-2.5 rounded-xl bg-bg-secondary border border-border/70 text-center">
           <span className="text-[0.5625rem] uppercase font-bold text-text-muted block">{t('decision.previous')}</span>
           <span className="text-sm font-bold text-text-primary block mt-0.5">
-            {decision.previousPerformance.weight} {userUnit} × {decision.previousPerformance.reps}
+            {disp(decision.previousPerformance.weight)} {userUnit} × {decision.previousPerformance.reps}
           </span>
           {decision.previousPerformance.rpe && (
             <span className="text-[0.625rem] text-text-muted block">
@@ -116,8 +130,8 @@ export default function TrainingDecisionCard({
           <span className="text-[0.5625rem] uppercase font-bold text-accent-text block">{t('decision.next')}</span>
           <span className="text-sm font-black text-text-primary block mt-0.5">
             {isOverridden
-              ? t('decision.manual', { weight: decision.userOverrideWeight ?? '', unit: userUnit })
-              : `${decision.nextPrescription.weight} ${userUnit} × ${decision.nextPrescription.reps}`}
+              ? t('decision.manual', { weight: decision.userOverrideWeight !== undefined ? disp(decision.userOverrideWeight) : '', unit: userUnit })
+              : `${disp(decision.nextPrescription.weight)} ${userUnit} × ${decision.nextPrescription.reps}`}
           </span>
           <span className="text-[0.625rem] text-accent-text block">
             {t('decision.target', { rpe: decision.expectedRpe || decision.nextPrescription.targetRpe || 8 })}
@@ -200,9 +214,11 @@ export default function TrainingDecisionCard({
                 size="sm"
                 onClick={() => {
                   setCustomWeight(
-                    isOverridden
-                      ? decision.userOverrideWeight || decision.nextPrescription.weight
-                      : decision.nextPrescription.weight
+                    disp(
+                      isOverridden
+                        ? decision.userOverrideWeight || decision.nextPrescription.weight
+                        : decision.nextPrescription.weight
+                    )
                   );
                   setIsOverriding(true);
                 }}

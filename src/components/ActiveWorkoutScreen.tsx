@@ -29,7 +29,7 @@ import {
   MoreHorizontal,
   Search,
 } from 'lucide-react';
-import { useStore, shouldAutosaveDraft } from '@/lib/store';
+import { useStore, shouldAutosaveDraft, draftExercisesHaveMeaningfulContent } from '@/lib/store';
 import { useRestTimer } from '@/lib/use-rest-timer';
 import { computeSessionBest, gateSessionOutcome, outcomeNote } from '@/lib/pr-reevaluation';
 import { getDemoForExercise } from '@/lib/exercise-media';
@@ -75,7 +75,7 @@ import { useTranslation, type StringKey } from '@/lib/i18n';
 import VoiceWorkoutLoggerModal from '@/components/VoiceWorkoutLoggerModal';
 import ConstraintAdapterModal from '@/components/ConstraintAdapterModal';
 import ExerciseSelectorModal from '@/components/ExerciseSelectorModal';
-import { VoiceWorkoutResult } from '@/lib/voice-logger';
+import { VoiceWorkoutResult, applyVoiceResultToExercises } from '@/lib/voice-logger';
 import { useAppNavigation } from '@/lib/navigation';
 import { playRestDoneChime, unlockRestAudio } from '@/lib/rest-chime';
 import {
@@ -246,6 +246,7 @@ export default function ActiveWorkoutScreen({
   onPause,
 }: ActiveWorkoutScreenProps) {
   const { profile, workouts, addPR, prs, saveWorkoutDraft, trainingDecisions, uiPreferences } = useStore();
+  const clearWorkoutDraft = useStore((state) => state.clearWorkoutDraft);
   // UX redesign Stage 4 — perform view follows app density unless pinned.
   const workoutMode = resolveWorkoutMode(uiPreferences.density, uiPreferences.workoutModeOverride);
   const density = uiPreferences.density === 'detailed' ? 'detailed' : 'simple';
@@ -359,7 +360,7 @@ export default function ActiveWorkoutScreen({
         // the matching set of the last session for this exercise.
         const lastPerfForExercise = isBW
           ? null
-          : getLastExercisePerformance(exName, workouts);
+          : getLastExercisePerformance(exName, workouts, userUnit);
         const finalSets = isBW
           ? healedSets
           : prefillUnsetSetsFromHistory(healedSets, lastPerfForExercise?.sets);
@@ -675,26 +676,30 @@ export default function ActiveWorkoutScreen({
   }, [activeExerciseIdx]);
 
   // ── Auto-save In-Progress Session to Local Storage ────────────────────────
-  // Only snapshot once the athlete has genuinely started: at least one set
-  // explicitly completed. Saving on mere exercise names caused phantom
-  // "IN-PROGRESS WORKOUT DETECTED" banners for sessions the athlete never
-  // began (template exercises are pre-named on open).
+  // FUNC-13: snapshot meaningful state — logged work OR a
+  // pre-first-set edit deviating from the prescription — so edits
+  // survive a refresh. A pristine template is not saved (phantom
+  // "IN-PROGRESS" banners), and emptying all work clears our draft
+  // instead of resurrecting it on the next visit. Date/plan identity
+  // come from the session, never rewritten to today/nothing.
   useEffect(() => {
-    if (exercises.some((e) => e.sets.some((s) => isActiveSetCompleted(s)))) {
-      // §15 (Phase 3.3): one of the draft slot's two autosave
-      // writers (the logger modal is the other) — the ownership
-      // rule keeps this screen from overwriting a newer session.
-      if (!shouldAutosaveDraft(useStore.getState().activeWorkoutDraft, sessionStartTime)) return;
-      saveWorkoutDraft({
-        date: getLocalTodayStr(),
-        name: workoutName,
-        exercises,
-        startedFromPlan: workoutName,
-        sessionStartTime,
-        savedAt: new Date().toISOString(),
-      });
+    const current = useStore.getState().activeWorkoutDraft;
+    if (!shouldAutosaveDraft(current, sessionStartTime)) return;
+    if (!draftExercisesHaveMeaningfulContent(exercises)) {
+      if (current?.sessionStartTime === sessionStartTime) clearWorkoutDraft();
+      return;
     }
-  }, [exercises, workoutName, sessionStartTime, saveWorkoutDraft]);
+    saveWorkoutDraft({
+      date: getLocalDateOfTimestamp(sessionStartTime),
+      name: workoutName,
+      planId,
+      exercises,
+      startedFromPlan: workoutName,
+      startedFromPlanId: planId ?? null,
+      sessionStartTime,
+      savedAt: new Date().toISOString(),
+    });
+  }, [exercises, workoutName, planId, sessionStartTime, saveWorkoutDraft, clearWorkoutDraft]);
 
   const handleRemoveExercise = (idxToRemove: number) => {
     if (exercises.length <= 1) {
@@ -1110,8 +1115,8 @@ export default function ActiveWorkoutScreen({
   // Performance history & Smart Progression for current exercise
   const lastPerf = useMemo(() => {
     if (!currentExercise?.name) return null;
-    return getLastExercisePerformance(currentExercise.name, workouts);
-  }, [currentExercise?.name, workouts]);
+    return getLastExercisePerformance(currentExercise.name, workouts, userUnit);
+  }, [currentExercise?.name, workouts, userUnit]);
 
   // UX redesign Stage 4 — last 3 sessions for the current lift, shown
   // in a Detailed-only expander below the target card. Matching mirrors
@@ -1253,6 +1258,7 @@ export default function ActiveWorkoutScreen({
           reps: s.reps,
           rpe: s.rpe,
           unit: (s.unit as Unit) || userUnit,
+          isWarmup: !!s.isWarmup,
         })),
         userUnit,
         {
@@ -1689,13 +1695,14 @@ export default function ActiveWorkoutScreen({
       );
       const storedBestKg = prs
         .filter((p) => p.exercise.toLowerCase() === currentExercise.name.toLowerCase())
-        .reduce((m, p) => Math.max(m, p.oneRepMax || 0), 0);
+        .reduce((m, p) => (Number.isFinite(p.oneRepMax) ? Math.max(m, p.oneRepMax) : m), 0);
       const liveOutcome = gateSessionOutcome(
         computeSessionBest(
           currentExercise.name,
           setsSoFar,
           workouts,
           profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG,
+          getLocalDateOfTimestamp(sessionStartTime),
         ),
         storedBestKg,
       );
@@ -1773,64 +1780,35 @@ export default function ActiveWorkoutScreen({
     );
   };
 
-  const handleApplyVoiceSet = (result: VoiceWorkoutResult) => {
-    let targetExIdx = activeExerciseIdx;
-    if (result.exerciseName) {
-      const targetLower = result.exerciseName.toLowerCase();
-      const matchIdx = exercises.findIndex(
-        (ex) => {
-          const exLower = ex.name.toLowerCase();
-          return exLower === targetLower || exLower.includes(targetLower) || targetLower.includes(exLower);
-        }
-      );
-      if (matchIdx !== -1) {
-        targetExIdx = matchIdx;
-        setActiveExerciseIdx(matchIdx);
-      }
+  // FUNC-15: all matching/validation/conversion rules live in the
+  // pure applyVoiceResultToExercises (voice-logger.ts) so they are
+  // unit-tested; this handler only toasts rejections and commits.
+  // Returns false when nothing was written so the modal stays open
+  // and does not toast a false "logged".
+  const handleApplyVoiceSet = (result: VoiceWorkoutResult): boolean => {
+    const applied = applyVoiceResultToExercises(exercises, result, {
+      activeExerciseIdx,
+      userUnit,
+    });
+    if (!applied.ok) {
+      const message =
+        applied.error === 'exercise-not-found'
+          ? t('voice.exerciseNotFound', { name: result.exerciseName ?? '' })
+          : applied.error === 'set-completed'
+            ? t('voice.setAlreadyCompleted', { n: result.setIndex ?? '' })
+            : applied.error === 'set-out-of-range'
+              ? t('voice.setOutOfRange', { n: result.setIndex ?? '' })
+              : t('voice.invalidSetValues');
+      toast.error(message, t('voice.title'));
+      return false;
     }
-
-    setExercises((prev) =>
-      prev.map((ex, i) => {
-        if (i !== targetExIdx) return ex;
-
-        let targetSetIdx = -1;
-        if (result.setIndex && result.setIndex > 0) {
-          targetSetIdx = result.setIndex - 1;
-        } else {
-          targetSetIdx = ex.sets.findIndex((s) => !isActiveSetCompleted(s));
-        }
-
-        let nextSets = [...ex.sets];
-        if (targetSetIdx >= 0 && targetSetIdx < nextSets.length) {
-          nextSets[targetSetIdx] = {
-            ...nextSets[targetSetIdx],
-            weight: result.weight,
-            reps: result.reps,
-            rpe: result.rpe ?? nextSets[targetSetIdx].rpe,
-            completed: true,
-            status: 'completed',
-          };
-        } else {
-          nextSets.push({
-            weight: result.weight,
-            reps: result.reps,
-            unit: userUnit,
-            rpe: result.rpe,
-            completed: true,
-            status: 'completed',
-            prescribedWeight: result.weight,
-            prescribedReps: result.reps,
-            prescribedRpe: result.rpe,
-            prescribedUnit: userUnit,
-          });
-        }
-
-        return { ...ex, sets: nextSets };
-      })
-    );
-
+    setExercises(applied.exercises);
+    if (applied.exerciseIdx !== activeExerciseIdx) {
+      setActiveExerciseIdx(applied.exerciseIdx);
+    }
     // Auto-trigger rest interval timer (§21: the single start path)
     startTimer(defaultRestDuration);
+    return true;
   };
 
   // Warm-up sets generator preview
@@ -2010,11 +1988,15 @@ export default function ActiveWorkoutScreen({
     // toast lies about it).
     const ownsSlot = shouldAutosaveDraft(useStore.getState().activeWorkoutDraft, sessionStartTime);
     if (ownsSlot) {
+      // FUNC-13: keep session date/plan identity; no autoStart flag,
+      // so a paused session stays paused until Resume is tapped.
       saveWorkoutDraft({
-        date: getLocalTodayStr(),
+        date: getLocalDateOfTimestamp(sessionStartTime),
         name: workoutName,
+        planId,
         exercises,
         startedFromPlan: workoutName,
+        startedFromPlanId: planId ?? null,
         sessionStartTime,
         savedAt: new Date().toISOString(),
       });
@@ -2054,14 +2036,29 @@ export default function ActiveWorkoutScreen({
       isFinishingRef.current = true;
       setIsFinishing(true);
 
-      // PR detection (only evaluates completed sets)
+      // PR detection (only evaluates completed sets). FUNC-24:
+      // outcomes are COMPUTED here but minted only after onFinish
+      // saves the workout — a throw/abandon below must not orphan
+      // PR records, and duplicate blocks of one exercise aggregate
+      // into a single evaluation instead of minting against stale
+      // props twice.
+      const pendingPRs: PersonalRecord[] = [];
       let newPRsCount = 0;
       if (hasCompletedSets) {
         const userBW = profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG;
+        const byExercise = new Map<string, { name: string; sets: WorkoutSet[] }>();
         for (const ex of validExercises) {
-          const existingPRs = prs.filter((p) => p.exercise.toLowerCase() === ex.name.toLowerCase());
-          const currentBest1RMKg =
-            existingPRs.length > 0 ? Math.max(...existingPRs.map((p) => p.oneRepMax)) : 0;
+          const key = ex.name.trim().toLowerCase();
+          const agg = byExercise.get(key) || { name: ex.name, sets: [] };
+          agg.sets.push(...ex.sets);
+          byExercise.set(key, agg);
+        }
+        for (const { name, sets } of byExercise.values()) {
+          const existingPRs = prs.filter((p) => p.exercise.toLowerCase() === name.toLowerCase());
+          const currentBest1RMKg = existingPRs.reduce(
+            (m, p) => (Number.isFinite(p.oneRepMax) ? Math.max(m, p.oneRepMax) : m),
+            0,
+          );
 
           // §23 (Phase 3.1): finish detection IS the shared session
           // computation — computeSessionBest + gateSessionOutcome are
@@ -2072,13 +2069,13 @@ export default function ActiveWorkoutScreen({
           // One deliberate unification: a first-exposure outcome of
           // either kind is a baseline and is not counted as a new PR
           // (the old copy counted first-exposure rep PRs).
-          const best = computeSessionBest(ex.name, ex.sets, workouts, userBW);
+          const best = computeSessionBest(name, sets, workouts, userBW, today);
           const outcome = gateSessionOutcome(best, currentBest1RMKg);
           if (outcome) {
             const isFirstExposure = existingPRs.length === 0;
-            addPR({
+            pendingPRs.push({
               id: safeRandomId(outcome.kind === '1rm' ? 'pr' : 'pr_rep'),
-              exercise: ex.name,
+              exercise: name,
               weightKg: outcome.weightKg,
               weightLbs: outcome.weightLbs,
               reps: outcome.reps,
@@ -2137,7 +2134,9 @@ export default function ActiveWorkoutScreen({
       if (!hasCompletedSets) {
         toast.info(t('workout.toastInterrupted'), t('workout.toastInterruptedTitle'));
       }
+      // FUNC-24: workout first, PRs after — never orphan records.
       onFinish(workoutEntry, newPRsCount);
+      pendingPRs.forEach((pr) => addPR(pr));
     } finally {
       isFinishingRef.current = false;
       setIsFinishing(false);

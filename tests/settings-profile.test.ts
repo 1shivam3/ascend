@@ -260,7 +260,10 @@ describe('Phase 6 — Settings, Profile & Navigation Verification', () => {
         })
       );
 
-      const backupStr = exportFullBackupJSON();
+      // FUNC-26: export returns null for an empty/corrupt backup
+      // instead of a success-looking '{}' — seeded PRs => non-null.
+      const backupStr = exportFullBackupJSON()!;
+      expect(backupStr).not.toBeNull();
       expect(backupStr).toContain('version');
       expect(backupStr).toContain('Bench Press');
 

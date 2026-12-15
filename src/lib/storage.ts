@@ -290,6 +290,14 @@ const BACKUP_STATE_FIELDS = [
   'policyDecisionApplications',
   'customExerciseMuscles',
   'dailyCheckins',
+  // FUNC-28: persisted slices that were missing from the backup —
+  // goal provenance prefs/diagnostics, tombstone stamps (deletion
+  // propagation), and the in-progress workout draft.
+  'autoRecalculateGoals',
+  'goalRecalcPromptSeen',
+  'goalDiagnostics',
+  'tombstoneStamps',
+  'activeWorkoutDraft',
 ] as const;
 
 const SENSITIVE_BACKUP_KEYS = ['customGeminiKey', 'apiKey', 'token', 'password', 'secret'];
@@ -386,26 +394,61 @@ function sanitizeImportObject<T extends Record<string, any>>(obj: any): T {
   return clean as T;
 }
 
-export function exportFullBackupJSON(): string {
-  if (typeof window === 'undefined') return '{}';
+/**
+ * FUNC-26: true when a built backup carries no user data at all —
+ * exporting it under a success toast is a false backup. Profile,
+ * workouts, meals or PRs present means there is something to save.
+ */
+export function isEmptyBackup(backup: Record<string, any>): boolean {
+  const hasRows = (v: unknown) => Array.isArray(v) && v.length > 0;
+  return (
+    !backup.profile &&
+    !hasRows(backup.workouts) &&
+    !hasRows(backup.meals) &&
+    !hasRows(backup.prs)
+  );
+}
+
+/**
+ * Builds the backup JSON from LIVE state when the caller passes it
+ * (Settings / BackupNudge pass useStore.getState() — storage cannot
+ * import the store, cycle). The old implementation read the
+ * persisted ascend_store blob: when persist was failing (quota) or
+ * suppressed (follower tab) the file was stale, and when the blob
+ * was missing/corrupt it was near-empty — under a success toast.
+ * Returns null for an empty backup or any failure; callers must
+ * show an error and must NOT record a backup as exported.
+ * The no-arg blob path remains only for legacy callers/tests.
+ */
+export function exportFullBackupJSON(
+  liveState?: Record<string, any>
+): string | null {
+  if (typeof window === 'undefined') return null;
   try {
     let storeData: Record<string, any> = {};
-    const rawStore = window.localStorage.getItem('ascend_store');
-    if (rawStore) {
-      try {
-        const parsed = JSON.parse(rawStore);
-        storeData = parsed.state || parsed;
-      } catch {}
+    if (liveState && typeof liveState === 'object') {
+      storeData = liveState;
+    } else {
+      const rawStore = window.localStorage.getItem('ascend_store');
+      if (rawStore) {
+        try {
+          const parsed = JSON.parse(rawStore);
+          storeData = parsed.state || parsed;
+        } catch {}
+      }
     }
 
     const backup = buildFullBackup(storeData, {
       customBarcodes: getCustomBarcodes(),
-      progressPhotos: readProgressPhotosFromDisk(),
+      progressPhotos: Array.isArray(storeData.progressPhotos)
+        ? storeData.progressPhotos
+        : readProgressPhotosFromDisk(),
     });
+    if (isEmptyBackup(backup as Record<string, any>)) return null;
     return JSON.stringify(backup, null, 2);
   } catch (err) {
     console.error('Error generating full backup JSON', err);
-    return '{}';
+    return null;
   }
 }
 

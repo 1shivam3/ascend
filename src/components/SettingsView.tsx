@@ -405,7 +405,16 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
   // success toast only on real success.
   const handleExportBackup = async () => {
     try {
-      const jsonStr = exportFullBackupJSON();
+      // FUNC-26: export live state at click time, never the
+      // persisted blob (stale when persist fails/is suppressed);
+      // null = empty/failed backup — error, no success record.
+      const jsonStr = exportFullBackupJSON(
+        useStore.getState() as unknown as Record<string, any>
+      );
+      if (!jsonStr) {
+        toast.error(t('settings.exportErrorMsg'), t('settings.exportErrorTitle'));
+        return;
+      }
       const dateStr = getLocalTodayStr(); // DI-10: local date, not UTC
       const res = await exportFile({
         filename: `ascend_backup_${dateStr}.json`,

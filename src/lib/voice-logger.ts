@@ -25,6 +25,14 @@
 import { Capacitor } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
 import type { SpeechRecognitionPlugin } from '@capacitor-community/speech-recognition';
+import { convertWeight } from './units';
+import { clampWorkoutWeight } from './workout-engine';
+import {
+  isActiveSetCompleted,
+  type Unit,
+  type WorkoutExercise,
+  type WorkoutSet,
+} from './types';
 
 /** True when running inside the Capacitor native app (not a browser). */
 export function isNativePlatform(): boolean {
@@ -34,6 +42,14 @@ export function isNativePlatform(): boolean {
 export interface VoiceWorkoutResult {
   exerciseName?: string;
   weight: number;
+  /**
+   * FUNC-15: the unit the weight was SPOKEN in (or the profile default
+   * when no unit was spoken). Apply must convert from this unit into
+   * the target set's unit — never write `weight` raw. Previously the
+   * spoken unit was consumed by the regexes and discarded, so
+   * "225 lbs" in a kg profile logged 225 kg.
+   */
+  unit: Unit;
   reps: number;
   rpe?: number;
   setIndex?: number; // 1-based set number if spoken (e.g. "set 2")
@@ -249,40 +265,50 @@ export function parseHinglishWorkoutVoice(
 
   let weight: number | null = null;
   let reps: number | null = null;
+  // FUNC-15: capture the spoken unit wherever a pattern sees one.
+  // Normalization has already folded kilo/kgs/किलो → kg and
+  // pound(s)/पाउंड → lbs, so kg|lbs is the whole vocabulary here.
+  let spokenUnit: Unit | undefined = undefined;
+  const asUnit = (u: string | undefined): Unit | undefined =>
+    u ? (u.toLowerCase() as Unit) : undefined;
 
   // Pattern 1: Weight + Connector (pe, x, for, at) + Reps
-  // "80 pe 5", "82.5 pe 5", "100 x 3", "80 for 5", "80 at 5"
-  const p1 = cleanForNumbers.match(/(\d+(?:\.\d+)?)\s*(?:kg|lbs)?\s*(?:pe|x|for|at)\s*(\d+)/i);
+  // "80 pe 5", "82.5 pe 5", "100 x 3", "80 for 5", "225 lbs for 5"
+  const p1 = cleanForNumbers.match(/(\d+(?:\.\d+)?)\s*(kg|lbs)?\s*(?:pe|x|for|at)\s*(\d+)/i);
   if (p1) {
     weight = parseFloat(p1[1]);
-    reps = parseInt(p1[2], 10);
+    spokenUnit = asUnit(p1[2]);
+    reps = parseInt(p1[3], 10);
   }
 
   // Pattern 2: Reps first, then Weight
-  // "5 rep 80 kg", "5 rep 80 pe", "5 rep at 80", "5 rep 80"
+  // "5 rep 80 kg", "5 rep 80 pe", "5 rep at 80", "5 rep 225 lbs"
   if (weight === null || reps === null) {
-    const p2 = cleanForNumbers.match(/(\d+)\s*rep\s*(?:pe|at|of|for|with)?\s*(\d+(?:\.\d+)?)/i);
+    const p2 = cleanForNumbers.match(/(\d+)\s*rep\s*(?:pe|at|of|for|with)?\s*(\d+(?:\.\d+)?)\s*(kg|lbs)?/i);
     if (p2) {
       reps = parseInt(p2[1], 10);
       weight = parseFloat(p2[2]);
+      spokenUnit = asUnit(p2[3]);
     }
   }
 
   // Pattern 3: "5 at 80" (reps at weight)
   if (weight === null || reps === null) {
-    const p3 = cleanForNumbers.match(/(\d+)\s*at\s*(\d+(?:\.\d+)?)/i);
+    const p3 = cleanForNumbers.match(/(\d+)\s*at\s*(\d+(?:\.\d+)?)\s*(kg|lbs)?/i);
     if (p3) {
       reps = parseInt(p3[1], 10);
       weight = parseFloat(p3[2]);
+      spokenUnit = asUnit(p3[3]);
     }
   }
 
   // Pattern 4: Explicit units: "80 kg 5 rep" or "80 kg 5"
   if (weight === null || reps === null) {
-    const p4 = cleanForNumbers.match(/(\d+(?:\.\d+)?)\s*(?:kg|lbs)\s*(\d+)(?:\s*rep)?/i);
+    const p4 = cleanForNumbers.match(/(\d+(?:\.\d+)?)\s*(kg|lbs)\s*(\d+)(?:\s*rep)?/i);
     if (p4) {
       weight = parseFloat(p4[1]);
-      reps = parseInt(p4[2], 10);
+      spokenUnit = asUnit(p4[2]);
+      reps = parseInt(p4[3], 10);
     }
   }
 
@@ -327,15 +353,25 @@ export function parseHinglishWorkoutVoice(
     }
   }
 
+  // Patterns 5–7 carry no unit slot; a standalone spoken unit token
+  // ("225 5 lbs") still counts as spoken.
+  if (spokenUnit === undefined) {
+    const unitToken = cleanForNumbers.match(/\b(kg|lbs)\b/i);
+    if (unitToken) spokenUnit = asUnit(unitToken[1]);
+  }
+  const unit: Unit = spokenUnit ?? defaultUnit;
+
   // Validate results
   if (weight !== null && reps !== null && !isNaN(weight) && !isNaN(reps) && weight >= 0 && reps > 0) {
     const exLabel = effectiveExercise ? `${effectiveExercise}: ` : '';
     const rpeLabel = rpe ? ` • RPE ${rpe}` : '';
-    const summary = `${exLabel}${weight}${defaultUnit} × ${reps} reps${rpeLabel}`;
+    // FUNC-15: label the SPOKEN unit, not the profile default.
+    const summary = `${exLabel}${weight}${unit} × ${reps} reps${rpeLabel}`;
 
     return {
       exerciseName: effectiveExercise,
       weight,
+      unit,
       reps,
       rpe,
       setIndex,
@@ -346,6 +382,190 @@ export function parseHinglishWorkoutVoice(
   }
 
   return null;
+}
+
+export type VoiceApplyError =
+  | 'invalid-values'
+  | 'exercise-not-found'
+  | 'set-out-of-range'
+  | 'set-completed';
+
+export type VoiceApplyOutcome =
+  | { ok: true; exercises: WorkoutExercise[]; exerciseIdx: number; setIdx: number }
+  | { ok: false; error: VoiceApplyError };
+
+/**
+ * FUNC-15: apply a parsed voice result to the active session.
+ * Pure (no mutation of the input) so the safety rules are unit-testable;
+ * ActiveWorkoutScreen's handler is a thin wrapper that toasts on !ok.
+ *
+ * Rules (previously: substring match either direction with silent
+ * fallback to the active exercise, completed sets overwritten,
+ * out-of-range set index appended, weight written unconverted):
+ * - weight must be finite and >= 0; reps an integer in 1..100.
+ * - A named exercise must match a session exercise EXACTLY
+ *   (trimmed, case-insensitive). No match → error, no write.
+ *   No exercise named → the active exercise.
+ * - Explicit setIndex must exist; out-of-range → error, no append.
+ *   Otherwise the first incomplete, non-skipped set is targeted.
+ * - A completed target set is NEVER overwritten silently → error.
+ *   (No confirm dialog is wired here; the caller tells the user to
+ *   pick an incomplete set or edit manually.)
+ * - Weight is converted from result.unit (spoken) into the target
+ *   set's unit (set.unit || userUnit) via convertWeight, then clamped
+ *   with the same clampWorkoutWeight manual entry uses.
+ * - Only when no setIndex was spoken AND every set is completed or
+ *   skipped is a new set appended (the spoken set is extra work);
+ *   its weight is converted into userUnit.
+ */
+export function applyVoiceResultToExercises(
+  exercises: WorkoutExercise[],
+  result: VoiceWorkoutResult,
+  opts: { activeExerciseIdx: number; userUnit: Unit }
+): VoiceApplyOutcome {
+  if (
+    !Number.isFinite(result.weight) ||
+    result.weight < 0 ||
+    (result.unit !== 'kg' && result.unit !== 'lbs') ||
+    !Number.isInteger(result.reps) ||
+    result.reps < 1 ||
+    result.reps > 100
+  ) {
+    return { ok: false, error: 'invalid-values' };
+  }
+
+  let exerciseIdx = opts.activeExerciseIdx;
+  const named = result.exerciseName?.trim();
+  if (named) {
+    const target = named.toLowerCase();
+    exerciseIdx = exercises.findIndex((ex) => ex.name.trim().toLowerCase() === target);
+    if (exerciseIdx === -1) return { ok: false, error: 'exercise-not-found' };
+  }
+  const exercise = exercises[exerciseIdx];
+  if (!exercise) return { ok: false, error: 'exercise-not-found' };
+
+  const validRpe =
+    typeof result.rpe === 'number' && Number.isFinite(result.rpe) && result.rpe >= 1 && result.rpe <= 10
+      ? result.rpe
+      : undefined;
+
+  let setIdx: number;
+  if (result.setIndex !== undefined && result.setIndex !== null) {
+    if (
+      !Number.isInteger(result.setIndex) ||
+      result.setIndex < 1 ||
+      result.setIndex > exercise.sets.length
+    ) {
+      return { ok: false, error: 'set-out-of-range' };
+    }
+    setIdx = result.setIndex - 1;
+    if (isActiveSetCompleted(exercise.sets[setIdx])) {
+      return { ok: false, error: 'set-completed' };
+    }
+  } else {
+    setIdx = exercise.sets.findIndex(
+      (s) => !isActiveSetCompleted(s) && s.status !== 'skipped'
+    );
+  }
+
+  let nextSets: WorkoutSet[];
+  if (setIdx === -1) {
+    // No incomplete set and no explicit index: append the extra set.
+    const weight = clampWorkoutWeight(
+      convertWeight(result.weight, result.unit, opts.userUnit),
+      opts.userUnit
+    );
+    nextSets = [
+      ...exercise.sets,
+      {
+        weight,
+        reps: result.reps,
+        unit: opts.userUnit,
+        rpe: validRpe,
+        completed: true,
+        status: 'completed',
+        prescribedWeight: weight,
+        prescribedReps: result.reps,
+        prescribedRpe: validRpe,
+        prescribedUnit: opts.userUnit,
+      },
+    ];
+    setIdx = nextSets.length - 1;
+  } else {
+    const targetSet = exercise.sets[setIdx];
+    const targetUnit: Unit = targetSet.unit || opts.userUnit;
+    const weight = clampWorkoutWeight(
+      convertWeight(result.weight, result.unit, targetUnit),
+      targetUnit
+    );
+    nextSets = exercise.sets.map((s, i) =>
+      i === setIdx
+        ? {
+            ...s,
+            weight,
+            unit: targetUnit,
+            reps: result.reps,
+            rpe: validRpe ?? s.rpe,
+            completed: true,
+            status: 'completed' as const,
+          }
+        : s
+    );
+  }
+
+  return {
+    ok: true,
+    exercises: exercises.map((ex, i) => (i === exerciseIdx ? { ...ex, sets: nextSets } : ex)),
+    exerciseIdx,
+    setIdx,
+  };
+}
+
+/**
+ * FUNC-16: session guard for the voice modal's async work.
+ *
+ * - Generation: begin() starts a new listening session, invalidate()
+ *   ends one (modal close). Async work captures the generation before
+ *   awaiting and must bail if isCurrent(gen) is false afterwards, so a
+ *   late AI response can never set state / auto-apply after close or
+ *   into a newer session.
+ * - Dedupe: tryProcess() returns true once per cleaned transcript per
+ *   session, so the silence timer and recognizer onEnd cannot both
+ *   process (and double-apply / double-fetch) the same utterance.
+ *   begin()/resetProcessed() re-arm it for the next utterance.
+ */
+export class VoiceSessionGuard {
+  private generation = 0;
+  private lastProcessed: string | null = null;
+
+  begin(): number {
+    this.generation += 1;
+    this.lastProcessed = null;
+    return this.generation;
+  }
+
+  invalidate(): void {
+    this.generation += 1;
+  }
+
+  current(): number {
+    return this.generation;
+  }
+
+  isCurrent(gen: number): boolean {
+    return gen === this.generation;
+  }
+
+  resetProcessed(): void {
+    this.lastProcessed = null;
+  }
+
+  tryProcess(transcript: string): boolean {
+    const cleaned = transcript.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!cleaned || cleaned === this.lastProcessed) return false;
+    this.lastProcessed = cleaned;
+    return true;
+  }
 }
 
 /**

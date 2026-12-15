@@ -75,7 +75,14 @@ export default function BackupNudge() {
 
   const handleDownloadBackup = async () => {
     try {
-      const jsonStr = exportFullBackupJSON();
+      // FUNC-26: live state at click time; null = empty/failed.
+      const jsonStr = exportFullBackupJSON(
+        useStore.getState() as unknown as Record<string, any>
+      );
+      if (!jsonStr) {
+        toast.error(t('settings.exportErrorMsg'), t('settings.exportErrorTitle'));
+        return;
+      }
       // Native: share sheet (blob downloads no-op in Android WebView).
       // Success toast + nudge dismissal only on real success.
       const res = await exportFile({

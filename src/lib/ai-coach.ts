@@ -179,6 +179,7 @@ export function generateDeterministicPostWorkoutTake(
       weight: parseFloat(String(s.weight)) || 0,
       reps: parseInt(String(s.reps), 10) || 0,
       rpe: typeof s.rpe === 'number' ? s.rpe : undefined,
+      isWarmup: !!s.isWarmup,
       unit: (s.unit as 'kg' | 'lbs' | undefined) || 'kg',
     }));
   const canonicalTarget = getNextSessionTarget(

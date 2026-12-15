@@ -44,6 +44,7 @@ import {
   DayScheduleConfig,
   WeeklySchedule,
   isSetCompleted,
+  isActiveSetCompleted,
   normalizePersistedWorkoutSet,
   dayPlanRef,
   TrainingDecisionRecord,
@@ -175,7 +176,7 @@ import {
   calculateReadiness,
   type ManualCheckin,
 } from './coach-engine';
-import { kgToLbs } from './units';
+import { kgToLbs, convertWeight } from './units';
 import { enforceMinorMacroGoals, enforceUnknownAgeMacroGoals, hasKnownAge, isMinorAge } from './minor-targets';
 import { goalSource, snapshotGoalInputs, stampMacroGoals } from './macro-goal-state';
 
@@ -543,7 +544,7 @@ export interface AppState {
     entryDate?: string
   ) => void;
 
-  addPlannedWorkout: (plan: PlannedWorkout) => void;
+  addPlannedWorkout: (plan: PlannedWorkout, opts?: { scheduleToday?: boolean }) => void;
   updatePlannedWorkout: (id: string, plan: PlannedWorkout) => void;
   deletePlannedWorkout: (id: string) => void;
   /** QA4-014 Undo: restore a plan deleted by deletePlannedWorkout at
@@ -1179,6 +1180,59 @@ export function shouldAutosaveDraft(
 /** §15: a draft older than 12h is stale — resuming it is a decision
  *  the user makes at a prompt, not a silent restore. */
 export const DRAFT_STALE_AGE_MS = 12 * 60 * 60 * 1000;
+
+/** FUNC-14: a draft holds logged work the user would lose if a new
+ *  session silently overwrote the slot. Draft semantics: typed reps
+ *  alone are not logged work. */
+export function draftHasLoggedWork(
+  draft: ActiveWorkoutDraft | null | undefined,
+): boolean {
+  if (!draft) return false;
+  return (draft.exercises || []).some((e) =>
+    (e.sets || []).some((s) => isActiveSetCompleted(s) || s.status === 'skipped'),
+  );
+}
+
+/** FUNC-14: starting `incomingPlanId` must ask before replacing the
+ *  draft slot when the existing draft has logged work from a
+ *  DIFFERENT session. Same-plan start is a resume, never a discard. */
+export function draftNeedsReplaceConfirm(
+  draft: ActiveWorkoutDraft | null | undefined,
+  incomingPlanId: string | null | undefined,
+): boolean {
+  if (!draftHasLoggedWork(draft)) return false;
+  const existingPlanId = draft!.startedFromPlanId || draft!.planId || null;
+  return !(incomingPlanId && existingPlanId && incomingPlanId === existingPlanId);
+}
+
+/** FUNC-13: autosave-worthy content — logged work, or a pre-first-set
+ *  edit that deviates from the prescription (entered/changed load,
+ *  reps, or RPE). A pristine template (prefilled prescriptions,
+ *  nothing attempted) is NOT meaningful: autosaving it created
+ *  phantom in-progress banners, and un-completing all work must
+ *  clear the draft instead of resurrecting it. */
+export function draftExercisesHaveMeaningfulContent(
+  exercises: WorkoutExercise[] | null | undefined,
+): boolean {
+  if (!exercises) return false;
+  return exercises.some((e) =>
+    (e.sets || []).some((s) => {
+      if (isActiveSetCompleted(s) || s.status === 'skipped') return true;
+      const hasPrescription =
+        s.prescribedWeight !== undefined ||
+        s.prescribedReps !== undefined ||
+        s.prescribedRpe !== undefined;
+      if (!hasPrescription) {
+        return typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight > 0;
+      }
+      return (
+        (s.prescribedWeight !== undefined && s.weight !== s.prescribedWeight) ||
+        (s.prescribedReps !== undefined && s.reps !== s.prescribedReps) ||
+        (s.prescribedRpe !== undefined && s.rpe !== s.prescribedRpe)
+      );
+    }),
+  );
+}
 
 export function isStaleDraft(
   draft: ActiveWorkoutDraft | null | undefined,
@@ -2214,12 +2268,15 @@ export const useAppStore = create<AppState>()(
       }),
 
       addWorkout: (workout) => {
+        // FUNC-25: duplicate/invalid input is a true no-op — checked
+        // BEFORE set() so XP/coaching/streak side effects below can
+        // never run for a workout that was not added.
+        if (!workout?.id) return;
+        if (get().workouts.some((w) => w.id === workout.id)) return;
+        const normalizedDate = normalizeDateToLocalDay(workout.date);
+        if (!isValidEntryDate(normalizedDate)) return;
+        let sanitizedForXp: WorkoutEntry | null = null;
         set((state) => {
-        // Idempotency guard: If workout already exists, return current state
-        if (workout?.id && state.workouts.some((w) => w.id === workout.id)) {
-          return state;
-        }
-
         const sanitizedWorkout: WorkoutEntry = {
           ...workout,
           // R1/DI-08: new row — preserve an incoming stamp (none in
@@ -2230,25 +2287,44 @@ export const useAppStore = create<AppState>()(
           // ISO timestamp; without this, the row silently drops out of
           // streak (===), athlete-model (<= todayStr) and weekly-review
           // day matching.
-          date: normalizeDateToLocalDay(workout.date),
-          exercises: (workout.exercises || []).map((ex) => ({
-            ...ex,
-            sets: (ex.sets || []).map((s) => {
-              let cleanWeight: number | undefined = undefined;
-              if (typeof s.weight === 'number' && !isNaN(s.weight)) {
-                cleanWeight = s.weight;
-              } else if (typeof s.weight === 'string' && (s.weight as string).trim() !== '') {
-                const p = parseFloat(s.weight as string);
-                if (!isNaN(p)) cleanWeight = p;
-              }
-              return {
-                ...s,
-                weight: cleanWeight,
-              };
-            }),
-          })),
+          date: normalizedDate,
+          // FUNC-25: boundary sanitize — null/nameless exercises
+          // dropped; weight finite >= 0 (unit carried on the set),
+          // reps a non-negative integer, RPE clamped 1-10 or absent.
+          exercises: (workout.exercises || [])
+            .filter((ex) => ex && typeof ex.name === 'string' && ex.name.trim())
+            .map((ex) => ({
+              ...ex,
+              sets: (ex.sets || []).filter(Boolean).map((s) => {
+                let cleanWeight: number | undefined = undefined;
+                if (typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight >= 0) {
+                  cleanWeight = s.weight;
+                } else if (typeof s.weight === 'string' && (s.weight as string).trim() !== '') {
+                  const p = parseFloat(s.weight as string);
+                  if (Number.isFinite(p) && p >= 0) cleanWeight = p;
+                }
+                const repsNum = Number(s.reps);
+                return {
+                  ...s,
+                  weight: cleanWeight,
+                  reps: Number.isFinite(repsNum) ? Math.max(0, Math.floor(repsNum)) : 0,
+                  unit: s.unit === 'lbs' ? 'lbs' as const : 'kg' as const,
+                  rpe:
+                    typeof s.rpe === 'number' && Number.isFinite(s.rpe)
+                      ? Math.min(10, Math.max(1, s.rpe))
+                      : undefined,
+                  prescribedWeight:
+                    typeof s.prescribedWeight === 'number' &&
+                    Number.isFinite(s.prescribedWeight) &&
+                    s.prescribedWeight >= 0
+                      ? s.prescribedWeight
+                      : undefined,
+                };
+              }),
+            })),
         };
 
+        sanitizedForXp = sanitizedWorkout;
         const nextWorkouts = [...state.workouts, sanitizedWorkout];
         const nextProfile = generateLifterTwinProfile(nextWorkouts, state.profile?.unit || 'kg');
 
@@ -2256,6 +2332,7 @@ export const useAppStore = create<AppState>()(
         const updatedDecisions = { ...state.trainingDecisions };
         let updatedLedger = [...state.decisionsLedgerHistory];
 
+        const decisionGeneratedFor = new Set<string>();
         for (const ex of sanitizedWorkout.exercises) {
           const cleanExName = ex.name.trim().toLowerCase();
           const decisionKey = Object.keys(updatedDecisions).find(
@@ -2264,17 +2341,32 @@ export const useAppStore = create<AppState>()(
           const decision = decisionKey ? updatedDecisions[decisionKey] : undefined;
           const validSets = ex.sets.filter((s) => s.reps > 0 && !s.isWarmup && isSetCompleted(s));
 
-          if (decision && validSets.length > 0) {
+          // FUNC-25 merge semantics: a session older than the
+          // current decision must not evaluate/overwrite it (a
+          // retrospective log predating the decision is history,
+          // not its outcome). A session on/after the decision date
+          // is its outcome, whenever it was entered.
+          const sessionPredatesDecision =
+            !!decision &&
+            sanitizedWorkout.date < normalizeDateToLocalDay(decision.date || sanitizedWorkout.date);
+          if (decision && validSets.length > 0 && !sessionPredatesDecision) {
             const isBW = isBodyweightExercise(ex.name);
             const setsWithNumericWeight = validSets.filter(
               (s) => typeof s.weight === 'number' && Number.isFinite(s.weight)
             );
+            // FUNC-17: compare top set in canonical kg — raw comparison
+            // ranked 100 lbs above 60 kg. Recorded weight is expressed
+            // in the decision's unit (legacy unitless decisions: the
+            // current profile unit, matching old behavior).
+            const inKg = (s: (typeof validSets)[number]) =>
+              convertWeight(s.weight!, s.unit || 'kg', 'kg');
             const topSet = setsWithNumericWeight.length > 0
-              ? setsWithNumericWeight.reduce((prev, curr) => (curr.weight! >= prev.weight! ? curr : prev), setsWithNumericWeight[0])
+              ? setsWithNumericWeight.reduce((prev, curr) => (inKg(curr) >= inKg(prev) ? curr : prev), setsWithNumericWeight[0])
               : validSets.reduce((prev, curr) => (curr.reps >= prev.reps ? curr : prev), validSets[0]);
 
+            const decisionUnit = decision.unit ?? state.profile?.unit ?? 'kg';
             const recordedWeight = typeof topSet.weight === 'number' && Number.isFinite(topSet.weight)
-              ? topSet.weight
+              ? Math.round(convertWeight(topSet.weight, topSet.unit || 'kg', decisionUnit) * 10) / 10
               : (isBW ? 0 : undefined);
 
             // Only sets with a LOGGED Rpe count toward actual effort —
@@ -2310,15 +2402,25 @@ export const useAppStore = create<AppState>()(
             ].slice(0, 50);
           }
 
-          // Generate next pending training decision with updated history
-          const nextDecision = generateTrainingDecision(
+          // Generate next pending training decision with updated
+          // history. FUNC-25: only from a session with valid sets
+          // that does not predate the current decision, and once
+          // per exercise even with duplicate blocks.
+          const decisionNameKey = ex.name.trim().toLowerCase();
+          const nextDecision =
+            validSets.length > 0 &&
+            !sessionPredatesDecision &&
+            !decisionGeneratedFor.has(decisionNameKey)
+              ? generateTrainingDecision(
             ex.name,
             nextWorkouts,
             state.profile?.unit || 'kg',
             8.0,
-            state.goals
-          );
+                  state.goals
+                )
+              : null;
           if (nextDecision) {
+            decisionGeneratedFor.add(decisionNameKey);
             updatedDecisions[ex.name] = nextDecision;
             updatedLedger = [
               nextDecision,
@@ -2351,8 +2453,8 @@ export const useAppStore = create<AppState>()(
           workout.requestHold === true ||
           workout.athleteFlags?.requestHold === true;
 
-        for (let exIndex = 0; exIndex < workout.exercises.length; exIndex++) {
-          const ex = workout.exercises[exIndex];
+        for (let exIndex = 0; exIndex < sanitizedWorkout.exercises.length; exIndex++) {
+          const ex = sanitizedWorkout.exercises[exIndex];
           if (!ex || !ex.name) continue;
 
           // Target Planned Exercise Resolution:
@@ -2476,7 +2578,7 @@ export const useAppStore = create<AppState>()(
               }
             : null;
 
-          const sameCanonicalCount = workout.exercises.filter(
+          const sameCanonicalCount = sanitizedWorkout.exercises.filter(
             (e) => e && canonicalizeExerciseName(e.name) === canonicalizeExerciseName(ex.name)
           ).length;
           const sessionIndex = sameCanonicalCount > 1 ? exIndex : undefined;
@@ -2571,7 +2673,7 @@ export const useAppStore = create<AppState>()(
         });
         // Award XP for the workout (idempotent — no double-counting on re-save).
         // Done outside set() so the XP ledger update is a separate, safe write.
-        if (workout?.id && xpForWorkout(workout) > 0) {
+        if (sanitizedForXp && xpForWorkout(sanitizedForXp) > 0) {
           get().awardXpEvents([{ id: xpEventId('workout', workout.id), type: 'workout' }]);
         }
         // Run coach engine: stall detection + readiness update (best-effort).
@@ -2959,7 +3061,7 @@ export const useAppStore = create<AppState>()(
         };
       }),
 
-      addPlannedWorkout: (plan) => set((state) => {
+      addPlannedWorkout: (plan, opts) => set((state) => {
         // Never silently overwrite an existing plan: on a name collision,
         // auto-rename to "X (Copy)" / "X (Copy 2)" instead of deleting the original.
         const existingNames = new Set(state.plannedWorkouts.map(p => p.name.toLowerCase()));
@@ -2975,13 +3077,25 @@ export const useAppStore = create<AppState>()(
         const nextPlans = [finalPlan, ...state.plannedWorkouts.filter(p => p.id !== finalPlan.id)];
         const currentSched = state.weeklySchedule;
         const todayDay = getTodayDayOfWeek();
-        
+
+        // FUNC-32: adding a plan never rewrites the user's week by
+        // itself. Scheduling today (and the builtin-template refresh
+        // that rides with it) happens only on explicit scheduleToday
+        // intent — shared-plan "Save to my plans" must not replace
+        // today's scheduled workout.
+        if (!opts?.scheduleToday) {
+          return {
+            plannedWorkouts: nextPlans,
+            weeklySchedule: currentSched,
+            deletedPlanIds: state.deletedPlanIds.filter((d) => d !== finalPlan.id),
+          };
+        }
+
         // Base schedule or default
         const baseSchedule: WeeklySchedule = currentSched && Object.keys(currentSched).length > 0
           ? { ...currentSched }
           : buildDefaultWeeklySchedule(nextPlans, state.trainingProfile?.daysPerWeek || 4);
 
-        // Always set today's day to the newly created/added plan so the user immediately sees their plan on Home & Train!
         baseSchedule[todayDay] = {
           workoutPlanId: finalPlan.id,
           customTitle: finalPlan.name,
@@ -4671,6 +4785,30 @@ export const useAppStore = create<AppState>()(
                         ? data.profile.age
                         : undefined,
                     unit: data.profile.unit === 'kg' || data.profile.unit === 'lbs' ? data.profile.unit : undefined,
+                    // FUNC-28: DOB + provenance + avatar were dropped
+                    // by validation — DOB loss re-triggered the macro
+                    // clamp on the restored profile.
+                    dateOfBirth:
+                      typeof data.profile.dateOfBirth === 'string' &&
+                      isValidEntryDate(data.profile.dateOfBirth)
+                        ? data.profile.dateOfBirth
+                        : undefined,
+                    bodyweightSource:
+                      data.profile.bodyweightSource === 'user' ||
+                      data.profile.bodyweightSource === 'default'
+                        ? data.profile.bodyweightSource
+                        : undefined,
+                    heightSource:
+                      data.profile.heightSource === 'user' ||
+                      data.profile.heightSource === 'default'
+                        ? data.profile.heightSource
+                        : undefined,
+                    avatar:
+                      typeof data.profile.avatar === 'string' &&
+                      data.profile.avatar.startsWith('data:image/') &&
+                      data.profile.avatar.length <= 2_000_000
+                        ? data.profile.avatar
+                        : undefined,
                     // QA4A-009: dietPreference was missing from the
                     // validated profile — a backup restore silently lost
                     // it. Validate against the DietPreference literals,
@@ -4951,6 +5089,41 @@ export const useAppStore = create<AppState>()(
               data.dailyCheckins && typeof data.dailyCheckins === 'object'
                 ? { ...state.dailyCheckins, ...data.dailyCheckins }
                 : state.dailyCheckins,
+            // FUNC-28: coach was exported but never restored.
+            coach:
+              data.coach && typeof data.coach === 'object' && !Array.isArray(data.coach)
+                ? { ...getInitialCoachState(), ...data.coach }
+                : state.coach,
+            // FUNC-28: slices added to the backup field list.
+            autoRecalculateGoals:
+              typeof data.autoRecalculateGoals === 'boolean'
+                ? data.autoRecalculateGoals
+                : state.autoRecalculateGoals,
+            goalRecalcPromptSeen:
+              typeof data.goalRecalcPromptSeen === 'boolean'
+                ? data.goalRecalcPromptSeen
+                : state.goalRecalcPromptSeen,
+            goalDiagnostics: Array.isArray(data.goalDiagnostics)
+              ? data.goalDiagnostics.filter(
+                  (d: any) => d && typeof d === 'object' && !Array.isArray(d)
+                )
+              : state.goalDiagnostics,
+            tombstoneStamps:
+              data.tombstoneStamps &&
+              typeof data.tombstoneStamps === 'object' &&
+              !Array.isArray(data.tombstoneStamps)
+                ? (Object.fromEntries(
+                    Object.entries(data.tombstoneStamps).filter(
+                      ([, v]) => typeof v === 'string'
+                    )
+                  ) as Record<string, string>)
+                : state.tombstoneStamps,
+            activeWorkoutDraft:
+              data.activeWorkoutDraft &&
+              typeof data.activeWorkoutDraft === 'object' &&
+              Array.isArray(data.activeWorkoutDraft.exercises)
+                ? data.activeWorkoutDraft
+                : state.activeWorkoutDraft,
             friendChallenges:
               data.friendChallenges !== undefined
                 ? sanitizeFriendChallengesState(data.friendChallenges)

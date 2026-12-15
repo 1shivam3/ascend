@@ -221,7 +221,7 @@ export default function WorkoutDetailsView({
 
           <div className="space-y-2.5">
             {displayPlan.exercises?.map((ex, idx) => {
-              const lastPerf = getLastExercisePerformance(ex.name, workouts);
+              const lastPerf = getLastExercisePerformance(ex.name, workouts, userUnit);
               const targetSets = ex.targetSets || 3;
               const targetReps = ex.targetReps || 8;
               const targetW = ex.targetWeight;

@@ -2,7 +2,13 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '@/lib/store';
-import { clearLoggedOutLatch, isLoggedOutLatchSet } from '@/lib/logged-out-latch';
+import { isLoggedOutLatchSet } from '@/lib/logged-out-latch';
+import {
+  stageOnboardingCommit,
+  applyOnboardingCommit,
+  onboardingPlanOfferMacroGoals,
+  type OnboardingStagedCommit,
+} from '@/lib/onboarding-staging';
 import type { AuthUser } from '@/lib/supabase/sync';
 import { AthleteGoal, Gender, Unit, UserMode, DietPreference, AITrainingProfile, ATHLETE_GOAL_CONFIGS, resolvePrimaryGoal, MAX_ATHLETE_NAME_LENGTH } from '@/lib/types';
 import { useAppNavigation } from '@/lib/navigation';
@@ -180,7 +186,19 @@ export default function Onboarding() {
   // user answers the offer makes the offer screen unreachable. The pending
   // profile (and any accepted plans) are applied by applyPendingProfile,
   // which runs on the summary screen's Continue/Edit.
-  const [pendingProfile, setPendingProfile] = useState<any | null>(null);
+  //
+  // FUNC-23: the profile is not the only staged write. Goals, user
+  // mode, the training profile, and the recommended macro goals used
+  // to be committed to the persisted store in handleFinishCalibration
+  // while the profile stayed staged — abandoning at the plan offer or
+  // summary left them persisted with profile === null, and on retry
+  // the stale macroGoals blocked recalculation. They now stage with
+  // the profile in ONE commit object (lib/onboarding-staging) and
+  // land together at final apply, profile before macro goals so
+  // the minor clamp sees it. Abandoning before
+  // then persists nothing goal-related; a retry recomputes fresh.
+  const [pendingCommit, setPendingCommit] = useState<OnboardingStagedCommit | null>(null);
+  const pendingProfile = pendingCommit?.profile ?? null;
   const [savedFirstName, setSavedFirstName] = useState('');
 
   // Local device snapshot detection
@@ -446,13 +464,13 @@ export default function Onboarding() {
     };
 
     // NOTE: setProfile is intentionally NOT called here yet. On the plan-offer
-    // path the profile is staged in pendingProfile and applied on the summary
+    // path the profile is staged in pendingCommit and applied on the summary
     // screen's Continue/Edit buttons — calling setProfile now would unmount
     // Onboarding via the page.tsx gate and the offer screen would never render.
     // (Live-fix L1: Accept/Decline used to apply it too, which unmounted
     // Onboarding before the summary could paint — same gate, same fix.)
-    setGoals(finalGoals);
-    setUserMode(experienceLevel);
+    // FUNC-23: goals/userMode stage with it (below) instead of being
+    // committed here — an abandoned flow must persist nothing.
 
     const [
       { getGoalAdaptiveSplitTemplates, prepareGeneratedPlans },
@@ -519,7 +537,9 @@ export default function Onboarding() {
       generatedSplit = generatedSplit.map((plan) => ({ ...plan, createdAt: generatedAt }));
     }
 
-    setTrainingProfile({
+    // FUNC-23: staged, not committed — see pendingCommit above. The
+    // summary and the details back-nav read this staged copy.
+    const pendingTrainingProfile = {
       goal: primaryGoal,
       experience: experienceLevel,
       daysPerWeek: daysPerWeek,
@@ -531,8 +551,8 @@ export default function Onboarding() {
       // silently re-prescribed exercises the user had flagged as painful.
       dislikedExercises: priorExclusions,
       injuriesOrLimitations: allLimitations,
-      coachingStyle: 'balanced',
-    });
+      coachingStyle: 'balanced' as const,
+    };
 
     // Preserve the athlete's existing plans/targets when re-onboarding after
     // a logout — only offer generated ones for a truly fresh profile.
@@ -551,46 +571,60 @@ export default function Onboarding() {
     // unset — every surface then shows the "set your weight" prompt
     // (and Fuel's first-visit prompt offers the second chance) instead
     // of a number computed from placeholders.
-    if (!existingGoals && details.bodyStats) {
-      setMacroGoals(
-        calculateRecommendedMacroGoals(
-          bodyweightKg,
-          primaryGoal,
-          details.gender,
-          effHeightCm,
-          age,
-          activityChoice
-        ),
-        'recommended'
-      );
-    }
+    // FUNC-23: the calculated target is STAGED with the profile, not
+    // written here. Writing it now ran setMacroGoals' minor clamp
+    // against the still-null stored profile (no clamp — the plan
+    // offer displayed a minor's unclamped target) and persisted it
+    // even if the flow was abandoned, after which the existingGoals
+    // check above blocked recalculation on retry. Staged, an
+    // abandoned attempt leaves existingGoals untouched, so a retry
+    // recomputes from the fresh inputs. A pre-existing target is
+    // still preserved: pendingMacroGoals stays null and apply writes
+    // nothing over it.
+    const pendingMacroGoals =
+      !existingGoals && details.bodyStats
+        ? calculateRecommendedMacroGoals(
+            bodyweightKg,
+            primaryGoal,
+            details.gender,
+            effHeightCm,
+            age,
+            activityChoice
+          )
+        : null;
 
     // Baseline bodyweight is written exactly once, with the stable id
-    // `initial_bw_<profileId>`, by setProfile's backfill above. Do NOT add a
-    // second entry here (previously caused duplicate log entries).
+    // `initial_bw_<profileId>`, by setProfile's backfill at apply time.
+    // Do NOT add a second entry here (previously caused duplicate log
+    // entries). The logged-out latch likewise clears inside
+    // setProfile at apply time — clearing it here (the old code) was
+    // one more persisted side effect of a flow the user might abandon.
 
-    if (typeof window !== 'undefined') {
-      try {
-        clearLoggedOutLatch();
-      } catch {}
-    }
+    // Stage the WHOLE commit — profile, goals, mode, training
+    // profile, macro goals — applied together on the
+    // summary's Continue/Edit (applyPendingProfile).
+    setPendingCommit(
+      stageOnboardingCommit({
+        profile: profileData,
+        goals: finalGoals,
+        userMode: experienceLevel,
+        trainingProfile: pendingTrainingProfile,
+        macroGoals: pendingMacroGoals,
+      })
+    );
 
     setIsFinishing(false);
     setSavedFirstName(nameToSave.split(' ')[0] || '');
 
     // If we generated plans, ask the user BEFORE adding them.
     // If they already had plans, skip the offer and go to the summary —
-    // the profile still applies on the summary's Continue, never here,
+    // the commit still applies on the summary's Continue, never here,
     // or the summary would never paint (live-fix L1).
     // Note: use generatedSplit directly — setPendingPlans hasn't applied yet.
     const hasNewPlans = !existingPlans || existingPlans.length === 0;
     if (hasNewPlans && generatedSplit && generatedSplit.length > 0) {
-      // Stage the profile — applied on the summary's Continue/Edit.
-      setPendingProfile(profileData);
       setCurrentScreen('plan_offer');
     } else {
-      // No offer: stage the profile the same way and show the summary.
-      setPendingProfile(profileData);
       setCurrentScreen('summary');
     }
   };
@@ -639,9 +673,20 @@ export default function Onboarding() {
   };
 
   const applyPendingProfile = () => {
-    if (pendingProfile) {
-      applyProfileWithAgeGuards(pendingProfile);
-      setPendingProfile(null);
+    // FUNC-23: land the whole staged commit here — training
+    // profile, profile (with its age guards), macro goals, goals,
+    // and user mode. See applyOnboardingCommit for why the
+    // order is load-bearing. Until this runs, none of it is in the
+    // store, so abandoning the flow persists nothing goal-related.
+    if (pendingCommit) {
+      applyOnboardingCommit(pendingCommit, {
+        applyProfile: applyProfileWithAgeGuards,
+        setTrainingProfile,
+        setMacroGoals,
+        setGoals,
+        setUserMode,
+      });
+      setPendingCommit(null);
     }
     // Accepted plans land WITH the profile, never before it (see the
     // acceptedPlans state comment): writing them while the profile was
@@ -868,7 +913,14 @@ export default function Onboarding() {
         initialName={athleteName}
         initialGender={detailsGender}
         initialDob={dob}
-        initialLimitations={trainingProfile?.injuriesOrLimitations || []}
+        // FUNC-23: limitations from a completed-but-unapplied
+        // calibration live in the staged commit now, not the store —
+        // backing into details from the plan offer must not lose them.
+        initialLimitations={
+          pendingCommit?.trainingProfile.injuriesOrLimitations ||
+          trainingProfile?.injuriesOrLimitations ||
+          []
+        }
         initialUnit={entered?.unit ?? 'kg'}
         initialWeight={
           entered
@@ -896,6 +948,19 @@ export default function Onboarding() {
   if (currentScreen === 'plan_offer') {
     const planCount = pendingPlans?.length || 0;
     const planNames = (pendingPlans || []).slice(0, 4).map((p: any) => p.name || 'Workout').join(', ');
+    // FUNC-23: the food-target card shows the STAGED target (or the
+    // pre-existing one being preserved) run through the same minor
+    // clamp the store applies at final apply, against the staged
+    // profile and the staged activity level — a minor sees the
+    // maintenance target they will actually get, never an unclamped
+    // deficit/surplus.
+    const planOfferMacroGoals = onboardingPlanOfferMacroGoals({
+      staged: pendingCommit?.macroGoals,
+      existing: currentMacroGoals,
+      profile: pendingProfile,
+      activityLevel:
+        pendingCommit?.trainingProfile.activityLevel ?? trainingProfile?.activityLevel,
+    });
     return (
       <div className="min-h-screen w-full bg-bg-primary text-text-primary flex flex-col justify-between pb-8 animate-fade-in">
         <StepProgressBar currentStep={2} totalSteps={2} onBack={() => setCurrentScreen('details')} />
@@ -937,23 +1002,23 @@ export default function Onboarding() {
               (seeded from entered stats, or the user's own stored
               goals). When the user skipped weight/height there is NO
               number to show — an honest prompt takes its place. */}
-          {currentMacroGoals && currentMacroGoals.maintenanceCalories ? (
+          {planOfferMacroGoals && planOfferMacroGoals.maintenanceCalories ? (
             <div className="bg-bg-card border border-border rounded-2xl px-4 py-3 shadow-2xs space-y-1">
-              <p className="text-sm font-bold">{t('onboarding.foodTargetTitle', { calories: formatNumber(currentMacroGoals.calories) })}</p>
+              <p className="text-sm font-bold">{t('onboarding.foodTargetTitle', { calories: formatNumber(planOfferMacroGoals.calories) })}</p>
               <p className="text-xs text-text-primary/70 leading-relaxed">
-                {t('onboarding.foodTargetBurn', { maintenance: formatNumber(currentMacroGoals.maintenanceCalories) })}
-                {typeof currentMacroGoals.calorieDelta === 'number' && currentMacroGoals.calorieDelta < 0
-                  ? ` ${t('onboarding.foodTargetDeficit', { delta: Math.abs(currentMacroGoals.calorieDelta) })}`
-                  : typeof currentMacroGoals.calorieDelta === 'number' && currentMacroGoals.calorieDelta > 0
-                    ? ` ${t('onboarding.foodTargetSurplus', { delta: currentMacroGoals.calorieDelta })}`
+                {t('onboarding.foodTargetBurn', { maintenance: formatNumber(planOfferMacroGoals.maintenanceCalories) })}
+                {typeof planOfferMacroGoals.calorieDelta === 'number' && planOfferMacroGoals.calorieDelta < 0
+                  ? ` ${t('onboarding.foodTargetDeficit', { delta: Math.abs(planOfferMacroGoals.calorieDelta) })}`
+                  : typeof planOfferMacroGoals.calorieDelta === 'number' && planOfferMacroGoals.calorieDelta > 0
+                    ? ` ${t('onboarding.foodTargetSurplus', { delta: planOfferMacroGoals.calorieDelta })}`
                     : ` ${t('onboarding.foodTargetMaintain')}`}{' '}
-                {t('onboarding.foodTargetMacros', { protein: currentMacroGoals.proteinG, carbs: currentMacroGoals.carbsG ?? 0, fat: currentMacroGoals.fatG ?? 0 })}{' '}
+                {t('onboarding.foodTargetMacros', { protein: planOfferMacroGoals.proteinG, carbs: planOfferMacroGoals.carbsG ?? 0, fat: planOfferMacroGoals.fatG ?? 0 })}{' '}
                 {t('onboarding.foodTargetEstimateNote')}{' '}
                 {t('onboarding.foodTargetChangeNote')}{' '}
                 {t('onboarding.foodTargetDiabetesCaution')}
               </p>
             </div>
-          ) : currentMacroGoals ? null : (
+          ) : planOfferMacroGoals ? null : (
             <div className="bg-bg-card border border-border rounded-2xl px-4 py-3 shadow-2xs space-y-2">
               <p className="text-sm font-bold">{t('onboarding.foodTargetMissingTitle')}</p>
               <p className="text-xs text-text-primary/70 leading-relaxed">
@@ -996,8 +1061,10 @@ export default function Onboarding() {
     // Live-fix L1: the store profile is NOT applied yet at this point
     // (it applies on Continue/Edit), so goal/diet read from the staged
     // pendingProfile first — otherwise the summary would restate stale
-    // or default values. Level/days/injuries come from trainingProfile,
-    // which handleFinishCalibration already wrote.
+    // or default values. FUNC-23: level/days/injuries likewise read
+    // the STAGED training profile first; the store copy is still the
+    // previous profile's until final apply.
+    const summaryTrainingProfile = pendingCommit?.trainingProfile ?? trainingProfile;
     const summaryGoal = resolvePrimaryGoal(pendingProfile?.goals ?? profile?.goals);
     // Final-cert J1.3: the GOAL line must list ALL selected goals —
     // Profile lists every one, but the summary showed only the primary
@@ -1009,9 +1076,9 @@ export default function Onboarding() {
         ? summaryGoals.map((g) => ATHLETE_GOAL_CONFIGS[g].label).join(', ')
         : ATHLETE_GOAL_CONFIGS[summaryGoal].label;
     const summaryLevelKey =
-      trainingProfile?.experience === 'advanced'
+      summaryTrainingProfile?.experience === 'advanced'
         ? 'settings.modeAdvanced'
-        : trainingProfile?.experience === 'intermediate'
+        : summaryTrainingProfile?.experience === 'intermediate'
           ? 'settings.modeIntermediate'
           : 'settings.modeBeginner';
     const summaryDiet = pendingProfile?.dietPreference ?? profile?.dietPreference ?? 'non_vegetarian';
@@ -1027,9 +1094,9 @@ export default function Onboarding() {
       <SummaryScreen
         goal={summaryGoalLabel}
         level={t(summaryLevelKey)}
-        daysPerWeek={trainingProfile?.daysPerWeek ?? 4}
+        daysPerWeek={summaryTrainingProfile?.daysPerWeek ?? 4}
         diet={t(summaryDietKey)}
-        injuries={trainingProfile?.injuriesOrLimitations ?? []}
+        injuries={summaryTrainingProfile?.injuriesOrLimitations ?? []}
         // Open-items UX F-01: in the simplified flow, level / days /
         // diet are seeded defaults (ONBOARDING_DEFAULTS), never asked —
         // the summary must say so instead of restating them as choices.
