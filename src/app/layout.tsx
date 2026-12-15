@@ -8,6 +8,7 @@ import TelemetryProvider from '@/components/TelemetryProvider';
 import LegalUpdateBanner from '@/components/LegalUpdateBanner';
 import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 import SkipLink from '@/components/SkipLink';
+import { buildNativeCsp } from '@/lib/native-csp';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'optional' });
 // Devanagari fallback (Round 4, SIM-P2-02): Inter is Latin-only, so Hindi
@@ -105,9 +106,26 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // P2-S8: the bundled native shell (static export) gets no CSP
+  // header — headers() are server-only — so native builds carry the
+  // policy as a meta tag, first in <head> so it governs everything
+  // after it. Web builds are untouched (header CSP in next.config.js;
+  // a meta policy there would only duplicate/conflict). The env vars
+  // are read at prerender/build time, which is when the native
+  // export bakes them in.
+  const nativeCsp =
+    process.env.ASCEND_NATIVE_EXPORT === '1'
+      ? buildNativeCsp({
+          supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+          apiBaseUrl: process.env.NEXT_PUBLIC_API_BASE_URL,
+        })
+      : null;
   return (
     <html lang="en" className="dark" data-theme="dark">
       <head>
+        {nativeCsp ? (
+          <meta httpEquiv="Content-Security-Policy" content={nativeCsp} />
+        ) : null}
         {/* P2-4: the theme bootstrap used to be an inline script here
             (the app's only raw-HTML sink). It now lives in
             public/theme-init.js — same logic, same before-paint timing

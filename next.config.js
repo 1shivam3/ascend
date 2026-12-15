@@ -13,6 +13,27 @@
  */
 const isNativeExport = process.env.ASCEND_NATIVE_EXPORT === '1';
 
+/**
+ * P2-S8: pin CSP connect-src/img-src to the single Supabase project
+ * host derived from NEXT_PUBLIC_SUPABASE_URL at config load. The old
+ * https://*.supabase.co wildcard let any XSS exfiltrate to an
+ * attacker-owned Supabase project. Fallback: only when the env var
+ * is absent/unparseable (local builds without env) the wildcard
+ * remains, documented here — production Vercel builds always carry
+ * NEXT_PUBLIC_SUPABASE_URL, so the pinned form is what ships. The
+ * native shell mirrors this in src/lib/native-csp.ts.
+ */
+function supabaseCspHosts() {
+  try {
+    const host = new URL((process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim()).hostname;
+    if (host) return { https: `https://${host}`, wss: `wss://${host}` };
+  } catch {
+    // fall through to wildcard fallback
+  }
+  return { https: 'https://*.supabase.co', wss: 'wss://*.supabase.co' };
+}
+const supabaseHosts = supabaseCspHosts();
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -140,9 +161,9 @@ const nextConfig = {
             "script-src-attr 'none'",
             "object-src 'none'",
             "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data: blob: https://*.supabase.co https://images.openfoodfacts.org https://*.openfoodfacts.org https://lh3.googleusercontent.com https://*.google-analytics.com https://*.googletagmanager.com",
+            `img-src 'self' data: blob: ${supabaseHosts.https} https://images.openfoodfacts.org https://*.openfoodfacts.org https://lh3.googleusercontent.com https://*.google-analytics.com https://*.googletagmanager.com`,
             "font-src 'self' data:",
-            "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://world.openfoodfacts.org https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.ingest.us.sentry.io https://*.ingest.sentry.io",
+            `connect-src 'self' ${supabaseHosts.https} ${supabaseHosts.wss} https://world.openfoodfacts.org https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.ingest.us.sentry.io https://*.ingest.sentry.io`,
             "media-src 'self' blob:",
             "worker-src 'self' blob:",
             "frame-ancestors 'none'",

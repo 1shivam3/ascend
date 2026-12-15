@@ -463,7 +463,8 @@ export type VoiceApplyOutcome =
  *   (trimmed, case-insensitive). No match → error, no write.
  *   No exercise named → the active exercise.
  * - Explicit setIndex must exist; out-of-range → error, no append.
- *   Otherwise the first incomplete, non-skipped set is targeted.
+ *   Otherwise the first incomplete, non-skipped WORKING set is
+ *   targeted (P2-F8; a pending warm-up only if none).
  * - A completed target set is NEVER overwritten silently → error.
  *   (No confirm dialog is wired here; the caller tells the user to
  *   pick an incomplete set or edit manually.)
@@ -519,9 +520,20 @@ export function applyVoiceResultToExercises(
       return { ok: false, error: 'set-completed' };
     }
   } else {
+    // P2-F8: implicit targeting prefers the first incomplete
+    // WORKING set — a pending warm-up used to absorb the spoken
+    // working weight (and warm-ups are excluded from PR/adherence
+    // math, so the log effectively vanished). The warm-up is the
+    // fallback only when no working set is incomplete. Explicit
+    // setIndex above is unchanged: "set 1" means set 1.
     setIdx = exercise.sets.findIndex(
-      (s) => !isActiveSetCompleted(s) && s.status !== 'skipped'
+      (s) => !s.isWarmup && !isActiveSetCompleted(s) && s.status !== 'skipped'
     );
+    if (setIdx === -1) {
+      setIdx = exercise.sets.findIndex(
+        (s) => !isActiveSetCompleted(s) && s.status !== 'skipped'
+      );
+    }
   }
 
   let nextSets: WorkoutSet[];

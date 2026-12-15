@@ -70,10 +70,15 @@ Upload the AAB signed with the upload key; Play re-signs it.
 
 ## 4. Every release
 
-1. Bump versions in `android/app/build.gradle`:
-   - `versionCode`: **+1 for every upload** to any Play track
-     (Play rejects reused codes).
-   - `versionName`: user-visible, e.g. `1.0.1`, `1.1.0`.
+1. Versions:
+   - `versionCode` is bumped automatically by the build script
+     (`build-aab.sh`/`.ps1`, AND-15) before `bundleRelease` — do NOT
+     bump it by hand as well, or it double-bumps. Set
+     `SKIP_VERSION_BUMP=1` only to rebuild the same artifact.
+     (Play rejects reused codes; the first AAB therefore ships as
+     versionCode 2, which Play accepts.)
+   - `versionName`: user-visible, e.g. `1.0.1`, `1.1.0` — edit only
+     the repo-root `VERSION` file (`build.gradle` reads it).
 2. Build:
    - Windows: `.\scripts\build-aab.ps1`
    - macOS/Linux: `./scripts/build-aab.sh`

@@ -59,6 +59,21 @@ describe('SEC-3: daily AI cap counts provider attempts, not requests', () => {
 
   beforeEach(() => {
     resetRateLimitStoreForTests();
+    // P2-S9: cap check is failClosed — install a counting limiter RPC
+    // fake so per-attempt counting runs against the distributed
+    // contract instead of the old in-memory degradation.
+    const counts = new Map<string, number>();
+    setRateLimiterSupabaseForTests({
+      rpc: async (_fn: string, args: any) => {
+        const key = String(args.p_key);
+        const count = (counts.get(key) ?? 0) + 1;
+        counts.set(key, count);
+        return {
+          data: [{ allowed: count <= args.p_max_requests, count, reset_ms: 3600000 }],
+          error: null,
+        };
+      },
+    });
     resetAiCapAlertForTests();
     process.env.GROQ_API_KEY = 'test-groq-key';
     process.env.OPENROUTER_API_KEY = 'test-openrouter-key';

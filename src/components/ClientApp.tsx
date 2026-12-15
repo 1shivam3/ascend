@@ -8,7 +8,9 @@ import dynamic from 'next/dynamic';
 import { useStore } from '@/lib/store';
 import { useShallow } from 'zustand/react/shallow';
 import { applyTextScale } from '@/lib/text-scale';
-import { resolveAccentVariant, accentVariantToCssVars, applyAccentVars } from '@/lib/accent-themes';
+import { resolveAccentVariant, accentVariantToCssVars, applyAccentVars, cacheAccentVarsForBoot } from '@/lib/accent-themes';
+import { useSupabaseSync } from '@/lib/supabase/useSupabaseSync';
+import SheetSkeleton from '@/components/SheetSkeleton';
 import { calculateAgeFromDob, isValidDob } from '@/lib/age';
 import { hasRetainedHistory, retainedHistoryCounts } from '@/lib/history-fork';
 import { requestPersistentStorage } from '@/lib/backup-nudge';
@@ -51,6 +53,7 @@ const SettingsView = dynamic(() => import('@/components/SettingsView'), {
 
 const ImportProgramModal = dynamic(() => import('@/components/ImportProgramModal'), {
   ssr: false,
+  loading: () => <SheetSkeleton />,
 });
 // PERF-7: onboarding (incl. its auth screens), the history fork and
 // the merge-choice modal are first-run / sign-in surfaces — a
@@ -66,6 +69,7 @@ const HistoryForkScreen = dynamic(() => import('@/components/HistoryForkScreen')
 });
 const MergeChoiceModal = dynamic(() => import('@/components/MergeChoiceModal'), {
   ssr: false,
+  loading: () => <SheetSkeleton />,
 });
 import { decodeProgramFromHash, DecodedProgram } from '@/lib/program-sharing';
 import { PlannedWorkout } from '@/lib/types';
@@ -103,6 +107,16 @@ export default function AppPage() {
   // stored Hindi preference until that load settles, so a cold start in
   // Hindi paints Hindi — never an English flash that flips afterwards.
   const languageReady = useLanguageReady(language);
+  // P2-U5: MergeChoiceModal used to mount unconditionally (its chunk
+  // loaded on every cold start) and self-gate. Mounting it only when
+  // a choice is actually pending lets its dynamic loading skeleton
+  // show without ever painting over a normal cold start. The hook
+  // shell is already in the initial bundle via SyncErrorBanner, and
+  // guests still never load the sync engine (session-evidence gate
+  // inside the hook).
+  const { user: syncUser, pendingMergeChoice } = useSupabaseSync();
+  const mergeChoiceHost =
+    syncUser && pendingMergeChoice ? <MergeChoiceModal /> : null;
 
   const [sharedProgram, setSharedProgram] = useState<DecodedProgram | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -274,6 +288,11 @@ export default function AppPage() {
       theme === 'dark' ? 'dark' : 'light',
     );
     applyAccentVars(accentVariantToCssVars(variant));
+    // P2-P5: cache both modes' vars for theme-init's pre-paint stamp.
+    cacheAccentVarsForBoot(
+      uiPreferences?.accentTheme ?? 'vermilion',
+      uiPreferences?.customAccentHex ?? null,
+    );
   }, [uiPreferences?.accentTheme, uiPreferences?.customAccentHex, theme, _hasHydrated, persistHydrated]);
 
   // SIM-P1-08: apply the saved text size on load and whenever it
@@ -347,14 +366,24 @@ export default function AppPage() {
     // download the sync engine + supabase-js; sign-in actions load
     // it on demand via useSupabaseSync.
     if (typeof window !== 'undefined') {
-      import('@/lib/supabase/useSupabaseSync').then(({ hasStoredSupabaseSession, loadSyncEngine }) => {
-        if (hasStoredSupabaseSession()) void loadSyncEngine();
-      });
+      // P2-P3: catches on both dynamic imports — a failed chunk load
+      // must not surface as an unhandled rejection. Sync retries on
+      // the next action (loadSyncEngine resets its cache on failure);
+      // reminders simply stay unscheduled this session.
+      import('@/lib/supabase/useSupabaseSync')
+        .then(({ hasStoredSupabaseSession, loadSyncEngine }) => {
+          if (hasStoredSupabaseSession()) {
+            loadSyncEngine().catch(() => { /* surfaced via hook error state */ });
+          }
+        })
+        .catch(() => { /* chunk failed; next sign-in action retries */ });
       // Native-only: schedule on-device reminders — web push cannot reach
       // the Android WebView when the app is closed. No-op in browsers.
-      import('@/lib/local-notifications').then(({ initLocalNotifications }) => {
-        initLocalNotifications();
-      });
+      import('@/lib/local-notifications')
+        .then(({ initLocalNotifications }) => {
+          initLocalNotifications();
+        })
+        .catch(() => { /* reminders unavailable this session */ });
     }
     // Safety fallback: if Zustand storage rehydration takes longer than 600ms, unlock
     const timer = setTimeout(() => {
@@ -476,8 +505,8 @@ export default function AppPage() {
         <main id="main-content" className="w-full min-h-[100dvh]">
           <TabGuardBanner />
           {/* S4: an OAuth/OTP sign-in can pause sync for the merge
-              choice on any landing surface — self-gating modal. */}
-          <MergeChoiceModal />
+              choice on any landing surface. */}
+          {mergeChoiceHost}
           <HistoryForkScreen
             counts={retainedHistoryCounts(retainedInput)}
             onContinue={() => setForkResolved(true)}
@@ -520,7 +549,7 @@ export default function AppPage() {
     return (
       <main id="main-content" className="w-full min-h-[100dvh]">
         <TabGuardBanner />
-        <MergeChoiceModal />
+        {mergeChoiceHost}
         <OnboardingScreen />
       </main>
     );
@@ -555,8 +584,8 @@ export default function AppPage() {
   return (
     <div className="min-h-[100dvh] bg-bg-primary text-text-primary relative selection:bg-accent/20">
       <TabGuardBanner />
-      {/* S4: merge-choice host for OAuth/OTP sign-ins (self-gating). */}
-      <MergeChoiceModal />
+      {/* S4: merge-choice host for OAuth/OTP sign-ins. */}
+      {mergeChoiceHost}
       {/* Gauntlet R3: persistent sync-failure banner (all tabs). */}
       <SyncErrorBanner />
             {showChrome && (
@@ -711,7 +740,10 @@ export default function AppPage() {
                         >
                           {isActive && <div className="native-tab-indicator" />}
                           <Icon size={20} strokeWidth={isActive ? 2.2 : 1.75} className={isActive ? 'text-accent' : 'text-text-muted'} />
-                          <span className={`mt-1 text-[0.75rem] ${isActive ? 'font-semibold text-accent-text' : 'font-normal text-text-muted'}`}>
+                          {/* P2-U6: truncate — at xlarge × system
+                              fontScale the label outgrows its column
+                              and used to wrap, growing the bar. */}
+                          <span className={`mt-1 max-w-full truncate text-[0.75rem] ${isActive ? 'font-semibold text-accent-text' : 'font-normal text-text-muted'}`}>
                             {t(tab.labelKey as StringKey)}
                           </span>
                         </button>
@@ -722,13 +754,17 @@ export default function AppPage() {
               )}
             </div>
 
-      {/* Shared Program Import Modal (Distribution Loop) */}
-      <ImportProgramModal
-        program={sharedProgram}
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        onStartWorkout={handleStartSharedWorkout}
-      />
+      {/* Shared Program Import Modal (Distribution Loop).
+          P2-U5: mount-on-open so the loading skeleton only shows
+          for an actual shared-program open. */}
+      {isImportModalOpen && (
+        <ImportProgramModal
+          program={sharedProgram}
+          isOpen={isImportModalOpen}
+          onClose={() => setIsImportModalOpen(false)}
+          onStartWorkout={handleStartSharedWorkout}
+        />
+      )}
 
       {/* Screen 27: Offline Gym Mode Details Modal */}
       {showOfflineModal && (

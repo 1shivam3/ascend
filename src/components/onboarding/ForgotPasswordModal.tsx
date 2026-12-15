@@ -74,7 +74,7 @@ export default function ForgotPasswordModal({
             <button
               type="button"
               onClick={onClose}
-              className="mt-3 w-full py-2.5 px-4 rounded-xl bg-accent text-accent-on font-semibold text-xs hover:bg-accent-dim hover:text-accent-on-dim transition cursor-pointer"
+              className="mt-3 w-full py-2.5 min-h-[44px] px-4 rounded-xl bg-accent text-accent-on font-semibold text-xs hover:bg-accent-dim hover:text-accent-on-dim transition cursor-pointer"
             >
               {t('common.done')}
             </button>
@@ -115,14 +115,14 @@ export default function ForgotPasswordModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-1/2 py-2.5 rounded-xl border border-border text-xs font-semibold text-text-muted hover:bg-bg-primary transition cursor-pointer"
+                className="w-1/2 py-2.5 min-h-[44px] rounded-xl border border-border text-xs font-semibold text-text-muted hover:bg-bg-primary transition cursor-pointer"
               >
                 {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={loading}
-                className="w-1/2 py-2.5 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-xs font-semibold text-accent-on transition flex items-center justify-center gap-1.5 cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+                className="w-1/2 py-2.5 min-h-[44px] rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-xs font-semibold text-accent-on transition flex items-center justify-center gap-1.5 cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
               >
                 {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : t('auth.sendLink')}
               </button>

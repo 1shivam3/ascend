@@ -27,7 +27,11 @@ FROM (
     ('notification_preferences'),
     ('notification_deliveries'),
     ('api_rate_limits'),
-    ('consumed_deletion_nonces')
+    ('consumed_deletion_nonces'),
+    ('user_state'),
+    ('coach_blocks'),
+    ('weekly_reviews'),
+    ('sync_tombstones')
 ) AS expected(table_name)
 LEFT JOIN information_schema.tables t 
   ON t.table_schema = 'public' AND t.table_name = expected.table_name
@@ -45,7 +49,9 @@ WHERE table_schema = 'public'
     'profiles', 'personal_records', 'workouts', 'meals', 'body_metrics',
     'daily_habits', 'planned_workouts', 'custom_barcodes', 'user_feedback',
     'push_subscriptions', 'notification_preferences', 'notification_deliveries',
-    'api_rate_limits', 'consumed_deletion_nonces', 'schema_migrations'
+    'api_rate_limits', 'consumed_deletion_nonces',
+    'user_state', 'coach_blocks', 'weekly_reviews', 'sync_tombstones',
+    'schema_migrations'
   )
 ORDER BY table_name;
 
@@ -63,7 +69,8 @@ WHERE table_schema = 'public'
     'profiles', 'personal_records', 'workouts', 'meals', 'body_metrics',
     'daily_habits', 'planned_workouts', 'custom_barcodes', 'user_feedback',
     'push_subscriptions', 'notification_preferences', 'notification_deliveries',
-    'api_rate_limits', 'consumed_deletion_nonces'
+    'api_rate_limits', 'consumed_deletion_nonces',
+    'user_state', 'coach_blocks', 'weekly_reviews', 'sync_tombstones'
   )
 ORDER BY table_name, ordinal_position;
 
@@ -125,7 +132,9 @@ WHERE n.nspname = 'public'
   AND p.proname IN (
     'claim_notification_delivery',
     'ascend_check_rate_limit',
-    'cleanup_expired_deletion_nonces'
+    'cleanup_expired_deletion_nonces',
+    'prune_sync_tombstones',
+    'prune_expired_rate_limits'
   )
 ORDER BY p.proname;
 
@@ -141,7 +150,8 @@ WHERE table_schema = 'public'
     'profiles', 'personal_records', 'workouts', 'meals', 'body_metrics',
     'daily_habits', 'planned_workouts', 'custom_barcodes', 'user_feedback',
     'push_subscriptions', 'notification_preferences', 'notification_deliveries',
-    'api_rate_limits', 'consumed_deletion_nonces'
+    'api_rate_limits', 'consumed_deletion_nonces',
+    'user_state', 'coach_blocks', 'weekly_reviews', 'sync_tombstones'
   )
 ORDER BY table_name, grantee, privilege_type;
 
@@ -155,7 +165,9 @@ WHERE routine_schema = 'public'
   AND routine_name IN (
     'claim_notification_delivery',
     'ascend_check_rate_limit',
-    'cleanup_expired_deletion_nonces'
+    'cleanup_expired_deletion_nonces',
+    'prune_sync_tombstones',
+    'prune_expired_rate_limits'
   )
 ORDER BY routine_name, grantee;
 

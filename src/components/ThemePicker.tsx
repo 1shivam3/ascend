@@ -116,14 +116,14 @@ export default function ThemePicker({
             type="button"
             onClick={onApplyCustom}
             disabled={!preview}
-            className="px-4 py-2.5 rounded-xl bg-accent text-accent-on text-xs font-bold cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+            className="px-4 py-2.5 min-h-[44px] rounded-xl bg-accent text-accent-on text-xs font-bold cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
           >
             {t('settings.applyTheme')}
           </button>
           <button
             type="button"
             onClick={onCancelCustom}
-            className="px-3 py-2.5 rounded-xl bg-bg-secondary border border-border text-xs font-bold text-text-secondary cursor-pointer"
+            className="px-3 py-2.5 min-h-[44px] rounded-xl bg-bg-secondary border border-border text-xs font-bold text-text-secondary cursor-pointer"
           >
             {t('settings.cancelTheme')}
           </button>

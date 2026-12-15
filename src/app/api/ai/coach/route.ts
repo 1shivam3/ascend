@@ -1,6 +1,7 @@
 import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
-import { AiGlobalCapExceededError, executeMultiProviderText } from '@/lib/ai-provider';
+import { AiGlobalCapExceededError, AiGlobalCapUnavailableError, executeMultiProviderText } from '@/lib/ai-provider';
+import { stripPromptDelimiters, promptJson } from '@/lib/prompt-delimiters';
 
 export const runtime = 'nodejs';
 // REL-2 (Batch 8): explicit function duration. AI provider chain
@@ -147,22 +148,35 @@ export async function POST(req: Request) {
   try {
     // Hard body cap (QA4-033): legitimate coach payloads are compact
     // structured context, well under 64 KB.
-    const body: CoachRequestBody = await readJsonBodyWithLimit(req, 64 * 1024);
+    const parsedBody: unknown = await readJsonBodyWithLimit(req, 64 * 1024);
+    // P2-S7: JSON null/array/scalar bodies are type confusion, not 500s.
+    const body: CoachRequestBody =
+      parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)
+        ? (parsedBody as CoachRequestBody)
+        : {};
     const task = body.task || 'COACH_INSIGHT';
     // Task 2.5: reply language (coach-chat coercion pattern). Drives
     // the safety refer-out copy and a guardrail line below; the
     // client only started sending this in 2.5 — absent = English.
     const language: 'en' | 'hi' = body.language === 'hi' ? 'hi' : 'en';
 
-    // 2. Input size limits and sanitization
-    if (body.userContext && body.userContext.length > 10000) {
-      body.userContext = body.userContext.slice(0, 10000);
+    // 2. Input size limits and sanitization. P2-S4: every field that
+    // lands inside <athlete_context>/<user_command>/<user_substitution>
+    // has delimiter tags stripped (shared helper) so user text cannot
+    // close its tag and continue as instructions; P2-S7: non-string
+    // values coerce to '' instead of throwing on .length/.slice.
+    // reasonOption was previously untruncated — capped like its sibling.
+    body.userContext = stripPromptDelimiters(body.userContext).slice(0, 10000);
+    if (body.command && typeof body.command === 'object') {
+      body.command.instruction = stripPromptDelimiters(body.command.instruction).slice(0, 1000);
     }
-    if (body.command?.instruction && body.command.instruction.length > 1000) {
-      body.command.instruction = body.command.instruction.slice(0, 1000);
-    }
-    if (body.substitution?.exerciseToReplace && body.substitution.exerciseToReplace.length > 150) {
-      body.substitution.exerciseToReplace = body.substitution.exerciseToReplace.slice(0, 150);
+    if (body.substitution && typeof body.substitution === 'object') {
+      body.substitution.exerciseToReplace = stripPromptDelimiters(
+        body.substitution.exerciseToReplace,
+      ).slice(0, 150);
+      body.substitution.reasonOption = stripPromptDelimiters(
+        body.substitution.reasonOption,
+      ).slice(0, 200);
     }
     // Task 2.3: cap the nested arrays that are JSON.stringify'd into
     // the prompt (command.activeWorkout, completedWorkout). They were
@@ -174,10 +188,17 @@ export async function POST(req: Request) {
     // declared in CoachRequestBody but never read by this route, so
     // they cannot reach the prompt and are left alone.)
     const capWorkoutArrays = (w: { exercises?: Array<{ sets?: unknown[] }> }) => {
-      if (!w.exercises) return;
+      // P2-S7: non-array exercises/sets (type confusion) used to throw
+      // on .slice — drop them instead of 500ing.
+      if (!Array.isArray(w.exercises)) {
+        w.exercises = [];
+        return;
+      }
       w.exercises = w.exercises.slice(0, 50);
       for (const e of w.exercises) {
-        if (e.sets) e.sets = e.sets.slice(0, 50);
+        if (e && typeof e === 'object') {
+          e.sets = Array.isArray(e.sets) ? e.sets.slice(0, 50) : [];
+        }
       }
     };
     if (body.command?.activeWorkout) capWorkoutArrays(body.command.activeWorkout);
@@ -311,7 +332,7 @@ Schema:
     }
   ]
 }`;
-      promptText = `Athlete Context:\n<athlete_context>\n${body.userContext || ''}\n</athlete_context>\n\nActive Workout:\n${JSON.stringify(body.command?.activeWorkout || {})}\n\n<user_command>\n${body.command?.instruction || ''}\n</user_command>\nGenerate structured response in JSON.`;
+      promptText = `Athlete Context:\n<athlete_context>\n${body.userContext || ''}\n</athlete_context>\n\nActive Workout:\n${promptJson(body.command?.activeWorkout || {})}\n\n<user_command>\n${body.command?.instruction || ''}\n</user_command>\nGenerate structured response in JSON.`;
     } else if (task === 'POST_WORKOUT_TAKE') {
       systemInstruction = `${baseGuardrails}
 Job: Provide an immediate post-workout analysis.
@@ -323,7 +344,7 @@ Schema:
   "keyAchievements": ["Achievement 1", "Achievement 2"],
   "nextSessionTarget": "Specific weight and rep target for the next time this workout or lift is performed"
 }`;
-      promptText = `Athlete Context:\n<athlete_context>\n${body.userContext || ''}\n</athlete_context>\n\nCompleted Session:\n${JSON.stringify(body.completedWorkout || {})}\nGenerate post-workout take in JSON.`;
+      promptText = `Athlete Context:\n<athlete_context>\n${body.userContext || ''}\n</athlete_context>\n\nCompleted Session:\n${promptJson(body.completedWorkout || {})}\nGenerate post-workout take in JSON.`;
     } else if (task === 'WEEKLY_REVIEW') {
       systemInstruction = `${baseGuardrails}
 Job: Generate a weekly review synthesizing training completion, key lift progress, and water/creatine habit consistency.
@@ -336,7 +357,7 @@ Schema:
   "habitInsight": "1 sentence connecting water/creatine consistency to recovery",
   "focusNextWeek": "1-2 sentences detailing next week's progressive overload target"
 }`;
-      promptText = `Athlete Context & 7-Day History:\n<athlete_context>\n${body.userContext || ''}\n</athlete_context>\n\nWeekly Stats:\n${JSON.stringify(body.weeklyStats || {})}\nGenerate weekly review in JSON.`;
+      promptText = `Athlete Context & 7-Day History:\n<athlete_context>\n${body.userContext || ''}\n</athlete_context>\n\nWeekly Stats:\n${promptJson(body.weeklyStats || {})}\nGenerate weekly review in JSON.`;
     } else {
       // COACH_INSIGHT (General Tactical Home Card)
       systemInstruction = `${baseGuardrails}
@@ -389,6 +410,14 @@ Schema:
     // clients and monitoring can tell a cap from a crash.
     if (error instanceof AiGlobalCapExceededError) {
       return NextResponse.json({ error: 'AI_DAILY_CAP' }, { status: 429 });
+    }
+    // P2-S9: cap check itself unavailable (limiter down) — honest 503,
+    // not a cap claim and not a generic 500.
+    if (error instanceof AiGlobalCapUnavailableError) {
+      return NextResponse.json(
+        { error: 'AI_UNAVAILABLE', message: 'AI features are temporarily unavailable. Please try again shortly.' },
+        { status: 503 }
+      );
     }
     // SEC-6: generic client message; detail in server logs only.
     reportServerError(req, '/api/ai/coach', error); // REL-5

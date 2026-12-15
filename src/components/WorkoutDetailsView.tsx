@@ -161,11 +161,14 @@ export default function WorkoutDetailsView({
       <div className="px-4 pt-4 pb-40 space-y-5 flex-1">
         {/* ── Hero Photograph (Reference Screen 11) ───────────────────────── */}
         <div className="relative w-full h-44 rounded-2xl overflow-hidden bg-bg-card border border-border shadow-md">
-          {/* PERF-12: WebP (31 KB) with the original JPEG as fallback. */}
+          {/* PERF-12: WebP (31 KB). P2-P6: the 532 KB JPEG fallback
+              is gone — Android WebView and all modern browsers
+              decode WebP. (LEG-20 license deferral still applies
+              to this WebP asset.) */}
           <picture className="block w-full h-full">
             <source srcSet="/images/splash-athlete.webp" type="image/webp" />
             <img
-              src="/images/splash-athlete.jpg"
+              src="/images/splash-athlete.webp"
               alt={t('train.detailsTitle')}
               width={768}
               height={1376}

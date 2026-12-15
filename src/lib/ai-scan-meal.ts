@@ -4,6 +4,11 @@ import { getAiAuthHeaders } from './ai-client-auth';
 import { estimateMacros } from './macros';
 import { applyDatabaseMacros } from './scan-verification';
 import {
+  MAX_ITEM_CALORIES,
+  MAX_ITEM_GRAMS,
+  MAX_ITEM_MACRO_G,
+} from './scan-meal-sanitize';
+import {
   resizeAndCompressImage,
   MAX_IMAGE_DIMENSION,
   DEFAULT_IMAGE_QUALITY,
@@ -115,6 +120,34 @@ export async function analyzeMealPhoto(options: ScanMealOptions): Promise<MealAn
 }
 
 /**
+ * P2-Z2: clamp one scanned item's numbers to the same sane caps
+ * the scan-meal route applies to model output (scan-meal-sanitize).
+ * Non-finite/negative macros become 0; grams fall back to 100 (the
+ * verification default) when non-finite or non-positive. Without
+ * this, a NaN/Infinity/negative macro (crafted refine payload,
+ * corrupt edit state) survived recalculation verbatim and a 1e308
+ * fat value made the meal total Infinity.
+ */
+function clampScannedItem(item: ScannedFoodItem): ScannedFoodItem {
+  const macro = (v: number, max: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : 0;
+  const grams =
+    typeof item.estimatedGrams === 'number' &&
+    Number.isFinite(item.estimatedGrams) &&
+    item.estimatedGrams > 0
+      ? Math.min(MAX_ITEM_GRAMS, item.estimatedGrams)
+      : 100;
+  return {
+    ...item,
+    estimatedGrams: grams,
+    calories: macro(item.calories, MAX_ITEM_CALORIES),
+    proteinG: macro(item.proteinG, MAX_ITEM_MACRO_G),
+    carbsG: macro(item.carbsG, MAX_ITEM_MACRO_G),
+    fatG: macro(item.fatG, MAX_ITEM_MACRO_G),
+  };
+}
+
+/**
  * Re-computes item and meal totals after an edit or "Tell AI" refinement.
  */
 export function recalculateMealResult(
@@ -126,17 +159,24 @@ export function recalculateMealResult(
   // numbers whenever they were "valid", which is how a scan's
   // 136 kcal pineapple survived every edit. Items the user edited by
   // hand (macroSource 'user') keep the user's numbers.
-  const verifiedItems = applyDatabaseMacros(updatedItems);
+  // P2-Z2: clamp BEFORE verification (absurd grams must not price
+  // database macros into Infinity) and AFTER it (user/model numbers
+  // verification leaves untouched, and database values for a capped
+  // 10 kg portion, must still land inside the item caps). Totals
+  // are sums of clamped items, so they are finite by construction.
+  const verifiedItems = applyDatabaseMacros(
+    (updatedItems ?? []).map(clampScannedItem),
+  ).map(clampScannedItem);
 
-  const totalCalories = verifiedItems.reduce((acc, it) => acc + (it.calories || 0), 0);
+  const totalCalories = verifiedItems.reduce((acc, it) => acc + it.calories, 0);
   const totalProtein = Number(
-    verifiedItems.reduce((acc, it) => acc + (it.proteinG || 0), 0).toFixed(1)
+    verifiedItems.reduce((acc, it) => acc + it.proteinG, 0).toFixed(1)
   );
   const totalCarbs = Number(
-    verifiedItems.reduce((acc, it) => acc + (it.carbsG || 0), 0).toFixed(1)
+    verifiedItems.reduce((acc, it) => acc + it.carbsG, 0).toFixed(1)
   );
   const totalFat = Number(
-    verifiedItems.reduce((acc, it) => acc + (it.fatG || 0), 0).toFixed(1)
+    verifiedItems.reduce((acc, it) => acc + it.fatG, 0).toFixed(1)
   );
 
   return {

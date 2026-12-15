@@ -207,7 +207,7 @@ describe('5.1(l) — sign-in polish', () => {
   });
 
   it('the ASCEND logo mark shows on the sign-in screen', () => {
-    expect(read('src/components/onboarding/LoginScreen.tsx')).toContain('src="/ascend-logo.png"');
+    expect(read('src/components/onboarding/LoginScreen.tsx')).toContain('src="/ascend-logo-128.png"');
   });
 });
 

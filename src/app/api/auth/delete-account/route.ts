@@ -199,6 +199,9 @@ export async function POST(req: Request) {
       }
       body = {};
     }
+    // P2-S7: JSON null/array/scalar body — body.action threw -> 500.
+    // Normalize to {} so it takes the ordinary unauthenticated path.
+    if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
     const action = body.action || (body.requestVerification ? 'request_verification' : 'delete');
     const requestEmail =
       typeof body.email === 'string' ? body.email.trim().toLowerCase() : null;

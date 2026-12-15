@@ -95,7 +95,7 @@ export default function SummaryScreen({
           <button
             type="button"
             onClick={onEdit}
-            className="w-full py-3 px-6 rounded-2xl bg-bg-card border border-border text-text-primary font-semibold text-sm active:scale-[0.98] transition-transform cursor-pointer"
+            className="w-full py-3 min-h-[44px] px-6 rounded-2xl bg-bg-card border border-border text-text-primary font-semibold text-sm active:scale-[0.98] transition-transform cursor-pointer"
           >
             {t('onboarding.summaryEdit')}
           </button>

@@ -146,7 +146,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
           <button
             type="button"
             onClick={handleToggle}
-            className={`w-full py-3 px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-xs active:scale-[0.98] ${
+            className={`w-full py-3 min-h-[44px] px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-xs active:scale-[0.98] ${
               stats.takenToday
                 ? 'bg-emerald-500 text-black shadow-emerald-500/25 hover:bg-emerald-600'
                 : 'btn-primary'

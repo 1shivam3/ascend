@@ -78,6 +78,7 @@ vi.mock('@/lib/ai-provider', () => ({
   // FUNC-55: parse-voice's PARSE_FAILED path instanceof-checks this;
   // the mock must mirror the real export or it throws a 500.
   AiGlobalCapExceededError: class AiGlobalCapExceededError extends Error {},
+  AiGlobalCapUnavailableError: class AiGlobalCapUnavailableError extends Error {},
 }));
 
 vi.mock('@/lib/rate-limit', () => ({

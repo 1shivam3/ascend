@@ -1794,18 +1794,33 @@ export const mainStorePersist = createDebouncedPersistStorage<{
     removeItem: (name: string) => void;
   },
   {
-    // B1b class: a pending write scheduled before a purge (marker
-    // key PURGE_MARKER_KEY, defined below) must abort at flush —
-    // this tab may have reclaimed leadership since scheduling, and
-    // the pending value predates the reset. Writes scheduled after
-    // the marker carry post-purge state and proceed.
-    shouldAbortWrite: (scheduledAt) => {
+    // B1b class: a pending write whose chain began before a purge
+    // (marker key PURGE_MARKER_KEY, defined below) must abort at
+    // flush — this tab may have reclaimed leadership since, and
+    // the pending value predates the reset. P2-F9: judged from
+    // firstPendingAt, not the last edit, so continued editing in a
+    // tab that missed purge convergence cannot refresh pre-purge
+    // state past the marker. Chains begun after the marker carry
+    // post-purge state and proceed.
+    shouldAbortWrite: (firstPendingAt) => {
       try {
         if (typeof localStorage === 'undefined') return false;
         const marker = Number(localStorage.getItem('ascend_purge_at'));
-        return !!marker && marker >= scheduledAt;
+        return !!marker && marker >= firstPendingAt;
       } catch {
         return true;
+      }
+    },
+    // P2-F9: mirror mainStoreStorage's leader suppression so a
+    // flush that would be suppressed keeps its pending value for
+    // the takeover decision instead of dropping the edit. The
+    // underlying adapter still re-checks before writing.
+    isWriteSuppressed: () => {
+      try {
+        const guard = getTabLeaderGuard();
+        return !!guard && (guard.shouldSuppressWrites() || guard.isOtherLeaderActive());
+      } catch {
+        return false;
       }
     },
   },

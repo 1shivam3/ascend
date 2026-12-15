@@ -104,6 +104,7 @@ const providerResult: { current: any } = { current: null };
 vi.mock('@/lib/ai-provider', () => ({
   executeMultiProviderText: vi.fn(async () => providerResult.current),
   AiGlobalCapExceededError: class AiGlobalCapExceededError extends Error {},
+  AiGlobalCapUnavailableError: class AiGlobalCapUnavailableError extends Error {},
 }));
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn(async () => ({ success: true, resetMs: 0 })),

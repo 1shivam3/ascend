@@ -50,11 +50,28 @@ export const PAGE_BACKGROUND: Record<AppearanceMode, string> = {
   dark: '#121411',
 };
 
+/**
+ * Batch 14d: worst-case surface accent TEXT sits on per mode — the
+ * darkest light surface (tertiary #DFDCD2) and the lightest dark
+ * surface (elevated #2E322D). Preset text values and custom-accent
+ * derivation are pinned/stepped against these, so AA holds on page,
+ * card and sunken surfaces alike, not just the page background.
+ */
+export const ACCENT_TEXT_WORST_SURFACE: Record<AppearanceMode, string> = {
+  light: '#DFDCD2',
+  dark: '#2E322D',
+};
+
 export const ACCENT_PRESETS: AccentPreset[] = [
   {
     id: 'vermilion',
     name: 'ASCEND Vermilion',
-    light: { accent: '#E44427', dim: '#C7351B', text: '#C7351B', on: '#000000', onDim: '#FFFFFF', subtle: '#FDF1EE', glow: 'rgba(228,68,39,0.16)' },
+    // Batch 14d: light text darkened #C7351B -> #B02E16 — the old
+    // shade passed on page/card (4.66/5.31) but failed AA on the
+    // sunken surfaces accent text also sits on (secondary 4.22,
+    // tertiary 3.87). #B02E16: page 5.67, card 6.46, secondary 5.13,
+    // tertiary 4.71 — AA on every light surface, same hue.
+    light: { accent: '#E44427', dim: '#C7351B', text: '#B02E16', on: '#000000', onDim: '#FFFFFF', subtle: '#FDF1EE', glow: 'rgba(228,68,39,0.16)' },
     dark: { accent: '#EB4E30', dim: '#C7351B', text: '#FF7D66', on: '#171916', onDim: '#FFFFFF', subtle: 'rgba(228,68,39,0.15)', glow: 'rgba(235,78,48,0.28)' },
   },
   {
@@ -251,9 +268,11 @@ export function deriveCustomAccent(
     }
   }
 
-  // Text: step away from the background until ≥4.5:1.
+  // Text: step away from the background until ≥4.5:1 against the
+  // WORST-CASE surface (Batch 14d), not just the page background —
+  // stepping further only improves the page/card ratios.
   const direction: -1 | 1 = mode === 'light' ? -1 : 1;
-  const text = stepToRatio(accent, bg, 4.5, direction);
+  const text = stepToRatio(accent, ACCENT_TEXT_WORST_SURFACE[mode], 4.5, direction);
 
   // On: white, then near-black (#171916), then pure black — the first
   // that meets ≥4.5:1 against the accent. The spec's two-choice ladder
@@ -423,5 +442,35 @@ export function applyAccentVars(vars: Record<string, string>): void {
   const el = document.documentElement;
   for (const [key, value] of Object.entries(vars)) {
     el.style.setProperty(key, value);
+  }
+}
+
+/**
+ * P2-P5: pre-hydration accent stamp. Accent vars used to apply only
+ * after persist hydration (ClientApp effect), so non-vermilion
+ * users saw a vermilion flash on the AppShell tab bar. theme-init.js
+ * runs before paint but is a static file — duplicating the preset
+ * table + custom-accent derivation there would drift. Instead the
+ * resolver caches BOTH modes' resolved vars here whenever the
+ * accent is applied, and theme-init stamps the set matching the
+ * resolved appearance mode. First load after install/upgrade has
+ * no cache and keeps the old one-time flash; every later load is
+ * stamped. theme-init allowlists keys/values before stamping.
+ */
+export const ACCENT_VARS_CACHE_KEY = 'ascend_accent_vars';
+
+export function cacheAccentVarsForBoot(
+  theme: AccentThemeId,
+  customHex: string | null,
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const payload = {
+      light: accentVariantToCssVars(resolveAccentVariant(theme, customHex, 'light')),
+      dark: accentVariantToCssVars(resolveAccentVariant(theme, customHex, 'dark')),
+    };
+    window.localStorage.setItem(ACCENT_VARS_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // Storage blocked/full — boot stamp is best-effort cosmetics.
   }
 }

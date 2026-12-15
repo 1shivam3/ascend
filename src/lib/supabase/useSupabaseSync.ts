@@ -18,7 +18,7 @@
  * the underlying promises.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { SyncStatus, AuthUser, QuarantinedSyncRow } from './sync';
 import { initialSyncState, type SyncState } from './sync-state';
 
@@ -27,14 +27,29 @@ type SyncEngine = (typeof import('./sync'))['syncEngine'];
 let enginePromise: Promise<SyncEngine> | null = null;
 let loadedEngine: SyncEngine | null = null;
 
-/** Load (once) and init the sync engine. */
+/**
+ * Load (once) and init the sync engine.
+ *
+ * P2-P3: a rejected import must not be cached forever — one
+ * transient chunk failure (offline first sign-in, stale-hash 404
+ * after a deploy) used to poison every later action in the session
+ * with the same rejection, leaving sign-in dead until reload. The
+ * cached promise is reset on rejection (before rethrowing, so the
+ * caller's catch already sees a clean slate) and the next action
+ * retries the import.
+ */
 export function loadSyncEngine(): Promise<SyncEngine> {
   if (!enginePromise) {
-    enginePromise = import('./sync').then(({ syncEngine }) => {
-      loadedEngine = syncEngine;
-      syncEngine.init();
-      return syncEngine;
-    });
+    enginePromise = import('./sync')
+      .then(({ syncEngine }) => {
+        loadedEngine = syncEngine;
+        syncEngine.init();
+        return syncEngine;
+      })
+      .catch((err: unknown) => {
+        enginePromise = null;
+        throw err;
+      });
   }
   return enginePromise;
 }
@@ -104,37 +119,81 @@ export function useSupabaseSync() {
       : GUEST_STATE,
   );
 
+  // P2-P3: subscription is established by whichever path loads the
+  // engine first — the mount effect (session evidence) or an action
+  // (sign-in / sync-now retry after a failed chunk load). Before,
+  // a failed mount load left the hook unsubscribed forever, so even
+  // a successful retry never updated status in this hook instance.
+  const unsubscribeRef = useRef<(() => void) | undefined>(undefined);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = undefined;
+    };
+  }, []);
+
+  const ensureSubscribed = useCallback((syncEngine: SyncEngine) => {
+    if (unsubscribeRef.current || !mountedRef.current) return;
+    unsubscribeRef.current = syncEngine.subscribe((status, lastSyncedAt, error, user) => {
+      setState({
+        status,
+        syncState: syncEngine.getState(),
+        lastSyncedAt,
+        error,
+        user,
+        pendingMergeChoice: syncEngine.getStatus().pendingMergeChoice,
+        errorKind: syncEngine.getStatus().errorKind,
+        quarantined: syncEngine.getStatus().quarantined,
+      });
+    });
+  }, []);
+
   useEffect(() => {
     // Guests: never load the engine. Signed-in (or returning from
     // OAuth): load + subscribe; subscribe replays current status.
     if (!loadedEngine && !hasStoredSupabaseSession()) return;
     let cancelled = false;
-    let unsubscribe: (() => void) | undefined;
-    void loadSyncEngine().then((syncEngine) => {
-      if (cancelled) return;
-      unsubscribe = syncEngine.subscribe((status, lastSyncedAt, error, user) => {
-        setState({
-          status,
-          syncState: syncEngine.getState(),
-          lastSyncedAt,
-          error,
-          user,
-          pendingMergeChoice: syncEngine.getStatus().pendingMergeChoice,
-          errorKind: syncEngine.getStatus().errorKind,
-          quarantined: syncEngine.getStatus().quarantined,
-        });
+    loadSyncEngine()
+      .then((syncEngine) => {
+        if (!cancelled) ensureSubscribed(syncEngine);
+      })
+      .catch((err: unknown) => {
+        // P2-P3: surface the chunk-load failure instead of silently
+        // staying 'unconfigured'. The promise cache was reset in
+        // loadSyncEngine, so the next action retries the import and
+        // ensureSubscribed (via withEngine) clears this state.
+        if (cancelled) return;
+        const message =
+          err instanceof Error ? err.message : 'Sync engine failed to load';
+        setState((prev) => ({
+          ...prev,
+          status: 'error',
+          syncState: {
+            kind: 'error',
+            errorKind: 'offline',
+            message,
+            attempt: 0,
+            nextRetryAt: null,
+          },
+          error: message,
+          errorKind: 'offline',
+        }));
       });
-    });
     return () => {
       cancelled = true;
-      unsubscribe?.();
     };
-  }, []);
+  }, [ensureSubscribed]);
 
   const withEngine = useCallback(
     <T,>(fn: (engine: SyncEngine) => T | Promise<T>): Promise<T> =>
-      loadSyncEngine().then(fn),
-    [],
+      loadSyncEngine().then((engine) => {
+        ensureSubscribed(engine);
+        return fn(engine);
+      }),
+    [ensureSubscribed],
   );
 
   return {

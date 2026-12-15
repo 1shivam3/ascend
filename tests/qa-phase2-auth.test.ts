@@ -65,11 +65,11 @@ describe('R16 validateAuthField mirrors validateAuthForm per field', () => {
 
 describe('R16 auth screens: logo + inline validation, no native bubbles', () => {
   it('Create Account carries the same logo mark as Login', () => {
-    const logo = '<img\n          src="/ascend-logo.png"';
-    expect(create).toContain('src="/ascend-logo.png"');
+    const logo = '<img\n          src="/ascend-logo-128.png"';
+    expect(create).toContain('src="/ascend-logo-128.png"');
     expect(create).toContain('alt="ASCEND"');
     expect(create).toContain('className="w-16 h-16 mx-auto mb-5 rounded-2xl shadow-sm"');
-    expect(login).toContain('src="/ascend-logo.png"');
+    expect(login).toContain('src="/ascend-logo-128.png"');
     void logo;
   });
 

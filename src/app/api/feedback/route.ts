@@ -3,7 +3,7 @@ import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkGlobalRateLimit, checkRateLimit, RateLimitUnavailableError } from '@/lib/rate-limit';
-import { rateLimitResponse, rateLimitUnavailableResponse, redactSecrets, readTextBodyWithLimit, RequestBodyTooLargeError } from '@/lib/server-security';
+import { rateLimitResponse, rateLimitUnavailableResponse, redactSecrets, readTextBodyWithLimit, RequestBodyTooLargeError, malformedJsonBodyResponse } from '@/lib/server-security';
 import { sanitizeFeedbackSubmission } from '@/lib/feedback-sanitize';
 
 export const runtime = 'nodejs';
@@ -113,8 +113,21 @@ export async function POST(req: Request) {
     throw err;
   }
 
+  // P2-S7: malformed/empty JSON is a 400 (SEC-9 shape), not a 500
+  // FEEDBACK_FAILED. Non-object JSON (null/array/scalar) is the same
+  // client error — the sanitizer expects a record.
+  let body: FeedbackRequestBody;
   try {
-    const body: FeedbackRequestBody = JSON.parse(rawBody);
+    const parsed: unknown = JSON.parse(rawBody);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return malformedJsonBodyResponse();
+    }
+    body = parsed as FeedbackRequestBody;
+  } catch {
+    return malformedJsonBodyResponse();
+  }
+
+  try {
 
     // Gauntlet R5 / SEC-13: resolve an OPTIONAL verified session.
     // A valid Bearer token anchors identity (email forced from the

@@ -1291,7 +1291,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                     setSelectedExercise(lift.name);
                     setStrengthSubView('analytics');
                   }}
-                  className="py-3 flex items-center justify-between text-xs cursor-pointer hover:bg-bg-secondary/40 px-1 rounded-lg transition-colors group"
+                  className="py-3 min-h-[44px] flex items-center justify-between text-xs cursor-pointer hover:bg-bg-secondary/40 px-1 rounded-lg transition-colors group"
                 >
                   <span className="font-semibold text-text-primary group-hover:text-accent transition-colors">
                     {lift.name}

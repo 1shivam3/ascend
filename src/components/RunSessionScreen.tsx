@@ -325,7 +325,7 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
             <button
               type="button"
               onClick={handleSave}
-              className="py-3 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold flex-1 active:scale-95 transition-all cursor-pointer"
+              className="py-3 min-h-[44px] px-4 rounded-xl bg-accent text-accent-on text-xs font-bold flex-1 active:scale-95 transition-all cursor-pointer"
             >
               {t('run.saveRun')}
             </button>

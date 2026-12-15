@@ -155,7 +155,7 @@ function ExerciseDropdown({ value, onChange }: ExerciseDropdownProps) {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border border-border bg-bg-card text-sm text-left hover:border-accent/50 focus:outline-none focus:ring-1 focus:ring-accent/50 transition-colors"
+        className="w-full flex items-center justify-between gap-2 px-3 py-2.5 min-h-[44px] rounded-lg border border-border bg-bg-card text-sm text-left hover:border-accent/50 focus:outline-none focus:ring-1 focus:ring-accent/50 transition-colors"
       >
         <div className="flex items-center gap-2 min-w-0">
           {pill && (

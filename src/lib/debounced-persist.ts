@@ -29,6 +29,17 @@
  * guard is therefore evaluated at flush time, not schedule time —
  * a tab that lost leadership during the debounce window does not
  * write (strictly safer than the old immediate write).
+ *
+ * P2-F9: a suppressed flush (leadership lost in the window) KEEPS
+ * the pending value instead of dropping it — but arms NO retry
+ * timer, so stale follower state can never auto-write if leadership
+ * silently returns. The kept value lands only on an explicit flush
+ * (pagehide / critical action) or a fresh edit, and a rehydrate
+ * getItem supersedes (cancels) it: that is the takeover decision
+ * point. The purge-abort check is judged from firstPendingAt (when
+ * this pending chain began), not the last edit — refreshing the
+ * clock on every setItem let a tab that missed purge convergence
+ * write pre-purge state with a post-purge timestamp.
  */
 
 export interface StringStorageLike {
@@ -57,13 +68,22 @@ export function createDebouncedPersistStorage<V>(
     debounceMs?: number;
     maxWaitMs?: number;
     /**
-     * Return true to abort a flush whose write was scheduled at
-     * `scheduledAt` (epoch ms). The main store wires this to the
-     * purge marker: a pending write scheduled before a purge must
-     * never land after it, even if this tab reclaims leadership in
-     * the meantime (the snapshot-timer resurrection class, B1b).
+     * Return true to abort a flush whose pending chain began at
+     * `firstPendingAt` (epoch ms — P2-F9: NOT the last edit, whose
+     * refreshed timestamp defeated the check). The main store wires
+     * this to the purge marker: a pending write that began before
+     * a purge must never land after it, even if this tab reclaims
+     * leadership in the meantime (the snapshot-timer resurrection
+     * class, B1b).
      */
-    shouldAbortWrite?: (scheduledAt: number) => boolean;
+    shouldAbortWrite?: (firstPendingAt: number) => boolean;
+    /**
+     * P2-F9: return true when the underlying write would be
+     * suppressed right now (tab-leader guard). A suppressed flush
+     * keeps the pending value for the takeover decision instead of
+     * silently dropping the edit; no retry timer is armed.
+     */
+    isWriteSuppressed?: () => boolean;
   },
 ): DebouncedPersistStorage<V> {
   const debounceMs = opts?.debounceMs ?? PERSIST_DEBOUNCE_MS;
@@ -82,10 +102,29 @@ export function createDebouncedPersistStorage<V>(
   const flush = () => {
     clearTimer();
     if (!pending) return;
-    const { name, value, scheduledAt } = pending;
+    // Purge abort wins over suppression-keep: pre-purge state must
+    // be dropped, never held for a later flush.
+    if (opts?.shouldAbortWrite?.(firstPendingAt)) {
+      pending = null;
+      firstPendingAt = 0;
+      return;
+    }
+    // P2-F9: leadership lost — keep pending, arm no timer. It
+    // lands on the next explicit flush / fresh edit if this tab
+    // legitimately leads again, or is superseded by the rehydrate
+    // getItem on takeover.
+    let suppressed = false;
+    try {
+      suppressed = opts?.isWriteSuppressed?.() ?? false;
+    } catch {
+      // A broken guard must not break persistence; the underlying
+      // adapter re-checks leadership before writing.
+      suppressed = false;
+    }
+    if (suppressed) return;
+    const { name, value } = pending;
     pending = null;
     firstPendingAt = 0;
-    if (opts?.shouldAbortWrite?.(scheduledAt)) return;
     underlying.setItem(name, JSON.stringify(value));
   };
 

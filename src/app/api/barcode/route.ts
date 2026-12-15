@@ -331,6 +331,78 @@ function clampCalories100(v: number | undefined): number {
   return Math.min(1000, Math.max(0, Math.round(v ?? 0)));
 }
 
+/**
+ * P2-S7: upstream OFF JSON was parsed unbounded (res.json()) and
+ * name/brand/servingSize passed through unclamped; a huge
+ * serving_quantity scaled per-serving macros without limit. Cap the
+ * upstream read, clamp every passthrough string, and bound serving
+ * grams + per-serving values to physically sane maxima.
+ */
+const MAX_UPSTREAM_BYTES = 1024 * 1024; // OFF product JSON is far smaller
+const MAX_SERVING_GRAMS = 5000;
+const MAX_SERVING_CALORIES = 10000;
+const MAX_SERVING_MACRO_G = 1000;
+
+async function readUpstreamJsonCapped(res: Response): Promise<any> {
+  const stream = (res as unknown as { body?: ReadableStream<Uint8Array> | null }).body;
+  if (!stream || typeof stream.getReader !== 'function') {
+    if (typeof res.text === 'function') {
+      const text = await res.text();
+      if (text.length > MAX_UPSTREAM_BYTES) throw new Error('upstream body too large');
+      return JSON.parse(text);
+    }
+    // Test doubles only: a real fetch Response always has body/text.
+    return res.json();
+  }
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > MAX_UPSTREAM_BYTES) {
+          await reader.cancel().catch(() => {});
+          throw new Error('upstream body too large');
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // Already cancelled or released.
+    }
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(merged));
+}
+
+function clampText(v: unknown, max: number): string | undefined {
+  return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
+}
+
+function clampServingGrams(v: number | undefined): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return undefined;
+  return Math.min(MAX_SERVING_GRAMS, v);
+}
+
+function clampServingCalories(v: number): number {
+  return Math.min(MAX_SERVING_CALORIES, Math.max(0, Math.round(v || 0)));
+}
+
+function clampServingMacro(v: number): number {
+  return Math.min(MAX_SERVING_MACRO_G, Math.max(0, Number((v || 0).toFixed(1))));
+}
+
 export async function GET(req: Request) {
   // 1. Rate limiting: 60 barcode lookups per minute per client IP
   const rateLimit = await checkRateLimit(req, {
@@ -396,17 +468,16 @@ export async function GET(req: Request) {
       if (!res.ok && res.status >= 500) upstreamFailed = true;
 
       if (res.ok) {
-        const data = await res.json();
+        const data = await readUpstreamJsonCapped(res);
         if (data.status === 1 && data.product) {
           const p = data.product;
           const n = p.nutriments || {};
 
-          const name = (
-            p.product_name ||
-            p.product_name_en ||
-            (p.brands ? `${p.brands} Product` : `Product (${code})`)
-          ).trim();
-          const brand = p.brands ? p.brands.trim() : undefined;
+          const brand = clampText(p.brands, 200);
+          const name =
+            clampText(p.product_name, 200) ||
+            clampText(p.product_name_en, 200) ||
+            (brand ? `${brand} Product` : `Product (${code})`);
 
           const kcal100 = clampCalories100(
             num(n['energy-kcal_100g']) ??
@@ -425,10 +496,11 @@ export async function GET(req: Request) {
 
           // Serving size in grams, for deriving per-serving values OFF
           // didn't provide (below).
-          const servingG =
+          const servingG = clampServingGrams(
             (typeof p.serving_quantity === 'number' && p.serving_quantity > 0
               ? p.serving_quantity
-              : undefined) ?? parseServingGrams(p.serving_size);
+              : undefined) ?? parseServingGrams(p.serving_size),
+          );
           const scale100 = (v100: number) =>
             servingG ? Number(((v100 * servingG) / 100).toFixed(1)) : 0;
 
@@ -439,15 +511,17 @@ export async function GET(req: Request) {
             // used to scan as 0 g protein per serving).
             const sugarServRaw = num(n['sugars_serving']) ?? (sugar100 !== undefined ? (sugar100 * (servingG ?? 0)) / 100 : undefined);
             perServing = {
-              calories: Math.round(
-                num(n['energy-kcal_serving']) ??
-                (num(n['energy_serving']) ? num(n['energy_serving'])! / 4.184 : 0)
-              ) || (servingG ? Math.round((kcal100 * servingG) / 100) : 0),
-              proteinG: Number((num(n['proteins_serving']) ?? scale100(prot100)).toFixed(1)),
-              carbsG: Number((num(n['carbohydrates_serving']) ?? scale100(carbs100)).toFixed(1)),
-              fatG: Number((num(n['fat_serving']) ?? scale100(fat100)).toFixed(1)),
+              calories: clampServingCalories(
+                Math.round(
+                  num(n['energy-kcal_serving']) ??
+                  (num(n['energy_serving']) ? num(n['energy_serving'])! / 4.184 : 0)
+                ) || (servingG ? Math.round((kcal100 * servingG) / 100) : 0),
+              ),
+              proteinG: clampServingMacro(num(n['proteins_serving']) ?? scale100(prot100)),
+              carbsG: clampServingMacro(num(n['carbohydrates_serving']) ?? scale100(carbs100)),
+              fatG: clampServingMacro(num(n['fat_serving']) ?? scale100(fat100)),
               ...(sugarServRaw !== undefined && (num(n['sugars_serving']) !== undefined || servingG)
-                ? { sugarG: Number(sugarServRaw.toFixed(1)) }
+                ? { sugarG: clampServingMacro(sugarServRaw) }
                 : {}),
             };
           }
@@ -458,7 +532,7 @@ export async function GET(req: Request) {
             barcode: code,
             name,
             brand,
-            servingSize: p.serving_size,
+            servingSize: clampText(p.serving_size, 100),
             servingQuantity: servingG,
             per100g: {
               calories: kcal100,
@@ -508,11 +582,14 @@ export async function GET(req: Request) {
       });
       if (!v0Res.ok && v0Res.status >= 500) upstreamFailed = true;
       if (v0Res.ok) {
-        const v0Data = await v0Res.json();
+        const v0Data = await readUpstreamJsonCapped(v0Res);
         if (v0Data.status === 1 && v0Data.product) {
           const p = v0Data.product;
           const n = p.nutriments || {};
-          const name = (p.product_name || p.product_name_en || `Item ${code}`).trim();
+          const name =
+            clampText(p.product_name, 200) ||
+            clampText(p.product_name_en, 200) ||
+            `Item ${code}`;
           const kcal100 = clampCalories100(
             num(n['energy-kcal_100g']) ??
             num(n['energy-kcal']) ??
@@ -526,17 +603,18 @@ export async function GET(req: Request) {
             fatG: clampMacro100(num(n['fat_100g']) ?? num(n['fat'])),
             ...(v0SugarRaw !== undefined ? { sugarG: clampMacro100(v0SugarRaw) } : {}),
           };
-          const v0ServingG =
+          const v0ServingG = clampServingGrams(
             (typeof p.serving_quantity === 'number' && p.serving_quantity > 0
               ? p.serving_quantity
-              : undefined) ?? parseServingGrams(p.serving_size);
+              : undefined) ?? parseServingGrams(p.serving_size),
+          );
           return NextResponse.json({
             found: true,
             source: 'open_food_facts_v0',
             barcode: code,
             name,
-            brand: p.brands,
-            servingSize: p.serving_size,
+            brand: clampText(p.brands, 200),
+            servingSize: clampText(p.serving_size, 100),
             servingQuantity: v0ServingG,
             per100g: v0Per100g,
             perServing: derivePerServing(v0Per100g, v0ServingG),

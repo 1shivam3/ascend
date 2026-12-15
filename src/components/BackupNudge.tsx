@@ -35,8 +35,13 @@ import {
   type BackupNudgeMilestone,
 } from '@/lib/backup-nudge';
 import dynamic from 'next/dynamic';
+import SheetSkeleton from '@/components/SheetSkeleton';
 // PERF-4/7: auth surface loads on tap, not with Home.
-const AuthModal = dynamic(() => import('./AuthModal'), { ssr: false });
+// P2-U5: skeleton while the chunk loads (mount gated on open below).
+const AuthModal = dynamic(() => import('./AuthModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
 import { exportFile } from '@/lib/export-file';
 
 export default function BackupNudge() {
@@ -156,7 +161,7 @@ export default function BackupNudge() {
                 <button
                   type="button"
                   onClick={handleDownloadBackup}
-                  className="inline-flex items-center gap-1.5 bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-accent-on text-xs font-semibold px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-accent-on text-xs font-semibold px-3.5 py-2.5 min-h-[44px] rounded-xl transition-colors cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden />
                   {t('vault.downloadBackup')}
@@ -164,7 +169,7 @@ export default function BackupNudge() {
                 <button
                   type="button"
                   onClick={handleCreateAccount}
-                  className="inline-flex items-center bg-bg-secondary hover:bg-bg-tertiary text-text-primary text-xs font-semibold px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer"
+                  className="inline-flex items-center bg-bg-secondary hover:bg-bg-tertiary text-text-primary text-xs font-semibold px-3.5 py-2.5 min-h-[44px] rounded-xl transition-colors cursor-pointer"
                 >
                   {t('auth.createTitle')}
                 </button>
@@ -173,7 +178,7 @@ export default function BackupNudge() {
           </div>
         </section>
       )}
-      <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
+      {authOpen && <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />}
     </>
   );
 }

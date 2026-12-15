@@ -111,7 +111,8 @@ describe('QA4-043 ReportAIModal reachability', () => {
     // Task 1.2 scoped the promise to surfaces that render the flag;
     // LEG-3 (Batch 7) added coach chat, so the promise now lists it.
     expect(privacy).toContain(
-      'reporting button (flag icon) next to AI outputs in coach chat, meal scanning, barcode results, voice logging, and post-workout summaries'
+      // Batch 14d (P2-L4): meal text parsing added to the list.
+      'reporting button (flag icon) next to AI outputs in coach chat, meal scanning, meal text parsing, barcode results, voice logging, and post-workout summaries'
     );
     expect(privacy).not.toContain('next to all AI outputs');
     // …and the surfaces above actually exist (guarded by the test above).

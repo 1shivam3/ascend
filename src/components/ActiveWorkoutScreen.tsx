@@ -36,9 +36,14 @@ import { computeSessionBest, gateSessionOutcome, outcomeNote } from '@/lib/pr-re
 import { getDemoForExercise } from '@/lib/exercise-media';
 import FormCuesSheet from '@/components/FormCuesSheet';
 import dynamic from 'next/dynamic';
+import SheetSkeleton from '@/components/SheetSkeleton';
 // PERF-8: Form Coach (MediaPipe pose stack) loads on first open,
 // matching HomePage — never in the workout screen's initial chunk.
-const FormCoachModal = dynamic(() => import('@/features/form-coach/components/FormCoachModal'), { ssr: false });
+// P2-U5: skeleton while the chunk loads (already mount-on-open).
+const FormCoachModal = dynamic(() => import('@/features/form-coach/components/FormCoachModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
 import type { FormExerciseId } from '@/features/form-coach/analyzers/ExerciseAnalyzer';
 import { WorkoutExercise, WorkoutSet, WorkoutEntry, PersonalRecord, AthleteGoal, ATHLETE_GOAL_CONFIGS, SetExecutionStatus, isSetCompleted, DEFAULT_GOALS, resolvePrimaryGoal, Unit } from '@/lib/types';
 import { isMainCompoundLift, calculateOneRepMax, getEquipmentType, getExerciseList, isBodyweightExercise, isDumbbellExercise, getEffectiveExerciseLoad } from '@/lib/strength-standards';
@@ -2762,7 +2767,7 @@ export default function ActiveWorkoutScreen({
                             type="button"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => handleSelectNewExerciseName(item.name, item.isBodyweight)}
-                            className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition-colors ${
+                            className={`w-full px-3.5 py-2.5 min-h-[44px] text-left flex items-center justify-between gap-2 transition-colors ${
                               isHighlighted
                                 ? 'bg-accent/20 text-accent'
                                 : 'hover:bg-bg-secondary text-text-primary'
@@ -2813,7 +2818,7 @@ export default function ActiveWorkoutScreen({
                             type="button"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => handleSelectNewExerciseName(localExerciseName.trim())}
-                            className="w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 bg-accent/10 hover:bg-accent/20 text-accent transition-colors border-t border-accent/20"
+                            className="w-full px-3.5 py-2.5 min-h-[44px] text-left flex items-center justify-between gap-2 bg-accent/10 hover:bg-accent/20 text-accent transition-colors border-t border-accent/20"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <Plus className="w-3.5 h-3.5 shrink-0" />

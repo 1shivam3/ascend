@@ -61,7 +61,7 @@
     `on` value, never the accent — see src/lib/accent-themes.ts. */
   --accent-on-dim: #FFFFFF;        /* P2-U3: white on vermilion dim #C7351B = 5.31:1 (black `on` was 3.95:1) */
   --accent-subtle: #FDF1EE;
-  --accent-text: #C7351B;          /* accent as TEXT needs the dimmer vermilion: 4.66:1 vs 3.57:1 */
+  --accent-text: #B02E16;          /* accent as TEXT needs a deeper vermilion (Batch 14d): 5.67:1 on page, 4.71:1 on tertiary — raw accent is 3.57:1 on page */
   --sage: 133 128 118;
   --sage-hex: #858076;
   --sage-subtle: rgba(133, 128, 118, 0.15);
@@ -413,7 +413,13 @@
        status bar/notch. env() is 0 where the WebView does not draw
        under system bars, so this is exactly pt-3 there. */
     padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
-    padding-bottom: calc(76px + env(safe-area-inset-bottom, 1rem));
+    /* P2-U6: clearance tracks tab-bar height. The bar's rem parts
+       (pt-1.5, label, gaps) grow with in-app text size × Android
+       fontScale (textZoom), while the old fixed 76px did not — at
+       xlarge × ~1.3 system font the bar underlapped last rows.
+       2.75rem + 32px equals the old 76px at the default 16px root
+       (bar ≈64px + 12px gap) and scales from there. */
+    padding-bottom: calc(2.75rem + 32px + env(safe-area-inset-bottom, 1rem));
   }
 
   /* Today keeps the same clearance above the fixed tab bar, but the
@@ -425,7 +431,9 @@
      clearance holds on every device. No visible change where the
      safe area is 0 (padding stays exactly 96px). */
   .page-bottom-safe {
-    padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+    /* P2-U6: 6rem floor at default scale; grows with the bar
+       clearance above so large-text bars never cover last rows. */
+    padding-bottom: calc(max(6rem, 2.75rem + 52px) + env(safe-area-inset-bottom, 0px));
   }
 
   .tabular-nums {
@@ -438,7 +446,8 @@
      behind ghosts through the sheet and labels collide (Daily Macro
      Targets sheet, phone recording 2026-11-06). The backdrop now
      renders at full strength immediately; only the sheet moves. */
-  .modal-overlay {
+  .modal-overlay,
+  .sheet-skeleton-overlay {
     @apply fixed inset-0 bg-black/60 backdrop-blur-sm z-50;
     @apply flex items-end sm:items-center justify-center p-0 sm:p-4;
     /* AND-11: a tall sheet must not slide under the status bar.
@@ -455,7 +464,8 @@
     padding-top: max(1rem, env(safe-area-inset-top, 0px)) !important;
   }
 
-  .modal-content {
+  .modal-content,
+  .sheet-skeleton-content {
     @apply bg-bg-card rounded-t-2xl sm:rounded-2xl w-full max-w-[520px] max-h-[90vh] sm:max-h-[85vh] overflow-y-auto;
     @apply border border-border shadow-2xl;
     @apply animate-slide-up-opaque;
@@ -540,7 +550,9 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 /* Modal backdrops: slightly stronger dim so sheets pop on dark */
 .dark .modal-overlay,
-:root[data-theme='dark'] .modal-overlay {
+:root[data-theme='dark'] .modal-overlay,
+.dark .sheet-skeleton-overlay,
+:root[data-theme='dark'] .sheet-skeleton-overlay {
   background: rgba(0, 0, 0, 0.72);
 }
 

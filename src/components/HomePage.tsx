@@ -24,6 +24,7 @@ import {
   Video,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
+import SheetSkeleton from '@/components/SheetSkeleton';
 import { useStore, homeStartDraftAction } from '@/lib/store';
 import { useShallow } from 'zustand/react/shallow';
 import ConfirmationModal from '@/components/ConfirmationModal';
@@ -78,12 +79,30 @@ const BODY_PART_KEY: Record<string, StringKey> = {
   Conditioning: 'home.bodyPartConditioning',
 };
 
-const LogPastWorkoutModal = dynamic(() => import('@/components/LogPastWorkoutModal'), { ssr: false });
-const ScanMealModal = dynamic(() => import('@/components/ScanMealModal'), { ssr: false });
-const PostWorkoutTakeModal = dynamic(() => import('@/components/PostWorkoutTakeModal'), { ssr: false });
-const BarcodeScannerModal = dynamic(() => import('@/components/BarcodeScannerModal'), { ssr: false });
-const BodyMetricsModal = dynamic(() => import('@/components/BodyMetricsModal'), { ssr: false });
-const FormCoachModal = dynamic(() => import('@/features/form-coach/components/FormCoachModal'), { ssr: false });
+const LogPastWorkoutModal = dynamic(() => import('@/components/LogPastWorkoutModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+const ScanMealModal = dynamic(() => import('@/components/ScanMealModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+const PostWorkoutTakeModal = dynamic(() => import('@/components/PostWorkoutTakeModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+const BarcodeScannerModal = dynamic(() => import('@/components/BarcodeScannerModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+const BodyMetricsModal = dynamic(() => import('@/components/BodyMetricsModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+const FormCoachModal = dynamic(() => import('@/features/form-coach/components/FormCoachModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
 
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import BackupNudge from '@/components/BackupNudge';
@@ -794,7 +813,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
         <button
           type="button"
           onClick={() => onNavigate('meals')}
-          className="w-full flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-bg-card border border-border/60 text-left cursor-pointer hover:border-accent/40 transition-colors pressable"
+          className="w-full flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-bg-card border border-border/60 text-left cursor-pointer hover:border-accent/40 transition-colors pressable"
         >
           <Leaf className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
           <span className="text-xs text-text-secondary leading-relaxed">
@@ -1633,16 +1652,22 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       />
 
       {/* ── LOG PAST WORKOUT MODAL ─────────────────────────────────────────── */}
-      <LogPastWorkoutModal
-        isOpen={isLogPastModalOpen}
-        onClose={() => setIsLogPastModalOpen(false)}
-      />
+      {/* P2-U5: mount-on-open so the dynamic loading skeleton only
+          shows after a tap, never over the page on load. */}
+      {isLogPastModalOpen && (
+        <LogPastWorkoutModal
+          isOpen={isLogPastModalOpen}
+          onClose={() => setIsLogPastModalOpen(false)}
+        />
+      )}
 
       {/* ── SCAN MEAL MODAL ────────────────────────────────────────────────── */}
-      <ScanMealModal
-        isOpen={isScanMealModalOpen}
-        onClose={() => setIsScanMealModalOpen(false)}
-      />
+      {isScanMealModalOpen && (
+        <ScanMealModal
+          isOpen={isScanMealModalOpen}
+          onClose={() => setIsScanMealModalOpen(false)}
+        />
+      )}
 
       {/* ── BARCODE SCANNER MODAL (Quick Action) ───────────────────────────── */}
       {isBarcodeModalOpen && (
@@ -1654,10 +1679,12 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       )}
 
       {/* ── LOG WEIGHT MODAL (Quick Action) ────────────────────────────────── */}
-      <BodyMetricsModal
-        isOpen={isWeightModalOpen}
-        onClose={() => setIsWeightModalOpen(false)}
-      />
+      {isWeightModalOpen && (
+        <BodyMetricsModal
+          isOpen={isWeightModalOpen}
+          onClose={() => setIsWeightModalOpen(false)}
+        />
+      )}
 
       {/* ── FORM COACH MODAL (Quick Action) ─────────────────────────────────── */}
       {isFormCoachOpen && (

@@ -425,6 +425,23 @@ describe('QA4-002 AI global daily circuit breaker', () => {
     google: process.env.GOOGLE_API_KEY,
   };
 
+  // P2-S9: cap check is failClosed — the file-level supabase mock's
+  // rpc errors, so install a counting limiter fake for this block.
+  const installCountingLimiter = () => {
+    const counts = new Map<string, number>();
+    setRateLimiterSupabaseForTests({
+      rpc: async (_fn: string, args: any) => {
+        const key = String(args.p_key);
+        const count = (counts.get(key) ?? 0) + 1;
+        counts.set(key, count);
+        return {
+          data: [{ allowed: count <= args.p_max_requests, count, reset_ms: 3600000 }],
+          error: null,
+        };
+      },
+    });
+  };
+
   beforeEach(() => {
     // SEC-3 (Batch 11b): the cap counts provider ATTEMPTS, not
     // requests — with no keys configured nothing is attempted and
@@ -435,6 +452,7 @@ describe('QA4-002 AI global daily circuit breaker', () => {
     delete process.env.OPENROUTER_API_KEY;
     delete process.env.GEMINI_API_KEY;
     delete process.env.GOOGLE_API_KEY;
+    installCountingLimiter();
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response('provider down', { status: 500 }),
     );
@@ -458,6 +476,7 @@ describe('QA4-002 AI global daily circuit breaker', () => {
   it('trips at the configured cap and fails with a clear error', async () => {
     process.env.AI_DAILY_GLOBAL_CAP = '3';
     resetRateLimitStoreForTests();
+    installCountingLimiter(); // reset clears the fake client (P2-S9)
 
     for (let i = 0; i < 3; i++) {
       await expect(

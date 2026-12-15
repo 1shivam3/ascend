@@ -105,6 +105,21 @@ module.exports = {
         // UX-3: label colour on solid bg-danger fills, per theme.
         'danger-on': 'var(--danger-on)',
       },
+      // Batch 14d (P2-Z4 + text-accent residual): `text-accent` resolves
+      // to the AA text shade (--accent-text), NOT the raw accent. Raw
+      // accent as small text failed AA in both themes (vermilion light
+      // 3.57:1 on page / 4.07:1 on card; dark 4.04:1 on card) across
+      // ~367 sites, while fills/borders/rings keep the raw accent via
+      // colors.accent above. text-accent-text/-on/-dim/-subtle are
+      // inherited from colors.accent unchanged (deep merge). Icons
+      // using text-accent get the same hue one step deeper (light) /
+      // brighter (dark) — contrast improves, no site churn. The one
+      // always-dark chip (FormCoach HUD) opts out explicitly.
+      textColor: {
+        accent: {
+          DEFAULT: 'var(--accent-text)',
+        },
+      },
       fontFamily: {
         sans: ['var(--font-sans)', 'Inter', 'var(--font-devanagari)', 'system-ui', '-apple-system', 'sans-serif'],
         // Display: Barlow Condensed, wired ONLY for display headings

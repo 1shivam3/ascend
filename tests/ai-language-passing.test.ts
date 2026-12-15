@@ -26,6 +26,7 @@ vi.mock('@/lib/ai-provider', () => ({
     return visionResult.current;
   }),
   AiGlobalCapExceededError: class AiGlobalCapExceededError extends Error {},
+  AiGlobalCapUnavailableError: class AiGlobalCapUnavailableError extends Error {},
 }));
 
 vi.mock('@/lib/rate-limit', () => ({

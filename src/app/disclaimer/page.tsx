@@ -34,7 +34,7 @@ export default function DisclaimerPage() {
           <div className="w-8 h-8 rounded-lg bg-bg-secondary border border-border flex items-center justify-center text-accent">
             <Dumbbell className="w-4 h-4" />
           </div>
-          <span className="text-lg font-black tracking-tight font-mono text-text-primary group-hover:text-accent transition-colors">
+          <span className="text-lg font-black tracking-tight font-mono text-text-primary group-hover:text-accent-text transition-colors">
             ASCEND
           </span>
         </Link>

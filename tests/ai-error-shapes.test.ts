@@ -37,6 +37,7 @@ vi.mock('@/lib/ai-provider', () => ({
       this.name = 'AiGlobalCapExceededError';
     }
   },
+  AiGlobalCapUnavailableError: class AiGlobalCapUnavailableError extends Error {},
   executeMultiProviderText: vi.fn(async (args: { prompt: string }) => {
     if (behavior.mode === 'capture') {
       behavior.capturedPrompt = args.prompt;

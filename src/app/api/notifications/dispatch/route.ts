@@ -5,7 +5,8 @@ import crypto from 'crypto';
 import webpush from 'web-push';
 import { Receiver } from '@upstash/qstash';
 import { createClient } from '@supabase/supabase-js';
-import { redactSecrets, readTextBodyWithLimit } from '@/lib/server-security';
+import { redactSecrets, readTextBodyWithLimit, rateLimitResponse, rateLimitUnavailableResponse } from '@/lib/server-security';
+import { checkRateLimit, RateLimitUnavailableError } from '@/lib/rate-limit';
 import { dispatchUrlForQStashVerify } from '@/lib/qstash-verify-url';
 import { NotificationPreferences } from '@/lib/types';
 import {
@@ -52,11 +53,29 @@ function timingSafeTokenCompare(givenToken: string, expectedSecret: string): boo
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+/** P2-S11: minimum CRON_SECRET length (see deletion-token.ts). */
+const MIN_CRON_SECRET_LENGTH = 32;
+
 export async function POST(req: Request) {
   // 1. Cron / QStash Authentication (Fail Closed)
-  const cronSecret = process.env.CRON_SECRET?.trim();
+  const rawCronSecret = process.env.CRON_SECRET?.trim();
   const qstashCurrentKey = process.env.QSTASH_CURRENT_SIGNING_KEY?.trim();
   const qstashNextKey = process.env.QSTASH_NEXT_SIGNING_KEY?.trim();
+
+  // P2-S11: a present-but-short CRON_SECRET is a configuration error,
+  // never an accepted credential — at the middleware floor rate
+  // (300/min/IP) a short human-chosen secret is online-brute-forceable
+  // across IPs. QStash-only deployments (no CRON_SECRET) are unaffected.
+  if (rawCronSecret && rawCronSecret.length < MIN_CRON_SECRET_LENGTH) {
+    return NextResponse.json(
+      {
+        error: 'CONFIGURATION_ERROR',
+        message: 'Cron authentication secret is too short (minimum 32 characters)',
+      },
+      { status: 500 }
+    );
+  }
+  const cronSecret = rawCronSecret;
 
   if (!cronSecret && !qstashCurrentKey) {
     return NextResponse.json(
@@ -113,6 +132,28 @@ export async function POST(req: Request) {
   }
 
   if (!isAuthorized) {
+    // P2-S11: throttle auth FAILURES per IP (failClosed). Successful
+    // cron/QStash runs never claim this limiter, so QStash's rotating
+    // egress IPs cannot lock out legitimate dispatch; only guessing
+    // is budgeted (10 failures / 15 min / IP, then 429). Limiter
+    // outage on a failed-auth request answers 503 rather than
+    // degrading to per-instance counting.
+    try {
+      const failureLimit = await checkRateLimit(req, {
+        windowMs: 15 * 60 * 1000,
+        maxRequests: 10,
+        keyPrefix: 'dispatch-auth-failure',
+        failClosed: true,
+      });
+      if (!failureLimit.success) {
+        return rateLimitResponse(failureLimit.resetMs);
+      }
+    } catch (err) {
+      if (err instanceof RateLimitUnavailableError) {
+        return rateLimitUnavailableResponse();
+      }
+      throw err;
+    }
     return NextResponse.json(
       { error: 'UNAUTHORIZED', message: 'Valid QStash signature or Bearer token required' },
       { status: 401 }
@@ -157,10 +198,11 @@ export async function POST(req: Request) {
   try {
     // 4. Fetch subscriptions, paginated (gauntlet SEC-09 helper —
     // see notification-dispatch.ts for the cap/truncation contract).
-    // No per-IP rate limit here on purpose: this endpoint is
-    // secret-authenticated (QStash signature or cron Bearer <redacted>
-    // a per-IP limiter keyed on QStash's rotating egress IPs could
-    // break legitimate cron runs.
+    // No per-IP rate limit on AUTHORIZED runs on purpose: this
+    // endpoint is secret-authenticated (QStash signature or cron
+    // Bearer), and a limiter keyed on QStash's rotating egress IPs
+    // could break legitimate cron runs. Auth failures are throttled
+    // separately above (P2-S11).
     let subscriptions: any[];
     let truncated = false;
     try {

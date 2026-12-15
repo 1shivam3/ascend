@@ -80,7 +80,7 @@ describe('Stage 8 — motion system', () => {
     expect(sheet).not.toContain('animate-pulse');
     expect(sheet).not.toContain('animate-ping');
     const css = readFileSync(join(process.cwd(), 'src/app/globals.css'), 'utf8');
-    const modalDef = css.indexOf('  .modal-content {');
+    const modalDef = css.indexOf('  .modal-content,\n  .sheet-skeleton-content {'); // Batch 14: skeleton shares sheet declarations
     expect(modalDef).toBeGreaterThan(-1);
     expect(css.slice(modalDef, modalDef + 400)).toContain('animate-slide-up');
   });

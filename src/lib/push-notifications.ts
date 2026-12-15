@@ -119,6 +119,10 @@ export async function subscribeToPush(vapidPublicKey?: string): Promise<PushSubs
           subscription: subJson,
           userAgent: navigator.userAgent,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          // P2-S6: modifying an existing subscription row (guest rows
+          // included) requires delete-token proof or the owner
+          // session — present the stored token on re-register.
+          deleteToken: readPushDeleteToken(),
         }),
       });
       // The server issues a delete token on first registration (and rotates

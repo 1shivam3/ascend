@@ -35,6 +35,7 @@ vi.mock('@/lib/ai-provider', () => ({
   // this module — the mock must mirror the real export or the
   // route's instanceof check throws.
   AiGlobalCapExceededError: class AiGlobalCapExceededError extends Error {},
+  AiGlobalCapUnavailableError: class AiGlobalCapUnavailableError extends Error {},
   executeMultiProviderText: vi.fn(async () => {
     throw new Error('provider failed with key sk-or-fake-test-key-1234567890abcdef');
   }),

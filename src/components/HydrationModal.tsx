@@ -237,7 +237,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                 key={amt}
                 type="button"
                 onClick={() => handleQuickAdd(amt)}
-                className="py-2.5 px-2 rounded-xl bg-bg-secondary hover:bg-sky-500/10 hover:border-sky-500/30 border border-transparent font-bold text-text-primary transition-all active:scale-95 text-center group"
+                className="py-2.5 min-h-[44px] px-2 rounded-xl bg-bg-secondary hover:bg-sky-500/10 hover:border-sky-500/30 border border-transparent font-bold text-text-primary transition-all active:scale-95 text-center group"
               >
                 <span className="text-xs group-hover:text-sky-800 dark:group-hover:text-sky-400 block leading-tight">
                   +{amt}

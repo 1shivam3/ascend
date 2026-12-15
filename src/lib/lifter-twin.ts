@@ -877,15 +877,42 @@ export function adaptWorkoutForConstraints(
     }
     const newName = substituteName || chosen.target;
     const targetSets = currentEx.sets.length > 0 ? currentEx.sets.length : (chosen?.targetSets ?? 3);
-    const targetReps = chosen?.targetReps ?? currentEx.sets[0]?.reps ?? 8;
+    // P2-F7: the load basis is the heaviest NON-WARMUP set (pending
+    // or logged; skipped sets were never performed and must not set
+    // the prescription). sets[0] is usually the warm-up — deriving
+    // from it prescribed ~14kg dumbbells off a 40kg warm-up in front
+    // of 100kg working sets. Compared in kg so a mixed-unit session
+    // cannot crown a lighter lbs set; the weight itself stays in
+    // the basis set's unit. All-warmup / weightless sessions keep
+    // the old sets[0] fallback — it is the only load information.
+    const basisSet = currentEx.sets
+      .filter(
+        (s) =>
+          !s.isWarmup &&
+          s.status !== 'skipped' &&
+          typeof s.weight === 'number' &&
+          Number.isFinite(s.weight) &&
+          s.weight > 0,
+      )
+      .reduce<WorkoutSet | undefined>((best, s) => {
+        if (!best) return s;
+        const kg = (x: WorkoutSet) =>
+          x.unit === 'lbs' ? lbsToKg(x.weight as number) : (x.weight as number);
+        return kg(s) > kg(best) ? s : best;
+      }, undefined);
+    const targetReps = chosen?.targetReps ?? basisSet?.reps ?? currentEx.sets[0]?.reps ?? 8;
     const targetRpe = chosen?.targetRpe ?? 8.0;
     const stimulusReason = chosen?.stimulusReason ?? 'Preserved primary movement stimulus on alternative apparatus';
 
     const isNewBodyweight = isBodyweightExercise(newName);
     const isNewDumbbell = isDumbbellExercise(newName);
     const isOldDumbbell = isDumbbellExercise(currentEx.name);
-    const setUnit = currentEx.sets[0]?.unit || userUnit;
-    let targetWeight: number | undefined = currentEx.sets[0]?.weight;
+    const setUnit = basisSet?.unit || currentEx.sets[0]?.unit || userUnit;
+    // Weightless working sets (bodyweight work) have no load to
+    // derive from — do not resurrect the warm-up's weight for them.
+    const hasWorkingSet = currentEx.sets.some((s) => !s.isWarmup && s.status !== 'skipped');
+    let targetWeight: number | undefined =
+      basisSet?.weight ?? (hasWorkingSet ? undefined : currentEx.sets[0]?.weight);
     if (isNewBodyweight) {
       targetWeight = 0;
     } else if (typeof targetWeight === 'number' && Number.isFinite(targetWeight) && isNewDumbbell && !isOldDumbbell) {

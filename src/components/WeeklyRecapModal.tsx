@@ -464,7 +464,7 @@ export default function WeeklyRecapModal({ isOpen, onClose }: WeeklyRecapModalPr
           <button
             type="button"
             onClick={handleShareWhatsApp}
-            className="py-2.5 rounded-xl bg-brand-whatsapp hover:bg-brand-whatsappHover text-black font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md active:scale-95"
+            className="py-2.5 min-h-[44px] rounded-xl bg-brand-whatsapp hover:bg-brand-whatsappHover text-black font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md active:scale-95"
           >
             <MessageCircle className="w-4 h-4" />
             <span>{t('recap.shareWhatsapp')}</span>
@@ -473,7 +473,7 @@ export default function WeeklyRecapModal({ isOpen, onClose }: WeeklyRecapModalPr
           <button
             type="button"
             onClick={handleDownload}
-            className="py-2.5 rounded-xl bg-bg-secondary hover:bg-accent/15 border border-border hover:border-accent/50 text-text-primary hover:text-accent-text font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
+            className="py-2.5 min-h-[44px] rounded-xl bg-bg-secondary hover:bg-accent/15 border border-border hover:border-accent/50 text-text-primary hover:text-accent-text font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
           >
             <Download className="w-4 h-4 text-accent" />
             <span>{t('recap.saveImage')}</span>

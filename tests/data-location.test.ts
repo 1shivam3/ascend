@@ -189,7 +189,9 @@ describe('/privacy page alignment', () => {
 
   it('the report-flag claim is scoped to surfaces that render one', () => {
     expect(page).not.toContain('next to all AI outputs');
-    expect(page).toContain('meal scanning, barcode results, voice logging, and post-workout summaries');
+    // Batch 14d (P2-L4): meal text parsing added — MealsPage
+    // parse-meal renders the flag too.
+    expect(page).toContain('meal scanning, meal text parsing, barcode results, voice logging, and post-workout summaries');
   });
 
   it('guest-mode absolutism is qualified to sync', () => {

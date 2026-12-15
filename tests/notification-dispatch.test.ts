@@ -47,6 +47,7 @@ let mockSubscriptions: MockSubscription[] = [];
 let mockPreferences: MockPreference[] = [];
 let mockDeliveries: Map<string, MockDelivery> = new Map();
 let simulateDbError: string | null = null;
+let mockRateCounts = new Map<string, number>();
 
 const createMockSupabase = () => ({
   from: (table: string) => {
@@ -166,6 +167,16 @@ const createMockSupabase = () => ({
     if (simulateDbError) {
       return { data: null, error: new Error(simulateDbError) };
     }
+    if (fnName === 'ascend_check_rate_limit') {
+      // P2-S11: dispatch auth failures claim a failClosed limiter.
+      const key = String(args.p_key);
+      const count = (mockRateCounts.get(key) ?? 0) + 1;
+      mockRateCounts.set(key, count);
+      return {
+        data: [{ allowed: count <= args.p_max_requests, count, reset_ms: 3600000 }],
+        error: null,
+      };
+    }
     if (fnName === 'claim_notification_delivery') {
       const key = args.p_idempotency_key;
       const existing = mockDeliveries.get(key);
@@ -250,8 +261,9 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
     mockPreferences = [];
     mockDeliveries.clear();
     simulateDbError = null;
+    mockRateCounts = new Map();
 
-    process.env.CRON_SECRET = 'super-secret-cron-token-12345';
+    process.env.CRON_SECRET = 'super-secret-cron-token-12345-0123456789abcdef';
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY =
       'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIhbQFLXYp5Nksh8U';
     process.env.VAPID_PRIVATE_KEY = 'mock_vapid_private_key_value';
@@ -301,7 +313,7 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
     // Valid token via Upstash-Forward-Authorization header
     const req3 = new Request('https://ascendtonext.vercel.app/api/notifications/dispatch', {
       method: 'POST',
-      headers: { 'upstash-forward-authorization': 'Bearer super-secret-cron-token-12345' },
+      headers: { 'upstash-forward-authorization': 'Bearer super-secret-cron-token-12345-0123456789abcdef' },
     });
     const res3 = await POST(req3);
     expect(res3.status).toBe(200);
@@ -331,7 +343,7 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
     const { POST } = await import('../src/app/api/notifications/dispatch/route');
     const req = new Request('https://ascendtonext.vercel.app/api/notifications/dispatch', {
       method: 'POST',
-      headers: { authorization: 'Bearer super-secret-cron-token-12345' },
+      headers: { authorization: 'Bearer super-secret-cron-token-12345-0123456789abcdef' },
     });
     const res = await POST(req);
     expect(res.status).toBe(500);
@@ -356,7 +368,7 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
 
     const req = new Request('https://ascendtonext.vercel.app/api/notifications/dispatch', {
       method: 'POST',
-      headers: { authorization: 'Bearer super-secret-cron-token-12345' },
+      headers: { authorization: 'Bearer super-secret-cron-token-12345-0123456789abcdef' },
     });
 
     const res = await POST(req);
@@ -399,7 +411,7 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
 
     const req = new Request('https://ascendtonext.vercel.app/api/notifications/dispatch', {
       method: 'POST',
-      headers: { authorization: 'Bearer super-secret-cron-token-12345' },
+      headers: { authorization: 'Bearer super-secret-cron-token-12345-0123456789abcdef' },
     });
 
     const res = await POST(req);
@@ -425,7 +437,7 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
 
     const req1 = new Request('https://ascendtonext.vercel.app/api/notifications/dispatch', {
       method: 'POST',
-      headers: { authorization: 'Bearer super-secret-cron-token-12345' },
+      headers: { authorization: 'Bearer super-secret-cron-token-12345-0123456789abcdef' },
     });
 
     // Run First Dispatch
@@ -437,7 +449,7 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
     // Run Second Immediate Dispatch (Simulate duplicate QStash call or concurrent worker)
     const req2 = new Request('https://ascendtonext.vercel.app/api/notifications/dispatch', {
       method: 'POST',
-      headers: { authorization: 'Bearer super-secret-cron-token-12345' },
+      headers: { authorization: 'Bearer super-secret-cron-token-12345-0123456789abcdef' },
     });
     const res2 = await POST(req2);
     const body2 = await res2.json();
@@ -471,7 +483,7 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
 
     const req1 = new Request('https://ascendtonext.vercel.app/api/notifications/dispatch', {
       method: 'POST',
-      headers: { authorization: 'Bearer super-secret-cron-token-12345' },
+      headers: { authorization: 'Bearer super-secret-cron-token-12345-0123456789abcdef' },
     });
 
     const res1 = await POST(req1);
@@ -484,7 +496,7 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
 
     const req2 = new Request('https://ascendtonext.vercel.app/api/notifications/dispatch', {
       method: 'POST',
-      headers: { authorization: 'Bearer super-secret-cron-token-12345' },
+      headers: { authorization: 'Bearer super-secret-cron-token-12345-0123456789abcdef' },
     });
 
     const res2 = await POST(req2);
@@ -513,7 +525,7 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
 
     const req = new Request('https://ascendtonext.vercel.app/api/notifications/dispatch', {
       method: 'POST',
-      headers: { authorization: 'Bearer super-secret-cron-token-12345' },
+      headers: { authorization: 'Bearer super-secret-cron-token-12345-0123456789abcdef' },
     });
 
     const res = await POST(req);
@@ -550,7 +562,7 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
 
     const req = new Request('https://ascendtonext.vercel.app/api/notifications/dispatch', {
       method: 'POST',
-      headers: { authorization: 'Bearer super-secret-cron-token-12345' },
+      headers: { authorization: 'Bearer super-secret-cron-token-12345-0123456789abcdef' },
     });
 
     const res = await POST(req);

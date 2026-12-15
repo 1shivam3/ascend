@@ -726,7 +726,9 @@ export default function BarcodeScannerModal({
                 {/* Camera starting state — never a black box */}
                 {isStartingCamera && !cameraError && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black z-10">
-                    <Loader2 className="w-8 h-8 text-accent animate-spin" />
+                    {/* Batch 14d: on pure black in both themes — raw
+                        vermilion (5.15:1), not the AA text shade. */}
+                    <Loader2 className="w-8 h-8 text-accent-vermilion animate-spin" />
                     <p className="text-xs font-semibold text-white/90 font-mono">{t('scan2.starting')}</p>
                   </div>
                 )}

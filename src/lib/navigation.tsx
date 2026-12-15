@@ -251,6 +251,13 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
   const historyStackRef = useRef<TabId[]>(historyStack);
   historyStackRef.current = historyStack;
 
+  // P2-U7: latest t for the popstate handler. Adding t to that
+  // effect's deps would re-run its boot seeding (stack reset +
+  // history replace/push) on every language switch; a ref gives
+  // the handler current-language strings with no re-seed.
+  const tRef = useRef(t);
+  tRef.current = t;
+
   // Register custom back handler (modals, sheets, sub-views)
   const registerBackHandler = useCallback((fn: () => boolean | void, priority = 10) => {
     const id = Math.random().toString(36).substring(2, 9);
@@ -420,7 +427,9 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
       lastBackPressRef.current = now;
       toast.info(t('toast.pressBackAgain'), t('toast.titleApp'));
     }
-  }, [runBackHandlers, navigate, toast]);
+    // P2-U7: t in deps — the double-back toast must follow a
+    // language switch, not the closure from first render.
+  }, [runBackHandlers, navigate, toast, t]);
 
   // Synchronize with browser popstate events (Android back button, gesture, browser back)
   useEffect(() => {
@@ -505,7 +514,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
         } else {
           // First press: Intercept and prompt user
           lastBackPressRef.current = now;
-          toast.info(t('toast.pressBackAgain'), t('toast.titleApp'));
+          toast.info(tRef.current('toast.pressBackAgain'), tRef.current('toast.titleApp'));
           try {
             window.history.pushState({ tab: 'home', root: true, stackDepth: 1 }, '', buildTabUrl('home'));
           } catch {}
@@ -519,6 +528,10 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     return () => {
       window.removeEventListener('popstate', handlePopState);
     };
+    // P2-U7: deliberately NOT t in deps — this effect seeds boot
+    // navigation state, so re-running it on a language switch would
+    // reset the back stack and push a browser history entry. The
+    // handler reads tRef.current instead (see tRef above).
   }, [runBackHandlers, toast]);
 
   // UX-1: Android hardware back. Capacitor intercepts the button when

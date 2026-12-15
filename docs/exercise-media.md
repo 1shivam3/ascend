@@ -74,7 +74,8 @@ never renders a placeholder or "coming soon" text.
 
 ## Bundled photographic asset — splash athlete (LEG-20a, UNVERIFIED)
 
-`public/images/splash-athlete.jpg` (+ `splash-athlete.webp`, PERF-12) is
+`public/images/splash-athlete.webp` (PERF-12; the JPEG fallback was
+removed in Batch 14c / P2-P6) is
 the app's only photographic asset, shown on the splash screen and in
 WorkoutDetailsView. **Its source and license are not recorded anywhere
 in this repo — provenance UNVERIFIED** (pre-Play audit 2026-12-14,

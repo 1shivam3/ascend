@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { clientIpFromHeaders } from './lib/client-ip';
 
 /**
  * Central API floor (gauntlet SEC-20).
@@ -79,36 +80,48 @@ function corsHeaders(req: NextRequest): Record<string, string> | null {
 }
 const apiHits = new Map<string, { windowStart: number; count: number }>();
 
+/**
+ * P2-S10: hard cap on floor buckets. The old code only pruned expired
+ * entries once size passed 5000, so 5000+ live-window IPs (trivially
+ * minted behind a proxy) grew the map without bound. Now: at the cap,
+ * expired windows go first, then least-recently-used buckets (Map
+ * order; hits refresh position). Evicting a live bucket resets that
+ * one ceiling — accepted cost of a bounded map.
+ */
+const API_HITS_MAX_ENTRIES = 5000;
+
 function apiRateLimited(ip: string, now: number): boolean {
   const rec = apiHits.get(ip);
   if (!rec || now >= rec.windowStart + API_WINDOW_MS) {
-    apiHits.set(ip, { windowStart: now, count: 1 });
-    if (apiHits.size > 5000) {
+    if (!rec && apiHits.size >= API_HITS_MAX_ENTRIES) {
       for (const [key, value] of apiHits) {
         if (now >= value.windowStart + API_WINDOW_MS) apiHits.delete(key);
       }
+      while (apiHits.size >= API_HITS_MAX_ENTRIES) {
+        const oldest = apiHits.keys().next().value;
+        if (oldest === undefined) break;
+        apiHits.delete(oldest);
+      }
     }
+    // delete+set: an expired record re-inserts at the LRU tail.
+    apiHits.delete(ip);
+    apiHits.set(ip, { windowStart: now, count: 1 });
     return false;
   }
+  apiHits.delete(ip);
+  apiHits.set(ip, rec);
   rec.count += 1;
   return rec.count > API_MAX_PER_WINDOW;
 }
 
 function clientIp(req: NextRequest): string {
-  // Re-audit SEC-R2: validate the header values before trusting them as
-  // rate-limit keys — same rule the main limiter applies
-  // (lib/rate-limit.ts isValidIpFormat). An unvalidated first
-  // x-forwarded-for entry lets a client mint unlimited fresh buckets.
-  const isValidIpFormat = (ip: string) => ip.length <= 45 && /^[0-9a-fA-F:.]+$/.test(ip);
-  const forwarded = req.headers.get('x-forwarded-for');
-  const first = forwarded?.split(',')[0].trim();
-  if (first && isValidIpFormat(first)) return first;
-  // Audit-3 SEC2-5: NO x-real-ip fallback. That header is not set by
-  // Vercel's edge, so any client can send it and rotate its apparent IP
-  // at will — minting a fresh floor bucket per request and defeating
-  // this ceiling. This mirrors getClientIp's documented decision in
-  // lib/rate-limit.ts: no trustworthy header → one shared bucket.
-  return 'unknown';
+  // P2-S5: strict IP parse + canonicalization, shared with the main
+  // limiter (lib/client-ip.ts, Edge-safe). x-vercel-forwarded-for is
+  // preferred, then the first x-forwarded-for entry. Audit-3 SEC2-5:
+  // NO x-real-ip fallback — Vercel's edge does not set it, so any
+  // client could rotate buckets at will. No trustworthy header → one
+  // shared 'unknown' bucket.
+  return clientIpFromHeaders(req.headers, 'unknown');
 }
 
 export function middleware(req: NextRequest) {

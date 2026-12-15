@@ -77,13 +77,16 @@ import { CollapsibleDetails } from '@/components/ui/CollapsibleDetails';
 import DietPreferencePicker from '@/components/DietPreferencePicker';
 import FuelPrefsPrompt from '@/components/FuelPrefsPrompt';
 import dynamic from 'next/dynamic';
+import SheetSkeleton from '@/components/SheetSkeleton';
 import { apiFetch } from '@/lib/api-client';
 
 // The barcode scanner (camera + ZXing glue) is one of the heaviest
 // leaves in the meals chunk and is only needed when the user actually
 // taps Scan — load it on demand instead of at tab open.
+// P2-U5: skeleton while the chunk loads (already mount-on-open).
 const BarcodeScannerModal = dynamic(() => import('@/components/BarcodeScannerModal'), {
   ssr: false,
+  loading: () => <SheetSkeleton />,
 });
 import ScanMealModal from '@/components/ScanMealModal';
 import ReportAIModal from '@/components/ReportAIModal';

@@ -56,5 +56,36 @@
       document.documentElement.classList.remove('light');
       document.documentElement.setAttribute('data-theme', 'dark');
     }
+
+    // P2-P5: stamp the accent vars cached by cacheAccentVarsForBoot
+    // (src/lib/accent-themes.ts) so a non-vermilion accent does not
+    // flash vermilion on the pre-hydration shell. Both modes are
+    // cached; pick the resolved one. Strict allowlist: known var
+    // names only, plain color/triplet values only — anything else
+    // in storage is ignored and hydration applies the real vars.
+    try {
+      var accentRaw = localStorage.getItem('ascend_accent_vars');
+      if (accentRaw) {
+        var accentVars = JSON.parse(accentRaw)[theme];
+        var allowed = {
+          '--accent': 1, '--accent-dim': 1, '--accent-glow': 1,
+          '--accent-hex': 1, '--accent-text': 1, '--accent-on': 1,
+          '--accent-on-dim': 1, '--accent-subtle': 1
+        };
+        if (accentVars && typeof accentVars === 'object') {
+          for (var key in accentVars) {
+            var value = accentVars[key];
+            if (
+              allowed[key] &&
+              typeof value === 'string' &&
+              value.length <= 40 &&
+              /^[#a-zA-Z0-9(),. %]+$/.test(value)
+            ) {
+              document.documentElement.style.setProperty(key, value);
+            }
+          }
+        }
+      }
+    } catch (e) {}
   } catch (e) {}
 })();

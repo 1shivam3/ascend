@@ -31,12 +31,23 @@
  * page therefore never loses its chunks mid-session: activation
  * (which purges the previous shell cache) happens only as part of
  * the user-accepted reload. The persistent runtime static cache
- * (ascend-static-v1) is kept across deploys — hashed chunk URLs
+ * (ascend-static-v1) and MediaPipe cache (ascend-mediapipe-v1,
+ * P2-P4) are kept across deploys — hashed chunk URLs
  * that did not change are never re-downloaded, and old-page lazy
  * chunks already fetched stay available.
  */
 
 export const SW_STATIC_CACHE = 'ascend-static-v1';
+
+/**
+ * P2-P4: MediaPipe assets (~18 MB wasm/model, cached on first Form
+ * Coach use) live in their own cache, excluded from the static
+ * cache's 160-entry trim. In the shared cache they were the oldest
+ * entries after ~2 deploys of chunk churn and got evicted first,
+ * forcing the PERF-9 re-download. Kept across deploys like the
+ * static cache; still purged on logout (ascend- prefix).
+ */
+export const SW_MEDIAPIPE_CACHE = 'ascend-mediapipe-v1';
 
 /** Cache name for the per-deploy shell precache. */
 export function swCacheName(buildSha: string | undefined | null): string {
@@ -68,6 +79,7 @@ export function renderServiceWorker(buildSha: string | undefined | null): string
 // generated copy; the source is src/lib/sw-template.ts.
 const CACHE_NAME = '${cacheName}';
 const STATIC_CACHE = '${SW_STATIC_CACHE}';
+const MEDIAPIPE_CACHE = '${SW_MEDIAPIPE_CACHE}';
 const STATIC_CACHE_MAX_ENTRIES = 160;
 
 const SHELL_PRECACHE = [
@@ -137,11 +149,22 @@ self.addEventListener('activate', (event) => {
       const cacheNames = await caches.keys();
       await Promise.all(
         cacheNames
-          .filter((name) => name !== CACHE_NAME && name !== STATIC_CACHE)
+          .filter((name) => name !== CACHE_NAME && name !== STATIC_CACHE && name !== MEDIAPIPE_CACHE)
           .map((name) => caches.delete(name))
       );
       try {
         const staticCache = await caches.open(STATIC_CACHE);
+        // P2-P4 migration: MediaPipe entries cached by older workers
+        // sit in the static cache, where the trim below would evict
+        // them first (oldest). Move them to their own cache first.
+        const mediapipeCache = await caches.open(MEDIAPIPE_CACHE);
+        for (const req of await staticCache.keys()) {
+          if (new URL(req.url).pathname.startsWith('/mediapipe/')) {
+            const hit = await staticCache.match(req);
+            if (hit) await mediapipeCache.put(req, hit);
+            await staticCache.delete(req);
+          }
+        }
         const keys = await staticCache.keys();
         if (keys.length > STATIC_CACHE_MAX_ENTRIES) {
           const excess = keys.slice(0, keys.length - STATIC_CACHE_MAX_ENTRIES);
@@ -235,13 +258,15 @@ self.addEventListener('fetch', (event) => {
   // with NO revalidation. On localhost, network-first so dev servers
   // serve fresh chunks, precache/runtime cache as offline fallback.
   if (isHashedStatic || isMediaPipe) {
+    // P2-P4: MediaPipe goes to its own trim-exempt cache.
+    const runtimeCache = isMediaPipe ? MEDIAPIPE_CACHE : STATIC_CACHE;
     if (isLocalhost) {
       event.respondWith(
         fetch(request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
               const clone = networkResponse.clone();
-              caches.open(STATIC_CACHE).then((cache) => cache.put(request, clone));
+              caches.open(runtimeCache).then((cache) => cache.put(request, clone));
             }
             return networkResponse;
           })
@@ -259,7 +284,7 @@ self.addEventListener('fetch', (event) => {
         return fetch(request).then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const clone = networkResponse.clone();
-            caches.open(STATIC_CACHE).then((cache) => cache.put(request, clone));
+            caches.open(runtimeCache).then((cache) => cache.put(request, clone));
           }
           return networkResponse;
         });

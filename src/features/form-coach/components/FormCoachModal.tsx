@@ -364,8 +364,12 @@ export default function FormCoachModal({
 
           {/* Floating Live Telemetry Badges during analysis */}
           <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none">
-            <span className="px-2.5 py-1 rounded-full text-2xs font-mono font-bold bg-black/70 backdrop-blur-md text-accent border border-accent/30 flex items-center gap-1.5">
-              <Activity className="w-3 h-3 text-accent" />
+            {/* Batch 14d: always-dark HUD chip — text-accent now resolves
+                to the AA text shade (deep in light mode, would sink on
+                black/70), so this chip keeps the raw vermilion, which
+                is 5.15:1 on black in both themes. */}
+            <span className="px-2.5 py-1 rounded-full text-2xs font-mono font-bold bg-black/70 backdrop-blur-md text-accent-vermilion border border-accent/30 flex items-center gap-1.5">
+              <Activity className="w-3 h-3 text-accent-vermilion" />
               <span>{hudBadgeCount}</span>
             </span>
             {currentKneeAngleDeg !== null && (
@@ -574,14 +578,14 @@ export default function FormCoachModal({
               <button
                 type="button"
                 onClick={reset}
-                className="flex-1 py-2.5 px-4 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium transition-colors cursor-pointer"
+                className="flex-1 py-2.5 min-h-[44px] px-4 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={completeAnalysis}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-accent text-accent-on text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer shadow-md shadow-accent/20"
+                className="flex-1 py-2.5 min-h-[44px] px-4 rounded-xl bg-accent text-accent-on text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer shadow-md shadow-accent/20"
               >
                 View Report Now
               </button>
@@ -635,14 +639,14 @@ export default function FormCoachModal({
               <button
                 type="button"
                 onClick={handleSafeClose}
-                className="py-2.5 px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
+                className="py-2.5 min-h-[44px] px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
               >
                 Close
               </button>
               <button
                 type="button"
                 onClick={reset}
-                className="py-2.5 px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                className="py-2.5 min-h-[44px] px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Try Another Video</span>
@@ -687,7 +691,7 @@ export default function FormCoachModal({
                   <button
                     type="button"
                     onClick={() => rerunAs(unsupportedInfo.detectedExerciseId)}
-                    className="py-2.5 px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold cursor-pointer"
+                    className="py-2.5 min-h-[44px] px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold cursor-pointer"
                   >
                     {t('formCoach.analyseAs', {
                       exercise: EXERCISE_NAMES[unsupportedInfo.detectedExerciseId],
@@ -696,7 +700,7 @@ export default function FormCoachModal({
                   <button
                     type="button"
                     onClick={acceptPreset}
-                    className="py-2.5 px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
+                    className="py-2.5 min-h-[44px] px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
                   >
                     {t('formCoach.analyseAnyway', {
                       exercise: EXERCISE_NAMES[unsupportedInfo.presetExerciseId],
@@ -721,14 +725,14 @@ export default function FormCoachModal({
                 <button
                   type="button"
                   onClick={handleSafeClose}
-                  className="py-2.5 px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
+                  className="py-2.5 min-h-[44px] px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
                 >
                   Close
                 </button>
                 <button
                   type="button"
                   onClick={reset}
-                  className="py-2.5 px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="py-2.5 min-h-[44px] px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Try Another Video</span>
@@ -755,14 +759,14 @@ export default function FormCoachModal({
               <button
                 type="button"
                 onClick={handleSafeClose}
-                className="py-2.5 px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
+                className="py-2.5 min-h-[44px] px-5 rounded-xl border border-border-subtle bg-surface-elevated hover:bg-surface text-text-secondary text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={reset}
-                className="py-2.5 px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                className="py-2.5 min-h-[44px] px-5 rounded-xl bg-accent text-accent-on text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Try Another Video</span>

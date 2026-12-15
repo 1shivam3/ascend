@@ -46,14 +46,37 @@ function serviceKeyMissingResponse() {
   );
 }
 
-async function resolveUserId(supabase: any, req: Request): Promise<string | null> {
+/**
+ * P2-S6: a PRESENT but invalid Bearer token is a 401, not a silent
+ * downgrade to guest (the AI routes' rule). Silent downgrade let a
+ * caller probe with garbage credentials and still write guest rows,
+ * and masked expired-session bugs as anonymous subscriptions. No
+ * Authorization header at all remains a legitimate guest.
+ */
+async function resolveAuth(
+  supabase: any,
+  req: Request,
+): Promise<{ userId: string | null; invalidBearer: boolean }> {
   const authHeader = req.headers.get('authorization');
-  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
-    const token = authHeader.substring(7).trim();
-    const { data: { user } } = await supabase.auth.getUser(token);
-    if (user) return user.id;
+  if (!authHeader || !authHeader.toLowerCase().startsWith('bearer ')) {
+    return { userId: null, invalidBearer: false };
   }
-  return null;
+  const token = authHeader.substring(7).trim();
+  if (!token) return { userId: null, invalidBearer: true };
+  try {
+    const { data: { user } } = await supabase.auth.getUser(token);
+    if (user) return { userId: user.id, invalidBearer: false };
+  } catch {
+    // fall through to invalid
+  }
+  return { userId: null, invalidBearer: true };
+}
+
+function invalidBearerResponse() {
+  return NextResponse.json(
+    { error: 'UNAUTHORIZED', message: 'Invalid or expired session token. Sign in again to continue.' },
+    { status: 401 }
+  );
 }
 
 // The delete_token_hash column is added by
@@ -109,9 +132,11 @@ export async function POST(req: Request) {
       if (err instanceof MalformedJsonBodyError) return malformedJsonBodyResponse();
       body = {};
     }
-    const { subscription, userAgent, timezone } = body;
+    // P2-S7 class: JSON null/array/scalar body must not throw here.
+    if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
+    const { subscription, userAgent, timezone, deleteToken: presentedDeleteToken } = body;
 
-    if (!subscription || !subscription.endpoint) {
+    if (!subscription || typeof subscription !== 'object' || !subscription.endpoint) {
       return NextResponse.json(
         { error: 'INVALID_SUBSCRIPTION', message: 'Missing subscription endpoint' },
         { status: 400 }
@@ -136,6 +161,29 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
+    // P2-S6: cap field lengths. Real values are tiny (p256dh ~87
+    // chars base64url, auth ~22); anything near these caps is junk
+    // being parked in the row. userAgent/timezone are truncated /
+    // normalized below rather than rejected (best-effort metadata).
+    if (p256dh.length > 512 || auth.length > 256) {
+      return NextResponse.json(
+        { error: 'INVALID_SUBSCRIPTION', message: 'Subscription encryption keys are too long' },
+        { status: 400 }
+      );
+    }
+    const safeUserAgent =
+      typeof userAgent === 'string' && userAgent ? userAgent.slice(0, 512) : null;
+    let safeTimezone = 'UTC';
+    if (typeof timezone === 'string' && timezone.length <= 64) {
+      try {
+        // Reject non-IANA strings: dispatch's zoned-time math would
+        // throw on them every run.
+        new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+        safeTimezone = timezone;
+      } catch {
+        safeTimezone = 'UTC';
+      }
+    }
 
     const supabase = getSupabaseServerClient();
     if (!supabase) {
@@ -149,12 +197,11 @@ export async function POST(req: Request) {
 
     if (!isServiceKeyConfigured()) return serviceKeyMissingResponse();
 
-    // Optional user authentication via Bearer token
-    const userId = await resolveUserId(supabase, req);
+    // Optional user authentication via Bearer token (present-but-
+    // invalid is a 401 — P2-S6, see resolveAuth).
+    const { userId, invalidBearer } = await resolveAuth(supabase, req);
+    if (invalidBearer) return invalidBearerResponse();
 
-    // Ownership guard (QA4A-003): an upsert keyed on endpoint must never let
-    // an anonymous or different user overwrite — or null out — the user_id
-    // of a subscription that already belongs to a signed-in user.
     let existing: any = null;
     try {
       existing = await findSubscription(supabase, endpoint);
@@ -169,22 +216,54 @@ export async function POST(req: Request) {
       );
     }
 
-    if (existing?.user_id && existing.user_id !== userId) {
+    // Ownership guard (QA4A-003 + P2-S6): modifying an EXISTING row —
+    // guest rows included — requires proof: the per-subscription
+    // delete token issued at creation, or a session for the owning
+    // user. Previously the guard only fired when the row had a
+    // user_id, so anyone who learned a guest endpoint could overwrite
+    // its keys/timezone or claim it into their account (reminders to
+    // the victim's device), and legacy no-hash rows issued a fresh
+    // delete token to the claimer. Legacy rows with neither hash nor
+    // owner therefore cannot be modified through this route; they are
+    // reaped by dispatch on 410 like stale DELETE-proof rows.
+    const tokenOk = existing
+      ? verifySubscriptionDeleteToken(presentedDeleteToken, existing.delete_token_hash)
+      : false;
+    const ownerOk = Boolean(
+      existing && userId && existing.user_id && userId === existing.user_id,
+    );
+    if (existing && !tokenOk && !ownerOk) {
       return NextResponse.json(
         { error: 'ENDPOINT_OWNED', message: 'This subscription belongs to another account' },
         { status: 403 }
       );
     }
 
-    // Per-subscription delete token: issued when the row is first created
-    // (or has none yet, e.g. legacy rows), and rotated when the owning
-    // signed-in user re-subscribes. Only its SHA-256 hash is stored; the
-    // client persists the raw token and presents it on DELETE. An anonymous
-    // re-register of a guest row never rotates the token, so knowing an
-    // endpoint alone is not enough to take over its deletion rights.
+    // P2-S6: per-IP daily cap on NEW row creation (distributed row
+    // bloat; the 30/min burst limit alone allows ~43k rows/day/IP).
+    // Re-registers of an existing endpoint don't consume it. Same
+    // non-failClosed posture as this route's other limiters (SEC-16).
+    if (!existing) {
+      const createLimit = await checkRateLimit(req, {
+        windowMs: 24 * 60 * 60 * 1000,
+        maxRequests: 20,
+        keyPrefix: 'push-sub-create',
+      });
+      if (!createLimit.success) {
+        return rateLimitResponse(createLimit.resetMs);
+      }
+    }
+
+    // Per-subscription delete token: issued when the row is first
+    // created, rotated when the owning signed-in user re-subscribes
+    // or a token-proven device links/transfers the row to a signed-in
+    // account. Only its SHA-256 hash is stored; the client persists
+    // the raw token and presents it on re-register and DELETE. An
+    // anonymous token-proven re-register of a guest row keeps the
+    // same token (the client already holds it).
     let deleteToken: string | undefined;
     let deleteTokenHash: string | null = existing?.delete_token_hash ?? null;
-    if (!deleteTokenHash || (userId && existing?.user_id === userId)) {
+    if (!existing || ownerOk || (tokenOk && userId && existing.user_id !== userId)) {
       deleteToken = generateSubscriptionDeleteToken();
       deleteTokenHash = hashSubscriptionDeleteToken(deleteToken);
     }
@@ -197,8 +276,8 @@ export async function POST(req: Request) {
       p256dh,
       auth,
       user_id: userId ?? existing?.user_id ?? null,
-      user_agent: userAgent || null,
-      timezone: timezone || 'UTC',
+      user_agent: safeUserAgent,
+      timezone: safeTimezone,
       delete_token_hash: deleteTokenHash,
       updated_at: new Date().toISOString(),
     };
@@ -263,6 +342,7 @@ export async function DELETE(req: Request) {
       if (err instanceof MalformedJsonBodyError) return malformedJsonBodyResponse();
       body = {};
     }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
     const { endpoint, deleteToken } = body;
 
     if (!endpoint) {
@@ -302,7 +382,8 @@ export async function DELETE(req: Request) {
     // no token and no owner cannot be deleted through this route by
     // strangers — the browser-side unsubscribe still works, and stale
     // rows are reaped by the dispatcher when the push service returns 410.
-    const userId = await resolveUserId(supabase, req);
+    const { userId, invalidBearer } = await resolveAuth(supabase, req);
+    if (invalidBearer) return invalidBearerResponse();
     const tokenOk = verifySubscriptionDeleteToken(deleteToken, existing.delete_token_hash);
     const ownerOk = Boolean(userId && existing.user_id && userId === existing.user_id);
 

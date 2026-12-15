@@ -2168,7 +2168,18 @@ export function compressWorkout(
  * Voice quick logging parser:
  * e.g. "Bench 70 for 8 8 7" -> { exerciseName: "Bench Press", sets: [{ weight: 70, reps: 8 }, ...] }
  * e.g. "Squat 100 for 5 reps 3 sets" -> 3 sets of 100kg x 5 reps
+ *
+ * P2-Z3: no component caller today (the live voice path is
+ * voice-logger's parser + applyVoiceResultToExercises, which
+ * clamps). Kept rather than deleted — it is test-referenced and a
+ * plausible future quick-log entry — but it now clamps with the
+ * SAME ceilings as the apply path (clampWorkoutWeight 500 kg,
+ * clampWorkoutReps 100) instead of returning e.g. 999999 verbatim,
+ * and the set count is capped so "999999 sets of 999999" cannot
+ * mint an unbounded array.
  */
+const MAX_PARSED_VOICE_SETS = 20;
+
 export function parseVoiceWorkout(
   speechText: string,
   availableExercises: string[] = []
@@ -2216,7 +2227,8 @@ export function parseVoiceWorkout(
   // 2. Extract weight & reps
   // Pattern A: "Bench 70 for 8 8 7" or "70kg 8 8 8"
   const weightMatch = raw.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos|lbs|pound)?/);
-  const weight = weightMatch ? parseFloat(weightMatch[1]) : 0;
+  // P2-Z3: same 500 kg ceiling the apply path enforces.
+  const weight = clampWorkoutWeight(weightMatch ? parseFloat(weightMatch[1]) : 0, 'kg');
 
   // Find remaining numbers for reps
   const afterWeight = raw.replace(weightMatch ? weightMatch[0] : '', '');
@@ -2228,15 +2240,21 @@ export function parseVoiceWorkout(
     // Check if user said "X sets of Y"
     const setsOfMatch = raw.match(/(\d+)\s*(?:sets?)\s*(?:of)?\s*(\d+)/);
     if (setsOfMatch) {
-      const setCount = parseInt(setsOfMatch[1], 10);
-      const repCount = parseInt(setsOfMatch[2], 10);
-      for (let i = 0; i < setCount; i++) {
-        sets.push({ weight, reps: repCount, unit: 'kg' });
+      const setCount = Math.min(
+        MAX_PARSED_VOICE_SETS,
+        Math.max(0, parseInt(setsOfMatch[1], 10) || 0),
+      );
+      const repCount = clampWorkoutReps(parseInt(setsOfMatch[2], 10));
+      if (repCount >= 1) {
+        for (let i = 0; i < setCount; i++) {
+          sets.push({ weight, reps: repCount, unit: 'kg' });
+        }
       }
     } else {
       for (const r of repNumbers) {
+        if (sets.length >= MAX_PARSED_VOICE_SETS) break;
         const parsedReps = parseInt(r, 10);
-        if (parsedReps > 0 && parsedReps <= 100) {
+        if (parsedReps > 0 && parsedReps <= MAX_SET_REPS) {
           sets.push({ weight, reps: parsedReps, unit: 'kg' });
         }
       }

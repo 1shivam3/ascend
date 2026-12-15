@@ -241,7 +241,7 @@ export default function ShareProgramModal({ plan, isOpen, onClose }: ShareProgra
             <button
               type="button"
               onClick={handleOpenWhatsApp}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md active:scale-[0.98]"
+              className="w-full py-2.5 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md active:scale-[0.98]"
             >
               <MessageCircle className="w-4 h-4" />
               <span>{t('share.sendWhatsapp')}</span>

@@ -16,7 +16,7 @@
  * no user identifiers are attached.
  */
 import { getTelemetryConsent } from './telemetry';
-import { scrubErrorMessage } from './redact';
+import { redactSecrets, scrubErrorMessage } from './redact';
 
 export type ClientErrorContext =
   | 'boundary'
@@ -34,6 +34,48 @@ function getSentry(): SentryLike | undefined {
 }
 
 /**
+ * P2-F6: scrub text destined for Sentry beyond redactSecrets —
+ * email addresses (PII) and URL query strings (tokens/codes ride
+ * there) must not survive in the message OR the stack frames.
+ */
+function scrubForSentry(text: string): string {
+  return redactSecrets(text)
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[REDACTED_EMAIL]')
+    .replace(/\?[^\s)]*/g, '');
+}
+
+const MAX_STACK_LINES = 30;
+const MAX_STACK_CHARS = 4000;
+
+/**
+ * P2-F6: the scrubbed error used to be a fresh `new Error(...)`, so
+ * its stack pointed at reportClientError for every crash — Sentry
+ * grouped unrelated errors together and no culprit frame survived.
+ * Preserve the ORIGINAL frames, scrubbed: the first line is rebuilt
+ * from the scrubbed name+message (the raw first line embeds the raw
+ * message), frame lines are secret/PII-scrubbed and capped. A
+ * throwable with no stack gets NO fabricated frames — a bare
+ * "Name: message" stack groups by message instead of by this file.
+ */
+function scrubbedStack(
+  error: unknown,
+  name: string,
+  message: string,
+): string {
+  const header = `${name}: ${message}`;
+  const raw = error instanceof Error ? error.stack : undefined;
+  if (!raw) return header;
+  const frames = raw
+    .split('\n')
+    .slice(1)
+    .filter((line) => /^\s*at\s/.test(line) || line.includes('@'))
+    .slice(0, MAX_STACK_LINES)
+    .map((line) => scrubForSentry(line));
+  if (frames.length === 0) return header;
+  return [header, ...frames].join('\n').slice(0, MAX_STACK_CHARS);
+}
+
+/**
  * Report a client error to Sentry iff the user consented and the
  * loader is present. Returns true when an event was handed to
  * Sentry. Never throws — reporting must not break recovery UI.
@@ -47,12 +89,19 @@ export function reportClientError(
     if (getTelemetryConsent() !== 'accepted') return false;
     const sentry = getSentry();
     if (!sentry?.captureException) return false;
-    const name = error instanceof Error ? error.name : 'Error';
-    const scrubbed = new Error(scrubErrorMessage(error));
+    const rawName = error instanceof Error ? error.name : 'Error';
+    const name = scrubForSentry(String(rawName || 'Error')).slice(0, 100) || 'Error';
+    const message = scrubForSentry(scrubErrorMessage(error));
+    const scrubbed = new Error(message);
     scrubbed.name = name;
+    scrubbed.stack = scrubbedStack(error, name, message);
     sentry.captureException(scrubbed, {
       tags: { ascend_context: context },
       extra: digest ? { digest } : undefined,
+      // P2-F6: a Next digest identifies one server error — group by
+      // it (per context) instead of by whatever frame survived.
+      // Without a digest, the preserved stack drives grouping.
+      fingerprint: digest ? [context, digest] : undefined,
     });
     return true;
   } catch {

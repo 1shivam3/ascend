@@ -5,7 +5,7 @@ import {
   getServerOpenRouterApiKey,
   redactSecrets,
 } from './server-security';
-import { checkGlobalRateLimit } from './rate-limit';
+import { checkGlobalRateLimit, RateLimitUnavailableError } from './rate-limit';
 import { reportServerError } from './server-error-report';
 
 /**
@@ -24,8 +24,8 @@ import { reportServerError } from './server-error-report';
  * most a few dozen AI calls per person per day, so 500 still sits well
  * above legitimate traffic while cutting worst-case daily burn to a
  * quarter of the old bound. Tune with the AI_DAILY_GLOBAL_CAP env var.
- * NOTE: never set <= 0 in production — that disables the breaker
- * entirely and leaves provider spend unbounded.
+ * A cap <= 0 does NOT disable the breaker (SEC-10): it falls back to
+ * the default. The only disable is AI_DAILY_CAP_DISABLED=1.
  */
 export const DEFAULT_AI_DAILY_GLOBAL_CAP = 500;
 
@@ -35,6 +35,21 @@ export class AiGlobalCapExceededError extends Error {
       `AI service daily limit reached (${cap} requests per 24h). AI features are paused until the daily window resets.`
     );
     this.name = 'AiGlobalCapExceededError';
+  }
+}
+
+/**
+ * P2-S9: the cap CHECK itself could not run (limiter backend down or
+ * unconfigured). Distinct from AiGlobalCapExceededError so routes can
+ * answer an honest 503 AI_UNAVAILABLE instead of claiming the daily
+ * cap was reached (429) or a generic provider failure (500/502).
+ */
+export class AiGlobalCapUnavailableError extends Error {
+  constructor() {
+    super(
+      'AI daily budget check is temporarily unavailable. AI features are paused until the limiter recovers.'
+    );
+    this.name = 'AiGlobalCapUnavailableError';
   }
 }
 
@@ -61,16 +76,27 @@ export function resetAiCapAlertForTests(): void {
 async function assertAiDailyBudget(): Promise<void> {
   const cap = getAiDailyGlobalCap();
   if (cap <= 0) return; // breaker explicitly disabled via env
-  const result = await checkGlobalRateLimit({
-    windowMs: 24 * 60 * 60 * 1000,
-    maxRequests: cap,
-    keyPrefix: 'ai-global-daily',
-    // If the limiter backend itself is down we do NOT fail closed here:
-    // the AI routes already fail closed (503) on limiter outage before
-    // reaching the provider layer, so a failure at this point can only
-    // degrade to per-instance in-memory counting, never to unbounded use.
-    failClosed: false,
-  });
+  let result;
+  try {
+    result = await checkGlobalRateLimit({
+      windowMs: 24 * 60 * 60 * 1000,
+      maxRequests: cap,
+      keyPrefix: 'ai-global-daily',
+      // P2-S9: fail CLOSED. The old failClosed:false degraded to
+      // per-instance in-memory counting when the limiter RPC errored
+      // mid-chain — cap x instance count during an outage, which a
+      // caller who can induce RPC errors (e.g. table bloat, P2-S10)
+      // could exploit. Routes already 503 on limiter outage before
+      // the provider layer; a failure here now stops the chain the
+      // same way instead of silently proceeding.
+      failClosed: true,
+    });
+  } catch (err) {
+    if (err instanceof RateLimitUnavailableError) {
+      throw new AiGlobalCapUnavailableError();
+    }
+    throw err;
+  }
   if (!result.success) {
     const err = new AiGlobalCapExceededError(cap);
     const now = Date.now();
@@ -214,14 +240,14 @@ export const GROQ_TEXT_MODELS = [
 ];
 
 // OpenRouter Vision Models — FREE-TIER FALLBACK (user decision, 2026-11-05):
-// Meal photos go to first-party commercial endpoints first (Groq LPU, then
-// Google Gemini API). Only when Groq is unavailable does the cascade fall
-// through to these OpenRouter :free vision models. Free-tier endpoints may
-// retain submitted data under their hosts' terms; every OpenRouter vision
-// request carries the `X-Data-Collection: deny` header (see
-// callOpenRouterVision). This reverses the earlier hard ban on :free vision
-// models by the user's explicit decision of 2026-11-05, and the fallback is
-// disclosed in the Privacy Policy (LEGAL_VERSION 2.11).
+// Meal photos go to Groq first; only when Groq is unavailable does the
+// cascade fall through to these OpenRouter :free vision models, and only
+// then to Google Gemini (the order the Privacy Policy §2 discloses).
+// Free-tier endpoints may retain submitted data under their hosts' terms;
+// every OpenRouter vision request carries the `X-Data-Collection: deny`
+// header (see callOpenRouterVision). This reverses the earlier hard ban
+// on :free vision models by the user's explicit decision of 2026-11-05,
+// and the fallback is disclosed in the Privacy Policy.
 // IDs verified against OpenRouter's public models listing
 // (openrouter.ai/api/v1/models) on 2026-11-05: zero pricing and image in
 // architecture.input_modalities for both.

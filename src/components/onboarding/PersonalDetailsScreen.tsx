@@ -407,7 +407,7 @@ export default function PersonalDetailsScreen({
                     onClick={() => removeLimitation(opt)}
                     aria-label={t('onboarding.injuriesRemove', { area: opt })}
                     title={t('onboarding.injuriesRemove', { area: opt })}
-                    className="px-4 py-2.5 rounded-full text-sm font-bold transition-all cursor-pointer border bg-accent border-accent text-accent-on"
+                    className="px-4 py-2.5 min-h-[44px] rounded-full text-sm font-bold transition-all cursor-pointer border bg-accent border-accent text-accent-on"
                   >
                     {opt} ×
                   </button>

@@ -13,12 +13,26 @@
  * Tab labels are static English in the shell; the hydrated app
  * renders the stored language. The shell is decorative while
  * loading (aria-hidden skeleton, one status label for AT).
+ *
+ * P2-P5: geometry mirrors the real chrome exactly — content uses
+ * Home's max-w-md px-5 with .page's safe-area top padding and
+ * page-bottom-safe clearance; tab items reuse .native-tab-item
+ * (min-h-48, py-1) with a 20px icon placeholder, mt-1 0.75rem
+ * label and the active indicator, matching ClientApp's bar. The
+ * old shell bar (py-2 + 24px icon + text-2xs) was ~12px taller and
+ * shrank at hydration. Accent vars are stamped pre-paint by
+ * theme-init.js (P2-P5), so the active tab no longer flashes
+ * vermilion for non-vermilion users.
  */
 export default function AppShell() {
   return (
     <div className="min-h-[100dvh] bg-bg-primary text-text-primary">
       <div role="status" aria-label="Loading ASCEND" className="sr-only" />
-      <div aria-hidden className="w-full max-w-md mx-auto px-5 pt-4 pb-24 space-y-5 select-none">
+      <div
+        aria-hidden
+        className="w-full max-w-md mx-auto px-5 page-bottom-safe space-y-5 select-none"
+        style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}
+      >
         <div className="flex items-center justify-between pt-1">
           <div className="font-display text-[1.75rem] font-semibold leading-none tracking-wide">
             ASCEND
@@ -48,12 +62,17 @@ export default function AppShell() {
           {['Today', 'Train', 'Progress', 'Fuel', 'You'].map((label, i) => (
             <span
               key={label}
-              className={`flex flex-col items-center gap-1 py-2 text-2xs font-medium ${
-                i === 0 ? 'text-accent' : 'text-text-secondary'
-              }`}
+              className={`native-tab-item ${i === 0 ? 'active' : ''}`}
             >
-              <span className="w-6 h-6 rounded-md bg-bg-secondary/80" />
-              {label}
+              {i === 0 && <span className="native-tab-indicator" />}
+              <span className="w-5 h-5 rounded-md bg-bg-secondary/80" />
+              <span
+                className={`mt-1 max-w-full truncate text-[0.75rem] ${
+                  i === 0 ? 'font-semibold text-accent-text' : 'font-normal text-text-muted'
+                }`}
+              >
+                {label}
+              </span>
             </span>
           ))}
         </nav>

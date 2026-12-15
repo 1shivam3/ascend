@@ -111,6 +111,12 @@ export function purgeLocalAppData(): string[] {
  * identity — their old data stays attributable instead of being orphaned
  * under a fresh random id. Wiped by "Delete WebApp Data & Reset" (fresh
  * start), preserved by logout.
+ *
+ * LIVE CODE (Batch 14d, P2-L5): callers are Onboarding (guest profile id)
+ * and store.ts (fresh-start profile id). It is disclosed as an on-device
+ * guest profile ID in PLAY_STORE_COMPLIANCE.md's User IDs row — if this
+ * id ever starts being transmitted, that row and the Data Safety answers
+ * must change with it.
  */
 const GUEST_ID_KEY = 'ascend_guest_id';
 

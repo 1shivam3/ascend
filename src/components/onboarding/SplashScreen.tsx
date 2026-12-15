@@ -27,14 +27,16 @@ export default function SplashScreen({ onContinue, isHydrating = false }: Splash
   const languageReady = useLanguageReady(language);
   const fadeCls = mounted && languageReady ? '' : ' opacity-0';
 
+  // Batch 14d (P2-Z5): no banner role on the root — this
+  // full-screen splash renders inside <main>, and a banner landmark
+  // must be top-level (axe landmark-banner-is-top-level). The h1
+  // wordmark carries the semantics.
   return (
     <div
       onClick={!isHydrating && onContinue ? onContinue : undefined}
       className={`relative min-h-screen w-full bg-brand-graphite text-brand-chalk flex flex-col items-center justify-between p-8 select-none overflow-hidden ${
         !isHydrating && onContinue ? 'cursor-pointer' : ''
       }`}
-      role="banner"
-      aria-label={t('auth.splashAria')}
     >
       {/* Top spacer */}
       <div className="relative z-10 w-full flex justify-end pt-4" aria-hidden="true" />

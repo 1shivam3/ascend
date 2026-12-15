@@ -64,30 +64,31 @@ describe('PERF-10 — no whole-store subscriptions remain', () => {
   });
 });
 
-describe('PERF-12 — optimized hero/logo variants with originals as fallback', () => {
-  it('hero serves WebP first, JPEG fallback, lazy + dimensions kept', () => {
+describe('PERF-12 — optimized hero/logo variants (P2-P6: dead fallbacks removed)', () => {
+  it('hero serves WebP only, lazy + dimensions kept, JPEG deleted', () => {
     const src = read('src/components/WorkoutDetailsView.tsx');
     expect(src).toContain('<source srcSet="/images/splash-athlete.webp" type="image/webp" />');
-    expect(src).toContain('src="/images/splash-athlete.jpg"');
+    expect(src).toContain('src="/images/splash-athlete.webp"');
+    expect(src).not.toContain('splash-athlete.jpg');
     expect(src).toContain('loading="lazy"');
     const webp = fs.statSync(path.join(process.cwd(), 'public/images/splash-athlete.webp'));
-    const jpg = fs.statSync(path.join(process.cwd(), 'public/images/splash-athlete.jpg'));
-    expect(webp.size).toBeLessThan(jpg.size / 10);
+    expect(webp.size).toBeLessThan(532382 / 10);
+    expect(fs.existsSync(path.join(process.cwd(), 'public/images/splash-athlete.jpg'))).toBe(false);
   });
 
-  it('auth screens serve 128px logo variants, original PNG fallback', () => {
+  it('auth screens serve 128px logo variants, full-size PNG deleted', () => {
     for (const file of [
       'src/components/onboarding/LoginScreen.tsx',
       'src/components/onboarding/CreateAccountScreen.tsx',
     ]) {
       const src = read(file);
       expect(src, file).toContain('<source srcSet="/ascend-logo-128.webp" type="image/webp" />');
-      expect(src, file).toContain('<source srcSet="/ascend-logo-128.png" type="image/png" />');
-      expect(src, file).toContain('src="/ascend-logo.png"');
+      expect(src, file).toContain('src="/ascend-logo-128.png"');
+      expect(src, file).not.toContain('src="/ascend-logo.png"');
     }
     const variant = fs.statSync(path.join(process.cwd(), 'public/ascend-logo-128.png'));
-    const original = fs.statSync(path.join(process.cwd(), 'public/ascend-logo.png'));
-    expect(variant.size).toBeLessThan(original.size / 4);
+    expect(variant.size).toBeLessThan(72491 / 4);
     expect(fs.existsSync(path.join(process.cwd(), 'public/ascend-logo-128.webp'))).toBe(true);
+    expect(fs.existsSync(path.join(process.cwd(), 'public/ascend-logo.png'))).toBe(false);
   });
 });

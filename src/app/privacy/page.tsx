@@ -37,7 +37,7 @@ export default function PrivacyPage() {
           <div className="w-8 h-8 rounded-lg bg-bg-secondary border border-border flex items-center justify-center text-accent">
             <Dumbbell className="w-4 h-4" />
           </div>
-          <span className="text-lg font-black tracking-tight font-mono text-text-primary group-hover:text-accent transition-colors">
+          <span className="text-lg font-black tracking-tight font-mono text-text-primary group-hover:text-accent-text transition-colors">
             ASCEND
           </span>
         </Link>
@@ -120,7 +120,7 @@ export default function PrivacyPage() {
             <li><strong>Opt-In and On-Demand:</strong> Network requests to AI endpoints are executed <em>only</em> when you explicitly initiate an analysis. No background scraping or automated image transmission ever occurs.</li>
             <li><strong>No Direct Identifiers Transmitted:</strong> We never transmit your name, email address, contact details, date of birth, or device identifiers to AI providers. What is sent is the training context the feature needs: for coach features that includes your gender, bodyweight, goal and experience level, recent workouts, personal records, meals summary, limitations or injuries you entered, pain episodes, check-in notes, and — if you have used Form Coach — summary lines from your recent form checks (exercise, date, valid rep counts, joint-angle ranges, tempo, and observation titles; never the video) — and, for users under 18, a flag that the athlete is a minor (never the exact age). For meal scanning it is the photo and any notes you type. Free-tier providers in the chain may retain this submitted content as described above, so do not type sensitive personal information into AI features.</li>
             <li><strong>Server-Side Key Management:</strong> All API credentials are managed exclusively on ASCEND backend servers via secure environment variables. Client-supplied API keys are never accepted or processed, preventing key injection attacks.</li>
-            <li><strong>In-App Content Reporting:</strong> In strict compliance with Google Play Store AI Policies, ASCEND provides an integrated in-app reporting button (flag icon) next to AI outputs in coach chat, meal scanning, barcode results, voice logging, and post-workout summaries. Users can immediately report unsafe, inaccurate, or offensive responses; the report (reason, optional details, and an excerpt of the output) is sent to the developer for safety review through the feedback pipeline described in Section 1, and a copy is kept on your device.</li>
+            <li><strong>In-App Content Reporting:</strong> In strict compliance with Google Play Store AI Policies, ASCEND provides an integrated in-app reporting button (flag icon) next to AI outputs in coach chat, meal scanning, meal text parsing, barcode results, voice logging, and post-workout summaries. Users can immediately report unsafe, inaccurate, or offensive responses; the report (reason, optional details, and an excerpt of the output) is sent to the developer for safety review through the feedback pipeline described in Section 1, and a copy is kept on your device.</li>
           </ul>
         </section>
 
@@ -177,10 +177,10 @@ export default function PrivacyPage() {
             </p>
             <ul className="list-disc list-inside space-y-1.5 pl-1">
               <li><strong>Instant In-App Deletion:</strong> Open <em>Settings &rarr; Account &amp; Privacy &rarr; Delete My Account</em>. This immediately and permanently deletes your Supabase cloud account, all synchronized workout, PR, meal, and biometric records, and wipes all device storage.</li>
-              <li><strong>External Web Deletion Portal:</strong> In compliance with Google Play Data Safety requirements, you can also initiate deletion without having the app installed via our dedicated <Link href="/delete-account" className="text-accent underline font-semibold">Account &amp; Data Deletion Request Page</Link>.</li>
+              <li><strong>External Web Deletion Portal:</strong> In compliance with Google Play Data Safety requirements, you can also initiate deletion without having the app installed via our dedicated <Link href="/delete-account" className="text-accent-text underline font-semibold">Account &amp; Data Deletion Request Page</Link>.</li>
               <li><strong>Erasure Scope:</strong> Wiping or requesting deletion erases your data from ASCEND&apos;s cloud databases and authentication directory immediately. A minimal deletion record (a one-way token identifier) is kept to prevent deletion-request replay; it is anonymized once deletion completes.</li>
               <li><strong>Scope note:</strong> Logs held by third-party AI providers may be retained for up to 30 days under their own policies (see Section 2); ASCEND keeps no copy.</li>
-              <li><strong>Manual Support Inquiries:</strong> Contact our privacy team at <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent underline">{SUPPORT_EMAIL}</a>.</li>
+              <li><strong>Manual Support Inquiries:</strong> Contact our privacy team at <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent-text underline">{SUPPORT_EMAIL}</a>.</li>
             </ul>
           </div>
         </section>
@@ -207,7 +207,7 @@ export default function PrivacyPage() {
               ASCEND is an analytical workout journal and mathematical strength calculator. It is NOT a medical device and does NOT provide medical advice, clinical diagnosis, or rehabilitation prescriptions. Resistance training carries inherent risks of injury. Always consult a licensed healthcare professional before beginning any physical exercise regimen.
             </p>
             <p>
-              For complete details, please read our dedicated <Link href="/disclaimer" className="text-accent underline font-semibold">Medical &amp; Safety Disclaimer</Link>.
+              For complete details, please read our dedicated <Link href="/disclaimer" className="text-accent-text underline font-semibold">Medical &amp; Safety Disclaimer</Link>.
             </p>
           </div>
         </section>
@@ -223,9 +223,9 @@ export default function PrivacyPage() {
               <strong>Retention:</strong> Cloud data is kept only while your account exists — account deletion triggers immediate erasure from all of ASCEND&apos;s own databases and authentication records. Guest Mode data lives in your device&apos;s local storage until you clear site data, reset the app, or delete it yourself. AI provider request logs are retained by the providers only for their standard short abuse-detection windows (typically up to 30 days); ASCEND keeps no copy.
             </p>
             <p>
-              <strong>Who operates ASCEND:</strong> ASCEND is operated by SHIVAM KUMAR (sole proprietorship), Samastipur, Bihar, India. Contact: <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent underline">{SUPPORT_EMAIL}</a>.</p>
+              <strong>Who operates ASCEND:</strong> ASCEND is operated by SHIVAM KUMAR (sole proprietorship), Samastipur, Bihar, India. Contact: <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent-text underline">{SUPPORT_EMAIL}</a>.</p>
             <p>
-              <strong>Your rights:</strong> You can access and export all of your local data at any time via Settings &rarr; Data Vault (JSON backup), correct anything in the app itself, and delete everything via Settings &rarr; Delete Account or the <Link href="/delete-account" className="text-accent underline font-semibold">Account &amp; Data Deletion Request Page</Link>. For access, rectification, portability, or erasure requests you cannot complete yourself, email <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent underline">{SUPPORT_EMAIL}</a> and we will act within 30 days.
+              <strong>Your rights:</strong> You can access and export all of your local data at any time via Settings &rarr; Data Vault (JSON backup), correct anything in the app itself, and delete everything via Settings &rarr; Delete Account or the <Link href="/delete-account" className="text-accent-text underline font-semibold">Account &amp; Data Deletion Request Page</Link>. For access, rectification, portability, or erasure requests you cannot complete yourself, email <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent-text underline">{SUPPORT_EMAIL}</a> and we will act within 30 days.
             </p>
           </div>
         </section>

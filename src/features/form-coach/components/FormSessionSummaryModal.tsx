@@ -424,7 +424,7 @@ export default function FormSessionSummaryModal({
           <button
             type="button"
             onClick={onAnalyzeAnother}
-            className="flex-1 py-3 px-3 rounded-xl border border-border-subtle bg-surface-elevated text-text-secondary font-medium text-xs sm:text-sm hover:bg-surface transition-colors text-center"
+            className="flex-1 py-3 min-h-[44px] px-3 rounded-xl border border-border-subtle bg-surface-elevated text-text-secondary font-medium text-xs sm:text-sm hover:bg-surface transition-colors text-center"
           >
             Another Video
           </button>
@@ -432,14 +432,14 @@ export default function FormSessionSummaryModal({
         <button
           type="button"
           onClick={onClose}
-          className="flex-1 py-3 px-3 rounded-xl border border-border-subtle bg-surface-elevated text-text-secondary font-medium text-xs sm:text-sm hover:bg-surface transition-colors text-center"
+          className="flex-1 py-3 min-h-[44px] px-3 rounded-xl border border-border-subtle bg-surface-elevated text-text-secondary font-medium text-xs sm:text-sm hover:bg-surface transition-colors text-center"
         >
           Close
         </button>
         <button
           type="button"
           onClick={handleSaveToWorkout}
-          className="flex-1 py-3 px-3 rounded-xl bg-accent text-accent-on font-semibold text-xs sm:text-sm flex items-center justify-center space-x-1.5 shadow-lg shadow-accent/20 hover:opacity-95 transition-opacity"
+          className="flex-1 py-3 min-h-[44px] px-3 rounded-xl bg-accent text-accent-on font-semibold text-xs sm:text-sm flex items-center justify-center space-x-1.5 shadow-lg shadow-accent/20 hover:opacity-95 transition-opacity"
         >
           <Save className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
           <span className="truncate">{isSaved ? 'Saved' : 'Save'}</span>

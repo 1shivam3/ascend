@@ -105,13 +105,13 @@ export default function LoginScreen({
         {/* Audit phase 5, task 5.1(l): the approved ASCEND logo mark
             (owner's orange icon, PR #55) sits above the form — the
             sign-in screen previously carried only the text wordmark. */}
-        {/* PERF-12: 128px variants (displayed at 64px) with the
-            original PNG as fallback. */}
+        {/* PERF-12: 128px variants (displayed at 64px). P2-P6: the
+            full-size PNG fallback (72 KB) is gone — WebP + 128px PNG
+            cover every WebView/browser this ships to. */}
         <picture className="block">
           <source srcSet="/ascend-logo-128.webp" type="image/webp" />
-          <source srcSet="/ascend-logo-128.png" type="image/png" />
           <img
-            src="/ascend-logo.png"
+            src="/ascend-logo-128.png"
             alt="ASCEND"
             width={64}
             height={64}

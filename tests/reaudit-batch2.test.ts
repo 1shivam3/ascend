@@ -77,6 +77,7 @@ vi.mock('@/lib/ai-provider', () => ({
     return { data: { reply: routeState.providerReply }, provider: 'groq', model: 'mock-model' };
   },
   AiGlobalCapExceededError: class AiGlobalCapExceededError extends Error {},
+  AiGlobalCapUnavailableError: class AiGlobalCapUnavailableError extends Error {},
 }));
 
 vi.mock('@/lib/server-security', () => {

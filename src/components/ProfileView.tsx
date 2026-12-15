@@ -528,7 +528,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
             <button
               type="button"
               onClick={() => setIsSharePickerOpen(false)}
-              className="w-full py-2.5 rounded-xl bg-bg-secondary text-text-secondary text-sm font-semibold cursor-pointer"
+              className="w-full py-2.5 min-h-[44px] rounded-xl bg-bg-secondary text-text-secondary text-sm font-semibold cursor-pointer"
             >
               {t('common.cancel')}
             </button>
