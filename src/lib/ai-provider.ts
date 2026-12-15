@@ -232,14 +232,20 @@ export function isProviderQuotaOrServerError(message: string): boolean {
 }
 
 /**
- * P3-H3: client-error-class failures — the REQUEST itself is invalid
- * (malformed/oversized input, unprocessable content, safety block),
- * so every later provider/model will reject it the same way.
- * Continuing the chain only burns provider quota and deadline.
+ * P3-H3: client-error-class failures — the REQUEST itself is
+ * definitively invalid (malformed/oversized input), so every
+ * later provider/model will reject it the same way. Continuing
+ * the chain only burns provider quota and deadline.
  * Deliberately NOT included: 401/403 (our key for THAT provider —
  * other providers have different keys), 404 (model decommissioned —
  * the next model may exist), 429/5xx (handled per-provider above),
  * and unparseable model output (another model may answer cleanly).
+ * Batch 17 (chain-stop LOW): safety/content-policy blocks are
+ * NOT chain-stopping either — they are provider-specific
+ * false-positive prone (a Groq safety block on a legitimate meal
+ * photo used to kill the whole chain); the next provider's
+ * classifier may accept the same image. Only definitive
+ * request-invalid evidence stops the chain.
  */
 export function isClientErrorClassFailure(message: string): boolean {
   // Provider/model-specific rejections ("model X does not support
@@ -248,10 +254,23 @@ export function isClientErrorClassFailure(message: string): boolean {
   if (/\b(?:unsupported|not supported|does not support)\b/i.test(message)) {
     return false;
   }
+  // Safety/policy blocks: provider-specific, keep the chain alive
+  // even when they arrive with a 400 status — unless the message
+  // ALSO carries definitive invalid-request evidence.
+  const definitive =
+    /\b(?:invalid[_ ]?(?:image|request|argument)|payload too large)\b/i.test(
+      message,
+    ) || /\((?:413|422)\)/.test(message);
+  if (
+    /\b(?:content[_ ]?policy|safety (?:block|filter)|blocked (?:prompt|content))\b/i.test(
+      message,
+    ) &&
+    !definitive
+  ) {
+    return false;
+  }
   if (/\((?:400|413|422)\)/.test(message)) return true;
-  return /\b(?:invalid[_ ]?(?:image|request|argument)|content[_ ]?policy|safety (?:block|filter)|blocked (?:prompt|content)|payload too large)\b/i.test(
-    message,
-  );
+  return definitive;
 }
 
 /** P3-H3: thrown to stop the whole chain on a client-error failure. */

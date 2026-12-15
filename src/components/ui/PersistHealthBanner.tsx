@@ -91,6 +91,14 @@ export default function PersistHealthBanner() {
   return (
     <div
       role="alert"
+      // P4-C1R (Batch 17): deliberately ABOVE modals (z-119 vs
+      // modal z-50) — a write-block/save-failure warning must not
+      // hide behind a dialog — and inert-exempt like the toast, so
+      // the announcement reaches assistive tech and the dismiss
+      // button stays tappable while a modal is open. (The inert
+      // walk also exempts role="alert" roots; the explicit marker
+      // keeps that contract visible at the surface.)
+      data-inert-exempt="true"
       className="fixed top-0 inset-x-0 z-[119] bg-rose-600 text-white shadow-lg"
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
     >

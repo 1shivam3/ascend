@@ -22,7 +22,9 @@ import type { EquipmentAccess } from './workout-engine';
 import { calculateRecommendedMacroGoals, dietForProteinTarget } from './macros';
 import {
   calorieTargetWriteBlocked,
+  enforceStoredMacroGoals,
   isMinorAge,
+  isMinorOrUnknownAge,
   minorMaintenanceFor,
   MINOR_MAINTENANCE_TOLERANCE_KCAL,
 } from './minor-targets';
@@ -182,8 +184,29 @@ export function applyMacroGoalsAction(
     applied.calorieDelta = applied.calories - applied.maintenanceCalories;
   }
 
-  state.setMacroGoals(applied, 'coach');
-  return { ok: true, receipt: { previous, applied } };
+  // P4-K1S (Batch 17): the receipt reports the store's READ-BACK,
+  // never the requested numbers. For an unknown-age profile with
+  // real stats the store clamps a deficit action to maintenance —
+  // the old receipt claimed the deficit numbers while safe numbers
+  // were stored (dishonest receipt). Gram-only actions are
+  // reconciled by the store the same way, and the receipt shows
+  // the reconciled grams. A null read-back means the write was
+  // blocked outright; say so instead of claiming success.
+  const stored = state.setMacroGoals(applied, 'coach');
+  if (!stored) return { ok: false, stale: false, blocked: 'needs-body-stats' };
+  // Receipt carries the read-back numbers (+ source), not the
+  // store's basis/updatedAt bookkeeping.
+  const {
+    basis: _basis,
+    updatedAt: _updatedAt,
+    inputsSnapshot: _inputsSnapshot,
+    ...appliedReadBack
+  } = stored as MacroGoals & {
+    basis?: unknown;
+    updatedAt?: string;
+    inputsSnapshot?: unknown;
+  };
+  return { ok: true, receipt: { previous, applied: appliedReadBack } };
 }
 
 export type UndoMacroGoalsResult = { ok: true } | { ok: false; stale: true };
@@ -211,6 +234,20 @@ export function undoMacroGoals(receipt: MacroGoalsReceipt): UndoMacroGoalsResult
     receipt.previous.calories !== state.macroGoals?.calories
   ) {
     return { ok: false, stale: true };
+  }
+  // P4-K1S: undo must not reinstate a deficit (or hidden gram
+  // deficit) for a minor/unknown-age profile either — if the
+  // stored-goals enforcement would rewrite the previous target,
+  // refuse rather than claim a restore that did not happen.
+  if (receipt.previous && isMinorOrUnknownAge(state.profile)) {
+    const enforced = enforceStoredMacroGoals(
+      receipt.previous,
+      state.profile,
+      state.trainingProfile?.activityLevel,
+    );
+    if (!macroFieldsEqual(enforced, receipt.previous)) {
+      return { ok: false, stale: true };
+    }
   }
   // Undo restores the previous target WITH its original provenance.
   state.setMacroGoals(

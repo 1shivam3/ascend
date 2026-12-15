@@ -2,7 +2,11 @@ import { FOOD_DB, dietForProteinTarget, type ActivityLevel } from './macros';
 import { formatCalories, formatNumber } from './formatters';
 import type { DietPreference, MacroGoals, MealDayKind } from './types';
 import type { LocalizedSentence } from './coach-i18n';
-import { minorMaintenanceFor, type MinorTargetProfile } from './minor-targets';
+import {
+  minorMaintenanceFor,
+  unknownAgeMaintenanceFor,
+  type MinorTargetProfile,
+} from './minor-targets';
 
 /**
  * Nutrition coach — vegetarian protein guidance, whole-day adaptation,
@@ -110,6 +114,28 @@ export function resolveDietForSuggestions(
   // P3-P3) — suggestion pool and protein target must never disagree
   // about whether the user answered the diet question.
   return dietForProteinTarget(profile);
+}
+
+/**
+ * P4-P1D (Batch 17): should the FuelPrefs card show? First visit:
+ * yes until asked. But users who dismissed it BEFORE the diet
+ * question existed (Batch 15) were never re-asked, so their diet
+ * stayed unknown forever behind a forever-flag. Re-ask exactly
+ * once when the diet is still unanswered (source default/unknown)
+ * and the one-time re-ask has not happened; answering or
+ * dismissing that re-ask settles it for good.
+ */
+export function shouldShowFuelPrefsPrompt(args: {
+  asked: boolean;
+  dietReasked: boolean;
+  profile:
+    | { dietPreference?: DietPreference | null; dietPreferenceSource?: 'user' | 'default' | null }
+    | null
+    | undefined;
+}): boolean {
+  if (!args.asked) return true;
+  if (args.dietReasked) return false;
+  return resolveDietForSuggestions(args.profile) === 'unknown';
 }
 
 function anchorProtein(def: AnchorDef): number {
@@ -285,11 +311,14 @@ export function getDayKindTargets(
   // it must not claim the ×0.7 cut or the +400 buffer either. The
   // numbers returned here stay as computed: the displayed number comes
   // from dayScaledGoals, which applies the clamp; this note is what
-  // MealsPage renders. Profiles the clamp cannot hold (adults, unknown
-  // ages, placeholder stats — where the scaled number genuinely shows)
-  // keep the original notes byte-identical.
+  // MealsPage renders. P4-K1S (Batch 17): unknown-age profiles with
+  // real stats are held at maintenance by dayScaledGoals too, so
+  // their note must not claim the ×0.7 cut either. Profiles the clamp
+  // cannot hold (known-age adults, placeholder stats — where no
+  // target displays at all) keep the original notes byte-identical.
   const minorAtMaintenance =
-    minorMaintenanceFor(profile, profile?.activityLevel) !== null;
+    minorMaintenanceFor(profile, profile?.activityLevel) !== null ||
+    unknownAgeMaintenanceFor(profile, profile?.activityLevel) !== null;
   switch (kind) {
     case 'no_grain_fast':
       return {

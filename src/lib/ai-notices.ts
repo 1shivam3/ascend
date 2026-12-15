@@ -4,8 +4,11 @@
  * The first time a user opens an AI feature, a small banner states
  * plainly what leaves the device for that feature. The "seen" flags
  * live in localStorage only — no account, no server, works offline —
- * and the banner is informational: it never blocks the feature (the
- * scan/chat works identically whether the banner is up or dismissed).
+ * and the banner is informational: it never blocks a feature the
+ * user explicitly invokes (the scan/chat works identically whether
+ * the banner is up or dismissed). The one auto-sending surface,
+ * post-workout take, gates its first fetch on acknowledgement
+ * (P4-M4) because there is no explicit send action to precede.
  *
  * Feature types covered (the ones that send user content to AI
  * providers):
@@ -21,7 +24,13 @@
  *  - 'voice-logger' (P3-G2): audio → device speech service (may be
  *    server-side, P3-G1); transcript → the text chain for parsing.
  *  - 'post-workout-take' (P3-G2): workout summary/context → the
- *    text chain for the coach's take.
+ *    text chain for the coach's take. P4-M4 (Batch 17): the take
+ *    fetch is gated on acknowledging this notice first time —
+ *    it used to auto-fetch on modal open, disclosure after send.
+ *  - 'label-scan' (P4-G2L, Batch 17): nutrition-label photo from
+ *    the barcode scanner's not-in-database path → the same vision
+ *    chain as meal-scan. It was the one AI photo path with no
+ *    banner, while this list claimed coverage of five.
  * Form Coach needs no AI notice: the video is analyzed on-device
  * and never uploaded. Two disclosed exceptions live in the privacy
  * policy (§1/§2) and the Form Coach privacy line, not here: summary
@@ -36,7 +45,8 @@ export type AiFeature =
   | 'coach-chat'
   | 'meal-text'
   | 'voice-logger'
-  | 'post-workout-take';
+  | 'post-workout-take'
+  | 'label-scan';
 
 export const AI_NOTICES_KEY = 'ascend_ai_notices_seen_v1';
 
@@ -77,6 +87,7 @@ const AI_NOTICE_MESSAGE_KEYS: Record<AiFeature, StringKey> = {
   'meal-text': 'aiNotice.mealText',
   'voice-logger': 'aiNotice.voiceLogger',
   'post-workout-take': 'aiNotice.postWorkoutTake',
+  'label-scan': 'aiNotice.labelScan',
 };
 
 /** The disclosure copy for a feature (en + hi via i18n). */

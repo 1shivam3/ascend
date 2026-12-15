@@ -243,7 +243,7 @@ export default function PlateCalculatorModal({
                     key={preset.id}
                     type="button"
                     onClick={() => setBarWeight(presetWeight)}
-                    className={`px-2 py-1 rounded-lg text-xs font-medium transition-colors min-h-[44px] cursor-pointer ${
+                    className={`px-2 py-1 rounded-lg text-xs font-medium transition-colors min-h-[44px] min-w-[44px] cursor-pointer ${
                       isSelected
                         ? 'bg-accent text-accent-on font-bold shadow-xs'
                         : 'bg-bg-card hover:bg-bg-elevated text-text-secondary border border-border/80'

@@ -352,6 +352,18 @@ export function parseHinglishWorkoutVoice(
         /\ba\s+plate(?:\s+and\s+a\s+(quarter|half))?(?:\s*(?:kg|lbs))?\b/gi,
         (_m, frac?: string) => `${bar + 2 * plate * (1 + fracOf(frac))}${slangUnit}`
       )
+      // P4-A6V (Batch 17): bare forms without the article —
+      // "plate and a half" = 1.5 plates/side, "half plate" (also
+      // "a half plate") = 0.5 plates/side. Unit-aware like the
+      // rest of the slang (lbs 135/90, kg 80/40).
+      .replace(
+        /\bplate\s+and\s+a\s+(quarter|half)(?:\s*(?:kg|lbs))?\b/gi,
+        (_m, frac: string) => `${bar + 2 * plate * (1 + fracOf(frac))}${slangUnit}`
+      )
+      .replace(
+        /\b(?:a\s+)?(quarter|half)\s+plate(?:\s*(?:kg|lbs))?\b/gi,
+        (_m, frac: string) => `${bar + 2 * plate * fracOf(frac)}${slangUnit}`
+      )
       .replace(/\b(?:empty|just\s+the)\s+(?:bar|rep)(?:\s*(?:kg|lbs))?\b/gi, `${bar}${slangUnit}`);
   }
 

@@ -57,8 +57,15 @@ export const ARCHIVED_HISTORY_PREV_KEY = 'ascend_archived_history_prev';
 
 /** The list format version stored under ARCHIVED_HISTORY_KEY. */
 export const ARCHIVE_LIST_VERSION = 2;
-/** Generations kept — the same two the two-key rotation kept. */
-const MAX_ARCHIVE_GENERATIONS = 2;
+/**
+ * Generations kept. Batch 17 (archive LOW): raised 2 -> 4 with
+ * per-account retention (appendArchive) — a retry re-archive of
+ * account A used to rotate out account B's only copy. Trade-off:
+ * archives embed photo data URLs, so more generations raise
+ * quota pressure; a failed archive write still fails closed at
+ * the callers, never silently wipes.
+ */
+const MAX_ARCHIVE_GENERATIONS = 4;
 
 export type ArchiveReadResult =
   | {
@@ -179,10 +186,37 @@ export function readArchiveResult(): ArchiveReadResult {
  * Returns false when the write fails; the caller must then NOT
  * clear live state (the archive may be the only copy).
  */
+function archiveAccountId(archive: Record<string, unknown>): string | null {
+  const profile = archive.profile as { id?: unknown } | null | undefined;
+  return profile && typeof profile.id === 'string' ? profile.id : null;
+}
+
 export function appendArchive(archive: Record<string, unknown>): boolean {
   if (!storageAvailable()) return false;
   try {
-    const next = [archive, ...readArchiveGenerations()].slice(0, MAX_ARCHIVE_GENERATIONS);
+    const candidates = [archive, ...readArchiveGenerations()];
+    // Batch 17: retention keeps the NEWEST archive of every
+    // account first, then fills remaining slots with older
+    // generations — re-archiving one account (e.g. a retry after
+    // a failed switch) can never evict another account's only
+    // copy while a duplicate generation exists. Archives with no
+    // profile id are treated as their own account each.
+    const seenAccounts = new Set<string>();
+    const firstPerAccount: Record<string, unknown>[] = [];
+    const olderGenerations: Record<string, unknown>[] = [];
+    candidates.forEach((candidate, index) => {
+      const account = archiveAccountId(candidate) ?? `__anon_${index}`;
+      if (seenAccounts.has(account)) {
+        olderGenerations.push(candidate);
+      } else {
+        seenAccounts.add(account);
+        firstPerAccount.push(candidate);
+      }
+    });
+    const next = [...firstPerAccount, ...olderGenerations].slice(
+      0,
+      MAX_ARCHIVE_GENERATIONS,
+    );
     localStorage.setItem(
       ARCHIVED_HISTORY_KEY,
       JSON.stringify({ version: ARCHIVE_LIST_VERSION, archives: next }),

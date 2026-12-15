@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkGlobalRateLimit, checkRateLimit, RateLimitUnavailableError } from '@/lib/rate-limit';
 import { rateLimitResponse, rateLimitUnavailableResponse, redactSecrets, readTextBodyWithLimit, RequestBodyTooLargeError, malformedJsonBodyResponse } from '@/lib/server-security';
-import { sanitizeFeedbackSubmission } from '@/lib/feedback-sanitize';
+import { classifyAiReport, sanitizeFeedbackSubmission } from '@/lib/feedback-sanitize';
 
 export const runtime = 'nodejs';
 // REL-2 (Batch 8): explicit function duration (short route;
@@ -180,15 +180,32 @@ export async function POST(req: Request) {
     // never reach this claim.
     // P3-G3 (Batch 15): AI safety reports claim a SEPARATE 200/day
     // cap, so feedback spam exhausting the feedback cap cannot
-    // silently swallow GenAI reports (and vice versa). The kind
-    // flag alone is spoofable, so it must agree with the [AI-REPORT]
-    // title the client sends; a spoofer only moves spam between two
-    // equally bounded buckets, and the per-IP burst limit above
-    // still applies to both.
-    const isAiReport =
-      body.kind === 'ai-report' &&
-      typeof title === 'string' &&
-      title.startsWith('[AI-REPORT]');
+    // silently swallow GenAI reports (and vice versa).
+    // Batch 17: classification is structured server-side
+    // (classifyAiReport — kind+category+allowlisted feature/reason
+    // title+message prefix must all agree), and a per-IP sub-cap
+    // bounds bucket draining by shape-mimicking spoofers: one IP
+    // can claim at most 20 of the 200 daily AI-report slots, so
+    // genuine reports from other IPs are not starved by one
+    // flooder. (Distributed mimicry remains possible on an
+    // unauthenticated endpoint — documented, not solved.)
+    const isAiReport = classifyAiReport({
+      kind: body.kind,
+      category,
+      title,
+      message,
+    });
+    if (isAiReport) {
+      const aiPerIp = await checkRateLimit(req, {
+        windowMs: 24 * 60 * 60 * 1000,
+        maxRequests: 20,
+        keyPrefix: 'ai-report-ip',
+        failClosed: true,
+      });
+      if (!aiPerIp.success) {
+        return rateLimitResponse(aiPerIp.resetMs);
+      }
+    }
     const globalCap = await checkGlobalRateLimit({
       windowMs: 24 * 60 * 60 * 1000,
       maxRequests: 200,

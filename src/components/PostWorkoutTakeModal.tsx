@@ -14,6 +14,7 @@ import { formatDuration, getLocalTodayStr, formatVolume } from '@/lib/formatters
 import { CollapsibleDetails } from '@/components/ui/CollapsibleDetails';
 import ReportAIModal from '@/components/ReportAIModal';
 import AiNoticeBanner from '@/components/AiNoticeBanner';
+import { hasSeenAiNotice } from '@/lib/ai-notices';
 import { useTranslation } from '@/lib/i18n';
 import {
   Trophy,
@@ -94,10 +95,31 @@ export default function PostWorkoutTakeModal({
   const [take, setTake] = useState<AIPostWorkoutTake | null>(null);
   const [showReportAI, setShowReportAI] = useState(false);
   const [loading, setLoading] = useState(true);
+  // P4-M4 (Batch 17): this modal auto-fetches the AI take on open,
+  // so first use must acknowledge the disclosure BEFORE anything
+  // is sent. Returning users (notice already seen) fetch as before.
+  const [noticeAcknowledged, setNoticeAcknowledged] = useState<boolean>(() =>
+    hasSeenAiNotice('post-workout-take'),
+  );
   // The engine's reason for the next-session target — shown only on demand.
   const [targetRationale, setTargetRationale] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isOpen && coachEnabled && !noticeAcknowledged) {
+      // P4-M4: disclosure first — no fetch (nothing leaves the
+      // device) until the banner's Got it. The summary above the
+      // banner still renders; only the AI take waits. Re-check
+      // storage in case the notice was acknowledged elsewhere
+      // while this modal stayed mounted.
+      if (hasSeenAiNotice('post-workout-take')) {
+        setNoticeAcknowledged(true);
+        return;
+      }
+      setLoading(false);
+      setTake(null);
+      setTargetRationale(null);
+      return;
+    }
     if (isOpen && !coachEnabled) {
       // UX F-02: Coach off — the summary renders without any take
       // fetch (no AI call, no loading state to resolve).
@@ -184,7 +206,7 @@ export default function PostWorkoutTakeModal({
       };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, coachEnabled]);
+  }, [isOpen, coachEnabled, noticeAcknowledged]);
 
   const userUnit = profile?.unit || 'kg';
   const totalSets = useMemo(() => {
@@ -334,8 +356,14 @@ export default function PostWorkoutTakeModal({
           </div>
         )}
 
-        {/* P3-G2: first-use AI disclosure for the coach's take */}
-        {coachEnabled && <AiNoticeBanner feature="post-workout-take" />}
+        {/* P3-G2 + P4-M4: first-use AI disclosure for the coach's
+            take; acknowledging it releases the gated first fetch. */}
+        {coachEnabled && (
+          <AiNoticeBanner
+            feature="post-workout-take"
+            onAcknowledge={() => setNoticeAcknowledged(true)}
+          />
+        )}
 
         {/* Coach's Take Card — the ONLY coach-conditional section
             (UX F-02): the summary above always renders. */}

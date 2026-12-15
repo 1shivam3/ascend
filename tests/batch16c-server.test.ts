@@ -51,7 +51,15 @@ import { GET as barcodeGet } from '../src/app/api/barcode/route';
 import { imageMagicMatchesMime } from '../src/lib/scan-meal-image';
 import { resetBarcodeCacheForTests, BARCODE_DAILY_UPSTREAM_CAP } from '../src/lib/barcode-cache';
 
-const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('jpeg-body')]);
+// Batch 17: fixture carries a real APP0 + SOF0 header (640x480) —
+// the dimension cap rejects magic-only polyglot headers, and a
+// legit JPEG always has a frame header.
+const JPEG = Buffer.from([
+  0xff, 0xd8,
+  0xff, 0xe0, 0x00, 0x10, ...new Array(14).fill(0),
+  0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0xe0, 0x02, 0x80,
+  ...Buffer.from('jpeg-body'),
+]);
 
 function scanJson(body: unknown, headers: Record<string, string> = {}) {
   return new Request('http://t/api/ai/scan-meal', {

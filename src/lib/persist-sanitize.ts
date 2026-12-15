@@ -489,6 +489,37 @@ export function sanitizeStateSlices(input: Record<string, unknown>): SanitizeRes
         return fixed;
       });
     }
+    if (key === 'prs') {
+      // P4-C2P (Batch 17): PR numerics were shape-only here, so a
+      // crafted backup / synced row carrying a 99,999 kg PR (or
+      // oneRepMax) survived import, rehydrate and user_state adopt
+      // while every set beside it clamped. Same caps as the
+      // create/update boundaries: weightKg/oneRepMax 500 kg,
+      // weightLbs 1102.3, reps 1–100 (addPR's range; junk reps
+      // read as 1, the minimum real record).
+      rows = rows.map((row) => {
+        let out: Record<string, unknown> | null = null;
+        const ensure = () => (out ??= { ...row });
+        const weightKg = clampWeightField(row.weightKg, 'kg');
+        if (weightKg !== row.weightKg) ensure().weightKg = weightKg;
+        if ('weightLbs' in row && row.weightLbs !== undefined) {
+          const weightLbs = clampWeightField(row.weightLbs, 'lbs');
+          if (weightLbs !== row.weightLbs) ensure().weightLbs = weightLbs;
+        }
+        if ('oneRepMax' in row && row.oneRepMax !== undefined) {
+          const oneRepMax = clampWeightField(row.oneRepMax, 'kg');
+          if (oneRepMax !== row.oneRepMax) ensure().oneRepMax = oneRepMax;
+        }
+        const repsRaw = numericField(row.reps);
+        const reps =
+          repsRaw === null
+            ? 1
+            : Math.min(100, Math.max(1, Math.floor(repsRaw)));
+        if (reps !== row.reps) ensure().reps = reps;
+        if (out) repair(key, 1);
+        return out ?? row;
+      });
+    }
     if (rows.length !== value.length || rows.some((r, i) => r !== value[i])) {
       state[key] = rows;
     }
@@ -516,6 +547,25 @@ export function sanitizeStateSlices(input: Record<string, unknown>): SanitizeRes
       state[key] = {};
       report.coercedSlices.push(key);
     }
+  }
+
+  // P4-C2P: prTargets values are kg loads — cap at 500 like
+  // setPRTarget; junk/non-positive entries are dropped.
+  if ('prTargets' in state && isPlainObject(state.prTargets)) {
+    let changed = false;
+    const clean: Record<string, number> = {};
+    for (const [exercise, target] of Object.entries(state.prTargets)) {
+      const n = numericField(target);
+      if (n === null || n <= 0) {
+        changed = true;
+        drop('prTargets', 1);
+        continue;
+      }
+      const capped = Math.min(MAX_SET_WEIGHT_KG, n);
+      if (capped !== target) changed = true;
+      clean[exercise] = capped;
+    }
+    if (changed) state.prTargets = clean;
   }
 
   for (const key of NUMERIC_MAP_SLICES) {

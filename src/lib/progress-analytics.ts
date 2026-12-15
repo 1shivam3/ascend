@@ -19,6 +19,7 @@
  *   instead of displaying 0.
  */
 import { calculateOneRepMax } from './strength-standards';
+import { prComparisonE1RMKg } from './pr-reevaluation';
 import { kgToLbs, lbsToKg } from './units';
 import { normalizeDateToLocalDay, isRealCalendarDay } from './formatters';
 import type { PersonalRecord, Unit } from './types';
@@ -46,15 +47,90 @@ export function prWeightInUnit(
  * A PR's e1RM in the display unit. Stored oneRepMax is kg and, for
  * bodyweight lifts, already includes bodyweight — recomputing from
  * weightKg (added load only) charted unweighted pull-ups at 0.
+ *
+ * P4-A1E (Batch 17): exactness in the user's unit. A tested single
+ * IS its e1RM — deriving it from the rounded stored kg turned a
+ * 225 lbs single into "e1RM: 225.1 lbs", the exact number P3-A1
+ * fixed one line up. So: reps=1 with a set weight reads the set
+ * weight in the display unit (stored lbs verbatim); multi-rep
+ * estimates derive from the display-unit set weight when one is
+ * stored (the Epley factor is unit-linear, so this is the same
+ * estimate without the kg roundtrip). Bodyweight records
+ * (weight 0, oneRepMax carries bodyweight+added) keep the stored
+ * oneRepMax path.
  */
 export function prE1RMInUnit(
   pr: Pick<PersonalRecord, 'weightKg' | 'weightLbs' | 'reps' | 'oneRepMax'>,
   unit: Unit
 ): number {
+  const setWeight = prWeightInUnit(pr, unit);
+  if (setWeight > 0) {
+    if (pr.reps === 1) {
+      // Bodyweight single: stored oneRepMax is the TOTAL
+      // (bodyweight + added) and sits far above the added load —
+      // that total is the e1RM, not the added weight alone.
+      const storedSingle =
+        typeof pr.oneRepMax === 'number' && Number.isFinite(pr.oneRepMax) && pr.oneRepMax > 0
+          ? unit === 'lbs'
+            ? kgToLbs(pr.oneRepMax)
+            : pr.oneRepMax
+          : 0;
+      if (storedSingle > setWeight * 1.1) return round1(storedSingle);
+      return round1(setWeight);
+    }
+    // Multi-rep: only derive from the set weight when it can
+    // represent the whole load. A bodyweight lift's added load
+    // cannot (oneRepMax includes bodyweight) — detectable because
+    // the stored oneRepMax sits far above the added-load estimate.
+    const derived = calculateOneRepMax(setWeight, pr.reps);
+    const storedInUnit =
+      typeof pr.oneRepMax === 'number' && Number.isFinite(pr.oneRepMax) && pr.oneRepMax > 0
+        ? unit === 'lbs'
+          ? kgToLbs(pr.oneRepMax)
+          : pr.oneRepMax
+        : 0;
+    if (storedInUnit === 0 || derived >= storedInUnit * 0.9) {
+      return round1(derived);
+    }
+    return round1(storedInUnit);
+  }
   if (typeof pr.oneRepMax === 'number' && Number.isFinite(pr.oneRepMax) && pr.oneRepMax > 0) {
     return round1(unit === 'lbs' ? kgToLbs(pr.oneRepMax) : pr.oneRepMax);
   }
-  return round1(calculateOneRepMax(prWeightInUnit(pr, unit), pr.reps));
+  return round1(calculateOneRepMax(setWeight, pr.reps));
+}
+
+/**
+ * P4-A2P (Batch 17): the All-Time Record peak. Minting compares
+ * like-for-like, yet the trophy ranked by raw stored oneRepMax —
+ * an estimated 198×2 (211.2) wore the badge over a tested 200×1.
+ * The badge now separates tested from estimated: when a tested
+ * single exists, the best tested single holds the trophy (an
+ * estimate never dethrones a tested record; estimated records
+ * keep their "Estimated 1RM PR" label, and the card header still
+ * shows the raw best e1RM). With no tested single, the peak is
+ * the best like-for-like comparison value (prComparisonE1RMKg,
+ * Epley discontinuity removed). Ties keep list order.
+ */
+export function allTimePeakPR<T extends Pick<PersonalRecord, 'oneRepMax' | 'reps'>>(
+  prs: readonly T[],
+): T | null {
+  let peak: T | null = null;
+  let peakComparison = 0;
+  let testedPeak: T | null = null;
+  let testedBest = 0;
+  for (const pr of prs || []) {
+    const comparison = prComparisonE1RMKg(pr.oneRepMax, pr.reps);
+    if (comparison > peakComparison) {
+      peakComparison = comparison;
+      peak = pr;
+    }
+    if (pr.reps === 1 && comparison > testedBest) {
+      testedBest = comparison;
+      testedPeak = pr;
+    }
+  }
+  return testedPeak ?? peak;
 }
 
 /**

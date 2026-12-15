@@ -980,7 +980,18 @@ export function adaptWorkoutForConstraints(
     // Warmups scale with the ramp they lead to. Logged/skipped sets
     // are immutable (Batch 5a FUNC-11); bodyweight sets (no load)
     // keep their weight and only take the RPE cap.
-    const reduceLoad = (s: WorkoutSet): WorkoutSet => {
+    // P4-A3W (Batch 17): two floors the ~10% rule must respect.
+    // (1) BAR FLOOR: a barbell set at/above the empty bar (20 kg /
+    // 45 lbs) never scales below it — 20 kg warmup → 17.5 kg is
+    // unloadable. A set already below bar weight (technique bar)
+    // is left alone, never raised to the floor. Non-barbell sets
+    // have no bar floor. (2) LIGHT-LOAD FLOOR: the reduction is
+    // capped at 20% (twice the intended ~10%, allowing plate
+    // rounding) — at 2.5 kg / 5 lbs the smallest plate step was a
+    // −50% cut. When no loadable step fits inside the 20% cap,
+    // the load stays and only the RPE cap (plus set trim) adapts:
+    // an honest no-reduction beats a halved accessory load.
+    const reduceLoad = (exerciseName: string) => (s: WorkoutSet): WorkoutSet => {
       if (isLogged(s)) return s;
       const capped = s.rpe === undefined ? s : { ...s, rpe: Math.min(7.5, s.rpe) };
       const w = s.weight;
@@ -988,7 +999,15 @@ export function adaptWorkoutForConstraints(
       const step = s.unit === 'lbs' ? (w < 90 ? 2.5 : 5) : w < 40 ? 1.25 : 2.5;
       let reduced = Math.round((w * 0.9) / step) * step;
       if (reduced >= w) reduced = w - step;
-      if (reduced <= 0) return capped;
+      // Light-load floor: round the 80% floor UP to a loadable step.
+      const lightFloor = Math.ceil((w * 0.8) / step) * step;
+      if (reduced < lightFloor) reduced = lightFloor;
+      // Bar floor for barbell work at/above the empty bar.
+      if (getEquipmentType(exerciseName) === 'barbell') {
+        const bar = s.unit === 'lbs' ? 45 : 20;
+        if (w >= bar && reduced < bar) reduced = bar;
+      }
+      if (reduced <= 0 || reduced >= w) return capped;
       return { ...capped, weight: Math.round(reduced * 100) / 100 };
     };
     let trimmedSets = 0;
@@ -1001,7 +1020,7 @@ export function adaptWorkoutForConstraints(
           trimmedSets++;
         }
       }
-      adapted[i].sets = adapted[i].sets.map(reduceLoad);
+      adapted[i].sets = adapted[i].sets.map(reduceLoad(adapted[i].name));
     }
     changesSummary.push('Low Readiness Adaptation applied (poor sleep / elevated stress)');
     changesSummary.push(`Trimmed ${trimmedSets} secondary set${trimmedSets === 1 ? '' : 's'} to manage fatigue accumulation`);

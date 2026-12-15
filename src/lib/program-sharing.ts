@@ -1,6 +1,7 @@
 // PERF-7: qrcode loads on first QR generation (share modal only),
 // not with every cold start that imports program-sharing.
 import { PlannedWorkout, PlannedExercise } from './types';
+import { clampWorkoutReps, clampWorkoutWeight } from './workout-engine';
 
 export interface DecodedProgram {
   name: string;
@@ -195,14 +196,24 @@ export function decodeProgramFromHash(hashString: string): DecodedProgram | null
     const exercises: PlannedExercise[] = rawExercises.map((item: any) => {
       const sets = parseInt(String(item?.s), 10);
       const reps = parseInt(String(item?.r), 10);
-      const weight = typeof item?.w === 'number' && !isNaN(item.w) ? Math.min(1000, Math.max(0, item.w)) : undefined;
+      const targetUnit = item?.u === 'lbs' ? 'lbs' : 'kg';
+      // P4-C2P (Batch 17): clamp at the import boundary with the
+      // SAME caps persist-sanitize applies (500 kg / 1102.3 lbs
+      // unit-aware, 100 reps) — a share link carrying 1000 kg /
+      // 200 reps used to import verbatim, then silently rewrite
+      // to 500/100 on reload. What the import preview shows is
+      // now exactly what will be stored.
+      const weight =
+        typeof item?.w === 'number' && Number.isFinite(item.w)
+          ? clampWorkoutWeight(item.w, targetUnit)
+          : undefined;
 
       return {
         name: String(item?.n || '').slice(0, 100).trim(),
         targetSets: !isNaN(sets) ? Math.min(30, Math.max(1, sets)) : 3,
-        targetReps: !isNaN(reps) ? Math.min(200, Math.max(1, reps)) : 8,
+        targetReps: !isNaN(reps) ? Math.max(1, clampWorkoutReps(reps)) : 8,
         targetWeight: weight,
-        targetUnit: item?.u === 'lbs' ? 'lbs' : 'kg',
+        targetUnit,
         targetRpe:
           typeof item?.rpe === 'number' && !isNaN(item.rpe)
             ? Math.min(10, Math.max(1, item.rpe))

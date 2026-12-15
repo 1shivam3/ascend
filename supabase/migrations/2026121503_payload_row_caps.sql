@@ -19,12 +19,25 @@
 -- They are generous multiples of legitimate payloads — abuse bounds,
 -- not athlete bounds.
 --
+-- BATCH 17 (P4-H2) TIGHTENING: the Batch 15 caps did not bound
+-- DB-fill even once applied (20,000 workouts x 320 KB ~= 6.4 GB;
+-- meals ~= 3.8 GB; >10 GB/account), planned_workouts.extras and
+-- profiles.goals were uncapped, and the row-cap trigger raced
+-- under concurrent transactions. Now: row caps x per-row byte
+-- caps (text chars x 4 UTF-8 worst case) sum to ~337 MB/account
+-- worst case (arithmetic in payload-caps.ts, pinned by test
+-- under a 500 MB budget); extras + goals are capped; the trigger
+-- takes a per-(table,user) advisory xact lock before counting,
+-- serializing concurrent inserts so the count is exact.
+--
 -- ⚠️  NEVER AUTO-APPLIED. Owner runs manually in the Supabase SQL
 -- Editor AFTER a backup (docs/RELEASE.md §7), same as 2026121501.
--- ORDER: safe before or after 2026121501/2026102701 — objects that
--- do not exist yet (user_state, extras columns, coach tables) are
--- skipped with a NOTICE; re-run this file after those migrations to
--- cap the new objects. Fully idempotent.
+-- ORDER: apply AFTER 2026121501 (docs/RELEASE.md §7 then §9) so
+-- user_state, extras columns and profiles.diet_preference_source
+-- exist and get capped in the same run. (Running it before is
+-- still safe — missing objects skip with a NOTICE — but then it
+-- MUST be re-run after 1501 or the new objects stay uncapped.)
+-- Fully idempotent.
 -- PRE-FLIGHT: aborts the whole transaction if any existing row or
 -- per-user count already exceeds a cap, naming the table — the
 -- owner decides what to trim; nothing is silently grandfathered
@@ -45,15 +58,17 @@ begin
   -- JSONB size caps: (table, column, cap bytes)
   for spec in
     select * from (values
-      ('workouts','exercises',262144), ('workouts','extras',65536),
-      ('meals','foods',131072),
-      ('planned_workouts','exercises',262144),
-      ('personal_records','extras',65536),
-      ('body_metrics','extras',65536),
-      ('custom_barcodes','data',16384),
-      ('coach_blocks','payload',524288),
-      ('weekly_reviews','payload',262144),
-      ('user_state','payload',4194304)
+      ('profiles','goals',4096),
+      ('workouts','exercises',16384), ('workouts','extras',4096),
+      ('meals','foods',16384),
+      ('planned_workouts','exercises',16384),
+      ('planned_workouts','extras',4096),
+      ('personal_records','extras',4096),
+      ('body_metrics','extras',4096),
+      ('custom_barcodes','data',8192),
+      ('coach_blocks','payload',262144),
+      ('weekly_reviews','payload',65536),
+      ('user_state','payload',2097152)
     ) as v(tbl, col, cap)
   loop
     if exists (select 1 from information_schema.columns
@@ -74,15 +89,16 @@ begin
     select * from (values
       ('profiles','name',200), ('profiles','gender',50),
       ('profiles','unit',10), ('profiles','diet_preference',50),
-      ('profiles','user_mode',50), ('profiles','avatar_url',8388608),
+      ('profiles','diet_preference_source',20),
+      ('profiles','user_mode',50), ('profiles','avatar_url',1048576),
       ('personal_records','id',200), ('personal_records','exercise',200),
-      ('personal_records','notes',5000),
-      ('workouts','id',200), ('workouts','name',500),
-      ('workouts','notes',5000),
-      ('meals','id',200), ('meals','name',500),
-      ('body_metrics','id',200), ('body_metrics','notes',5000),
+      ('personal_records','notes',1000),
+      ('workouts','id',200), ('workouts','name',200),
+      ('workouts','notes',1000),
+      ('meals','id',200), ('meals','name',200),
+      ('body_metrics','id',200), ('body_metrics','notes',1000),
       ('daily_habits','id',200),
-      ('planned_workouts','id',200), ('planned_workouts','name',500),
+      ('planned_workouts','id',200), ('planned_workouts','name',200),
       ('custom_barcodes','id',200),
       ('coach_blocks','id',200),
       ('weekly_reviews','id',200),
@@ -107,11 +123,11 @@ begin
   -- Per-user row caps: (table, cap)
   for spec in
     select * from (values
-      ('workouts',20000), ('meals',30000), ('personal_records',5000),
-      ('body_metrics',10000), ('daily_habits',10000),
-      ('planned_workouts',1000), ('custom_barcodes',5000),
-      ('coach_blocks',100), ('weekly_reviews',1000),
-      ('user_state',5), ('sync_tombstones',50000)
+      ('workouts',4000), ('meals',6000), ('personal_records',2000),
+      ('body_metrics',4000), ('daily_habits',4000),
+      ('planned_workouts',200), ('custom_barcodes',1000),
+      ('coach_blocks',5), ('weekly_reviews',200),
+      ('user_state',2), ('sync_tombstones',20000)
     ) as v(tbl, cap)
   loop
     if exists (select 1 from information_schema.tables
@@ -138,26 +154,29 @@ declare
 begin
   for spec in
     select * from (values
-      ('workouts','exercises',262144,'jsonb'), ('workouts','extras',65536,'jsonb'),
-      ('meals','foods',131072,'jsonb'),
-      ('planned_workouts','exercises',262144,'jsonb'),
-      ('personal_records','extras',65536,'jsonb'),
-      ('body_metrics','extras',65536,'jsonb'),
-      ('custom_barcodes','data',16384,'jsonb'),
-      ('coach_blocks','payload',524288,'jsonb'),
-      ('weekly_reviews','payload',262144,'jsonb'),
-      ('user_state','payload',4194304,'jsonb'),
+      ('profiles','goals',4096,'jsonb'),
+      ('workouts','exercises',16384,'jsonb'), ('workouts','extras',4096,'jsonb'),
+      ('meals','foods',16384,'jsonb'),
+      ('planned_workouts','exercises',16384,'jsonb'),
+      ('planned_workouts','extras',4096,'jsonb'),
+      ('personal_records','extras',4096,'jsonb'),
+      ('body_metrics','extras',4096,'jsonb'),
+      ('custom_barcodes','data',8192,'jsonb'),
+      ('coach_blocks','payload',262144,'jsonb'),
+      ('weekly_reviews','payload',65536,'jsonb'),
+      ('user_state','payload',2097152,'jsonb'),
       ('profiles','name',200,'text'), ('profiles','gender',50,'text'),
       ('profiles','unit',10,'text'), ('profiles','diet_preference',50,'text'),
-      ('profiles','user_mode',50,'text'), ('profiles','avatar_url',8388608,'text'),
+      ('profiles','diet_preference_source',20,'text'),
+      ('profiles','user_mode',50,'text'), ('profiles','avatar_url',1048576,'text'),
       ('personal_records','id',200,'text'), ('personal_records','exercise',200,'text'),
-      ('personal_records','notes',5000,'text'),
-      ('workouts','id',200,'text'), ('workouts','name',500,'text'),
-      ('workouts','notes',5000,'text'),
-      ('meals','id',200,'text'), ('meals','name',500,'text'),
-      ('body_metrics','id',200,'text'), ('body_metrics','notes',5000,'text'),
+      ('personal_records','notes',1000,'text'),
+      ('workouts','id',200,'text'), ('workouts','name',200,'text'),
+      ('workouts','notes',1000,'text'),
+      ('meals','id',200,'text'), ('meals','name',200,'text'),
+      ('body_metrics','id',200,'text'), ('body_metrics','notes',1000,'text'),
       ('daily_habits','id',200,'text'),
-      ('planned_workouts','id',200,'text'), ('planned_workouts','name',500,'text'),
+      ('planned_workouts','id',200,'text'), ('planned_workouts','name',200,'text'),
       ('custom_barcodes','id',200,'text'),
       ('coach_blocks','id',200,'text'),
       ('weekly_reviews','id',200,'text'),
@@ -206,6 +225,15 @@ declare
   existing boolean := false;
   row_count bigint;
 begin
+  -- Batch 17 P4-H2: serialize concurrent inserts for the same
+  -- (table, user) so the existence check + count below are exact
+  -- — without this, N parallel transactions each count below the
+  -- cap and all insert (the trigger race). The xact lock releases
+  -- at commit/rollback; a hash collision only over-serializes.
+  perform pg_advisory_xact_lock(
+    hashtext('ascend_row_cap:' || tg_table_name),
+    hashtext(new.user_id::text)
+  );
   if new_json ? 'id' then
     execute format(
       'select exists (select 1 from public.%I where user_id = $1 and id = $2)',
@@ -252,11 +280,11 @@ declare
 begin
   for spec in
     select * from (values
-      ('workouts',20000), ('meals',30000), ('personal_records',5000),
-      ('body_metrics',10000), ('daily_habits',10000),
-      ('planned_workouts',1000), ('custom_barcodes',5000),
-      ('coach_blocks',100), ('weekly_reviews',1000),
-      ('user_state',5), ('sync_tombstones',50000)
+      ('workouts',4000), ('meals',6000), ('personal_records',2000),
+      ('body_metrics',4000), ('daily_habits',4000),
+      ('planned_workouts',200), ('custom_barcodes',1000),
+      ('coach_blocks',5), ('weekly_reviews',200),
+      ('user_state',2), ('sync_tombstones',20000)
     ) as v(tbl, cap)
   loop
     if exists (select 1 from information_schema.tables

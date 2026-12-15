@@ -129,6 +129,12 @@ alter table public.body_metrics     add column if not exists extras jsonb;
 -- ------------------------------------------------------------------------------
 alter table public.profiles add column if not exists date_of_birth date;
 alter table public.profiles add column if not exists user_mode text;
+-- Batch 17 P4-P1S: diet provenance ('user' picked / 'default'
+-- seeded-or-unknown) syncs with diet_preference so a
+-- seeded-default device cannot flip a vegetarian profile to
+-- answered non-vegetarian. Nullable: legacy rows read as
+-- unknown unless the diet is restrictive (client rule).
+alter table public.profiles add column if not exists diet_preference_source text;
 
 -- ------------------------------------------------------------------------------
 -- 4. FUNC-8: USER_STATE SINGLETON DOCUMENT

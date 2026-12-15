@@ -101,6 +101,95 @@ export function wasTelemetryStoppedThisSession(): boolean {
 }
 
 /**
+ * P4-M3C (Batch 17): GA cookies (_ga, _ga_<container>, _gid,
+ * _gat*) survived revoke and the deletion wipe — they are cookies,
+ * not localStorage, so neither path touched them and the
+ * pre-deletion analytics ID was reused on re-opt-in. Expiry must
+ * repeat for every domain/path variant the cookie may have been
+ * set under (host-only, dotted host, each parent domain; root and
+ * each ancestor path of the current page) or the browser keeps
+ * the variant that does not match. Pure string builder so the
+ * variant coverage is unit-testable without a DOM.
+ */
+const GA_COOKIE_NAME = /^(_ga(_.+)?|_gid|_gat(_.+)?)$/;
+
+export function gaCookieClearStrings(
+  cookieHeader: string,
+  hostname: string,
+  pathname: string,
+): string[] {
+  const names = cookieHeader
+    .split(';')
+    .map((part) => part.split('=')[0]?.trim())
+    .filter((name): name is string => Boolean(name) && GA_COOKIE_NAME.test(name));
+  if (names.length === 0) return [];
+
+  const domains: (string | null)[] = [null];
+  const labels = hostname.split('.').filter(Boolean);
+  // Host-only is the null variant; then dotted host + parents.
+  // A bare TLD (last label alone) is never a valid cookie domain.
+  for (let i = 0; i < labels.length - 1; i++) {
+    domains.push(`.${labels.slice(i).join('.')}`);
+    domains.push(labels.slice(i).join('.'));
+  }
+
+  const paths = new Set<string>(['/']);
+  const segments = pathname.split('/').filter(Boolean);
+  for (let i = 1; i <= segments.length; i++) {
+    paths.add(`/${segments.slice(0, i).join('/')}`);
+    paths.add(`/${segments.slice(0, i).join('/')}/`);
+  }
+
+  const out: string[] = [];
+  for (const name of names) {
+    for (const path of paths) {
+      for (const domain of domains) {
+        out.push(
+          `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0; path=${path}` +
+            (domain ? `; domain=${domain}` : ''),
+        );
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Expire every GA cookie visible on this origin. Returns the
+ * cookie names cleared. Guarded: no document (SSR/tests) or a
+ * blocked cookie jar is a no-op, never a throw into consent/wipe.
+ */
+export function clearGaCookies(): string[] {
+  try {
+    if (typeof document === 'undefined') return [];
+    const hostname =
+      typeof window !== 'undefined' ? window.location.hostname : '';
+    const pathname =
+      typeof window !== 'undefined' ? window.location.pathname : '/';
+    const strings = gaCookieClearStrings(document.cookie, hostname, pathname);
+    for (const s of strings) document.cookie = s;
+    return [...new Set(strings.map((s) => s.split('=')[0]))];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * P4-M1R (Batch 17): revoke-before-loader race. TelemetryProvider
+ * renders loaders when consent reads 'accepted', but a revoke can
+ * land before an afterInteractive loader executes — the loader
+ * then initialized Sentry/Clarity/GA with no consent re-check
+ * (GA's disable flag was pre-set, the others were not). Every
+ * loader body now starts with this snippet and bails unless
+ * consent is STILL accepted at execution time.
+ */
+export function telemetryConsentAcceptedSnippet(): string {
+  return `(function(){try{return window.localStorage.getItem(${JSON.stringify(
+    TELEMETRY_CONSENT_KEY,
+  )})==='accepted';}catch(e){return false;}})()`;
+}
+
+/**
  * Stop ALREADY-LOADED telemetry immediately, not at next reload.
  * Unmounting the <Script> tags (TelemetryProvider) does not remove
  * executed loaders, so revocation must also:
@@ -159,6 +248,12 @@ export function stopLoadedTelemetry(): string[] {
       stopped.push('clarity');
     }
   } catch {}
+  // P4-M3C: revoke also expires the GA cookies themselves, so a
+  // later re-opt-in mints a fresh analytics ID instead of
+  // resurrecting the revoked one.
+  if (clearGaCookies().length > 0 && !stopped.includes('ga')) {
+    stopped.push('ga');
+  }
   if (stopped.length > 0) telemetryStoppedThisSession = true;
   return stopped;
 }
@@ -216,4 +311,42 @@ export function scrubbedPageLocation(origin: string, pathname: string): string {
  */
 export function isTelemetryExcludedPath(pathname: string): boolean {
   return pathname === '/delete-account' || pathname.startsWith('/delete-account/');
+}
+
+/**
+ * Batch 17 (Sentry/Clarity/Vercel ?code= LOW): GA already gets a
+ * scrubbed page_location, but Sentry breadcrumbs, Clarity and
+ * Vercel Analytics read the raw URL themselves. On an auth
+ * landing (?code= / #access_token=) telemetry scripts must not
+ * mount until the auth callback has stripped the URL — stripping
+ * it here would break the exchange, so the provider defers.
+ */
+const SENSITIVE_URL_PARAMS = [
+  'code',
+  'access_token',
+  'refresh_token',
+  'token',
+  'error_description',
+] as const;
+
+export function urlHasSensitiveAuthParams(href: string): boolean {
+  try {
+    const url = new URL(href);
+    const fragment = new URLSearchParams(url.hash.replace(/^#/, ''));
+    return SENSITIVE_URL_PARAMS.some(
+      (param) => url.searchParams.has(param) || fragment.has(param),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Scrub query+fragment from a telemetry event URL (beforeSend). */
+export function scrubTelemetryEventUrl(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    return scrubbedPageLocation(url.origin, url.pathname);
+  } catch {
+    return rawUrl.split(/[?#]/)[0];
+  }
 }

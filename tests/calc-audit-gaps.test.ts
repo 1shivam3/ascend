@@ -91,14 +91,14 @@ describe('exact-value pins (pass on current code)', () => {
       .toEqual({ calories: 2711, proteinG: 144, fatG: 75, carbsG: 365,
                  maintenanceCalories: 2465, calorieDelta: 246 });
     // lose: deficit 450 target 2015; P176 F56 C202; exact 2016 delta -449
-    expect(calculateRecommendedMacroGoals(80, 'lose_fat', 'male', 178, 25, 'light'))
+    expect(calculateRecommendedMacroGoals(80, 'lose_fat', 'male', 178, 25, 'light', 'non_vegetarian'))
       .toEqual({ calories: 2016, proteinG: 176, fatG: 56, carbsG: 202,
                  maintenanceCalories: 2465, calorieDelta: -449 });
     const g = calculateRecommendedMacroGoals(80, 'general_fitness', 'male', 178, 25, 'light');
     expect(g.calories).toBe(2464);
     expect(g.calorieDelta).toBe(0);
     // floor: F50/155/30 sedentary maint 1389, target floored 1200; P110 F40 C100
-    const f = calculateRecommendedMacroGoals(50, 'lose_fat', 'female', 155, 30, 'sedentary');
+    const f = calculateRecommendedMacroGoals(50, 'lose_fat', 'female', 155, 30, 'sedentary', 'non_vegetarian');
     expect(f).toEqual({ calories: 1200, proteinG: 110, fatG: 40, carbsG: 100,
                          maintenanceCalories: 1389, calorieDelta: -189 });
   });

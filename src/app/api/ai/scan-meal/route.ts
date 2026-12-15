@@ -11,7 +11,11 @@ import { stampScanConfidence } from '@/lib/scan-confidence';
 import { applyDatabaseMacros } from '@/lib/scan-verification';
 import { HEALTH_CLAIM_PROMPT_RULE, scrubHealthClaims } from '@/lib/health-claims';
 import { stripPromptDelimiters } from '@/lib/prompt-delimiters';
-import { imageMagicMatchesMime } from '@/lib/scan-meal-image';
+import {
+  imageDimensionsWithinCaps,
+  imageMagicMatchesMime,
+  parseImageDimensions,
+} from '@/lib/scan-meal-image';
 
 export const runtime = 'nodejs';
 // REL-2 (Batch 8): explicit function duration. AI provider chain
@@ -39,6 +43,16 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2MB
 const MAX_MULTIPART_BODY_BYTES = MAX_IMAGE_BYTES + 64 * 1024;
 const MAX_BASE64_LENGTH = Math.ceil(MAX_IMAGE_BYTES / 3) * 4; // ~2.67MB chars
 const MAX_JSON_BODY_BYTES = MAX_BASE64_LENGTH + 64 * 1024;
+
+function imageDimensionsResponse() {
+  return NextResponse.json(
+    {
+      error: 'IMAGE_DIMENSIONS_TOO_LARGE',
+      message: 'Image dimensions are too large or unreadable. Please upload a smaller photo.',
+    },
+    { status: 413 }
+  );
+}
 
 function invalidImageResponse() {
   return NextResponse.json(
@@ -171,6 +185,11 @@ export async function POST(req: Request) {
       if (!imageMagicMatchesMime(buffer, mimeType)) {
         return invalidImageResponse();
       }
+      // Batch 17: dimension cap from header bytes (polyglot /
+      // decompression-bomb guard) before quota/provider.
+      if (!imageDimensionsWithinCaps(parseImageDimensions(buffer, mimeType))) {
+        return imageDimensionsResponse();
+      }
       cleanBase64 = buffer.toString('base64');
       userNotes = stripPromptDelimiters(String(formData.get('userNotes') || '')).slice(0, 1000);
       language = formData.get('language') === 'hi' ? 'hi' : 'en';
@@ -236,14 +255,19 @@ export async function POST(req: Request) {
         );
       }
 
-      // P3-H4: decode only the header bytes (first 16 base64 chars
-      // = 12 bytes) and verify they match the declared type.
+      // P3-H4: decode only the header bytes and verify they match
+      // the declared type. Batch 17: decode up to 64 KB so JPEG
+      // frame headers behind large EXIF/APP segments are found
+      // for the dimension cap — still far below the 2 MB image.
       const headerBytes = Buffer.from(
-        cleanBase64.replace(/\s+/g, '').slice(0, 16),
+        cleanBase64.replace(/\s+/g, '').slice(0, 87384),
         'base64'
       );
       if (!imageMagicMatchesMime(headerBytes, mimeType)) {
         return invalidImageResponse();
+      }
+      if (!imageDimensionsWithinCaps(parseImageDimensions(headerBytes, mimeType))) {
+        return imageDimensionsResponse();
       }
 
       userNotes = stripPromptDelimiters(

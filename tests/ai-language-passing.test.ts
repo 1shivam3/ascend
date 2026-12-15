@@ -176,7 +176,7 @@ describe('scan-meal route', () => {
   it('multipart: language hi localizes coachingNote/preparation only', async () => {
     visionResult.current = VISION_RESULT;
     const fd = new FormData();
-    fd.append('image', new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: 'image/jpeg' }), 'meal.jpg');
+    fd.append('image', new Blob([new Uint8Array([0xff,0xd8,0xff,0xe0,0x00,0x10,...new Array(14).fill(0),0xff,0xc0,0x00,0x11,0x08,0x01,0xe0,0x02,0x80])], { type: 'image/jpeg' }), 'meal.jpg');
     fd.append('language', 'hi');
     const res = await scanMealPOST(
       new Request('http://t/api/ai/scan-meal', { method: 'POST', body: fd })
@@ -190,7 +190,7 @@ describe('scan-meal route', () => {
 
   it('JSON branch: language hi is honored; absent stays English', async () => {
     visionResult.current = VISION_RESULT;
-    const imageBase64 = Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0]), Buffer.from('fake-jpeg-bytes')]).toString('base64');
+    const imageBase64 = Buffer.from([0xff,0xd8,0xff,0xe0,0x00,0x10,...new Array(14).fill(0),0xff,0xc0,0x00,0x11,0x08,0x01,0xe0,0x02,0x80,...Buffer.from('jpeg-body')]).toString('base64'); // real APP0+SOF0 header (Batch 17 dimension cap)
     const res = await scanMealPOST(
       jsonReq('http://t/api/ai/scan-meal', { imageBase64, mimeType: 'image/jpeg', language: 'hi' })
     );

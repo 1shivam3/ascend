@@ -22,8 +22,10 @@
  *     60-minute window the sync merge gate uses — sync.ts
  *     SIGN_IN_INTENT_KEY / SIGN_IN_INTENT_MAX_AGE_MS; a test pins the
  *     two definitions equal because sync.ts cannot import this file
- *     without a cycle through native-auth). The intent is NOT
- *     consumed here: the merge gate still needs it after sign-in.
+ *     without a cycle through native-auth). Batch 17: the intent
+ *     IS consumed on a successful exchange (the merge gate is
+ *     state-based since P3-N5 and no longer needs it), so a
+ *     replayed callback cannot ride the same intent twice.
  *
  * FIXED-NEEDS-DEVICE: the native round trip (Custom Tab → deep link
  * → exchange) and the Supabase redirect allowlist need a real phone.
@@ -69,9 +71,56 @@ export function hasFreshSignInIntent(
 
 export type AuthCallbackDecision =
   | 'exchange-code'
+  | 'exchange-failed'
   | 'reject-implicit-tokens'
   | 'reject-no-intent'
   | 'none';
+
+/** Consume the intent (single-flow binding; Batch 17). */
+export function clearSignInIntent(): void {
+  try {
+    if (typeof window === 'undefined') return;
+    localStorage.removeItem(SIGN_IN_INTENT_KEY);
+  } catch {
+    // Best-effort.
+  }
+}
+
+/**
+ * Batch 17 P4-H1E: a refused/failed email link must not die
+ * silently (cross-device open, >1h old, exchange failure were
+ * console.warn only). Record a one-shot notice + broadcast;
+ * ClientApp renders it as a toast with an "Open sign-in"
+ * resend action. Session-scoped: it describes this landing.
+ */
+export const AUTH_LINK_REFUSED_KEY = 'ascend_auth_link_refused';
+export const AUTH_LINK_REFUSED_EVENT = 'ascend:auth-link-refused';
+
+export function notifyAuthLinkRefused(reason: string): void {
+  try {
+    if (typeof window === 'undefined') return;
+    sessionStorage.setItem(
+      AUTH_LINK_REFUSED_KEY,
+      JSON.stringify({ reason, at: Date.now() }),
+    );
+    window.dispatchEvent(
+      new CustomEvent(AUTH_LINK_REFUSED_EVENT, { detail: { reason } }),
+    );
+  } catch {
+    // Best-effort — the console warning remains.
+  }
+}
+
+export function consumeAuthLinkRefusedNotice(): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    const present = sessionStorage.getItem(AUTH_LINK_REFUSED_KEY) !== null;
+    if (present) sessionStorage.removeItem(AUTH_LINK_REFUSED_KEY);
+    return present;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Pure callback verdict. Implicit tokens are rejected outright —
@@ -163,7 +212,10 @@ export async function handleWebAuthCallback(): Promise<AuthCallbackDecision> {
       const { error } = await supabase.auth.exchangeCodeForSession(code);
       if (error) {
         console.warn('[ascend] Web OAuth code exchange failed:', error.message);
+        notifyAuthLinkRefused('exchange-failed');
+        return 'exchange-failed';
       } else {
+        clearSignInIntent();
         // The code is already stripped from the URL, so the sync
         // hook's session-evidence probe (?code= / stored token) may
         // have missed this sign-in depending on effect order. Load
@@ -176,6 +228,11 @@ export async function handleWebAuthCallback(): Promise<AuthCallbackDecision> {
       }
     } else if (decision !== 'none') {
       console.warn(`[ascend] Auth callback refused: ${decision}`);
+      notifyAuthLinkRefused(decision);
+    } else if (hasError) {
+      // Provider returned ?error= (expired link class): same
+      // honest surface, not a silent strip.
+      notifyAuthLinkRefused('provider-error');
     }
     return decision;
   } catch (err) {

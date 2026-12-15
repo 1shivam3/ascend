@@ -78,6 +78,7 @@ import {
   isHintDismissed,
   dismissHint,
   resolveDietForSuggestions,
+  shouldShowFuelPrefsPrompt,
 } from '@/lib/nutrition-coach';
 import { CollapsibleDetails } from '@/components/ui/CollapsibleDetails';
 import DietPreferencePicker from '@/components/DietPreferencePicker';
@@ -260,7 +261,15 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
   // stays fully usable. Once asked (answered or dismissed) it is gone.
   const [showFuelPrefs, setShowFuelPrefs] = useState(() => {
     try {
-      return typeof window !== 'undefined' && window.localStorage.getItem('ascend_fuel_prefs_asked_v1') !== '1';
+      if (typeof window === 'undefined') return false;
+      // P4-P1D: pre-Batch-15 dismissers (asked flag set, diet
+      // never asked) get exactly one re-ask while diet is unknown.
+      return shouldShowFuelPrefsPrompt({
+        asked: window.localStorage.getItem('ascend_fuel_prefs_asked_v1') === '1',
+        dietReasked:
+          window.localStorage.getItem('ascend_fuel_prefs_diet_reasked_v1') === '1',
+        profile,
+      });
     } catch {
       return false;
     }
@@ -268,6 +277,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
   const handleFuelPrefsDone = () => {
     try {
       window.localStorage.setItem('ascend_fuel_prefs_asked_v1', '1');
+      window.localStorage.setItem('ascend_fuel_prefs_diet_reasked_v1', '1');
     } catch {}
     setShowFuelPrefs(false);
   };
@@ -696,6 +706,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
       );
       toast.success(t('toast.myVersionSaved', { name: snapshot.name }), t('toast.titleMyVersion'));
     }
+    warnIfSaveNotPersisted(toast, t); // P4-C4T custom-food save
   };
 
   const handleDeleteCustomSuggestion = async (index: number, result: FoodSearchResult) => {
@@ -1490,7 +1501,9 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
   // Task 1.1: no stored goals + placeholder body stats = no honest
   // target anywhere on this tab (ring, macro cards, Macros sub-tab,
   // suggestions) — the "set your weight" prompt renders instead.
-  const targetsNeedBodyStats = !macroGoals && !hasRealBodyStats(profile);
+  // P4-K1S: stored goals suppressed by minor/unknown-age
+  // enforcement count as no target — prompt for stats.
+  const targetsNeedBodyStats = !effectiveGoals && !hasRealBodyStats(profile);
   // QA-hardening R5: derived targets with missing/defaulted engine
   // inputs are labelled estimates (see TargetEstimateNote).
   const estimateMissing = !macroGoals ? missingTargetInputs(profile) : [];
@@ -1671,12 +1684,14 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
     if (!oneTapGuardRef.current.tryAccept(`copy:${yesterdayDate}:${todayDate}`)) return;
     const copiedCount = copyMealsFromDate(yesterdayDate, todayDate);
     toast.success(copiedCount === 1 ? t('toast.yesterdayCopiedOne', { kcal: Math.round(yesterdayMacros.calories) }) : t('toast.yesterdayCopiedMany', { count: copiedCount, kcal: Math.round(yesterdayMacros.calories) }), t('toast.titleYesterdayCopied'));
+    warnIfSaveNotPersisted(toast, t); // P4-C4T copy-day save
   };
 
   const handleCopySpecificDay = (sourceDate: string) => {
     if (!oneTapGuardRef.current.tryAccept(`copy:${sourceDate}:${todayDate}`)) return;
     const copiedCount = copyMealsFromDate(sourceDate, todayDate);
     toast.success(copiedCount === 1 ? t('toast.mealsCopiedOne', { date: sourceDate }) : t('toast.mealsCopiedMany', { count: copiedCount, date: sourceDate }), t('toast.titleMealsCopied'));
+    warnIfSaveNotPersisted(toast, t); // P4-C4T copy-day save
   };
 
   const groupedMeals = useMemo(() => {
@@ -2067,13 +2082,15 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
 
             {proteinFeasibility?.demanding && (
               <p className="text-xs text-text-muted text-center leading-relaxed px-2 pt-2">
-                {t('meals.proteinFeasibilityNote', {
-                  diet: t(({
-                    vegetarian: 'settings.dietVegetarian',
-                    eggitarian: 'settings.dietEggetarian',
-                    vegan: 'settings.dietVegan',
-                  } as Record<string, StringKey>)[proteinDiet] ?? 'settings.dietVegetarian'),
-                })}
+                {/* P4-P3V: diet-specific suggestion copy — the old
+                    single string suggested whey+paneer to vegans. */}
+                {t(({
+                  vegetarian: 'meals.proteinFeasibilityNoteVegetarian',
+                  eggitarian: 'meals.proteinFeasibilityNoteEggitarian',
+                  vegan: 'meals.proteinFeasibilityNoteVegan',
+                  unknown: 'meals.proteinFeasibilityNoteUnknown',
+                } as Record<string, StringKey>)[proteinDiet] ??
+                  'meals.proteinFeasibilityNoteUnknown')}
               </p>
             )}
 
@@ -4166,7 +4183,8 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   <div>
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('meals.toolsMacroTargets')}</h4>
                     <p className="text-xs text-text-muted">
-                      {macroGoals ? `${formatCalories(macroGoals.calories)} • ${macroGoals.proteinG}g P` : t('meals.toolsAutoCalc')}
+                      {/* P4-K1S: enforced effective goals, never raw stored */}
+                      {effectiveGoals ? `${formatCalories(effectiveGoals.calories)} • ${effectiveGoals.proteinG}g P` : t('meals.toolsAutoCalc')}
                     </p>
                   </div>
                 </div>

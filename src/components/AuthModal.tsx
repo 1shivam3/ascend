@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/Button';
 import { useAppNavigation } from '@/lib/navigation';
 import { useTranslation } from '@/lib/i18n';
 import { useStore } from '@/lib/store';
-import { hasRetainedHistory } from '@/lib/history-fork';
 import { shouldOfferMergeChoice, validateAuthForm, type AuthFormMode } from '@/lib/auth-flow';
 import { writeSignInIntent } from '@/lib/auth-callback';
 import ForgotPasswordModal from '@/components/onboarding/ForgotPasswordModal';
@@ -123,7 +122,14 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
         toast.error(t('auth.signInFailed'), t('auth.loginFailed'));
         return;
       }
-      const localHasData = hasRetainedHistory(useStore.getState());
+      // Batch 17 P4-N1G: habit slices count as device data (a
+      // habit-only guest gets the merge choice). Dynamic import:
+      // the engine is already loaded by sign-in; a static import
+      // would pull it into the guest bundle (PERF-4).
+      const { localDeviceHasMergeableData } = await import('@/lib/supabase/sync');
+      const localHasData = localDeviceHasMergeableData(
+        useStore.getState() as unknown as Record<string, any>,
+      );
       const cloudHasData = await accountHasCloudData(res.user.id);
       setLoading(false);
       if (shouldOfferMergeChoice(localHasData, cloudHasData)) {

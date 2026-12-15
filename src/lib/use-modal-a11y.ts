@@ -213,6 +213,16 @@ export function resolveDialogLabelledBy(
  * Subtrees marked `data-inert-exempt="true"` are skipped: the toast
  * live region must keep announcing (and its Undo button must stay
  * tappable, z-100 above modals) while a modal is open.
+ *
+ * P4-I3R/C1R (Batch 17): live-region roots are exempt the same
+ * way — aria-live="polite"/"assertive" plus the implicit live
+ * roles (alert/status/log). Inerting them silenced the rest-timer
+ * "ready" announcement and the offline banner whenever any modal
+ * was open, and left the persist-health banner (role="alert",
+ * z-119 above modals) painted over the modal with a dead dismiss.
+ * The walk DESCENDS toward exempt descendants instead of inerting
+ * their ancestors wholesale, so the rest of the background —
+ * including siblings of the live region — stays locked.
  */
 export type InertibleElement = {
   tagName?: string;
@@ -277,6 +287,20 @@ function releaseOne(el: InertibleElement): void {
   }
 }
 
+/** Live-region root: explicit aria-live or an implicit live role. */
+function isLiveRegionRoot(el: InertibleElement): boolean {
+  const live = el.getAttribute?.('aria-live');
+  if (live === 'polite' || live === 'assertive') return true;
+  const role = el.getAttribute?.('role');
+  return role === 'alert' || role === 'status' || role === 'log';
+}
+
+function isInertExempt(el: InertibleElement): boolean {
+  return (
+    el.getAttribute?.('data-inert-exempt') === 'true' || isLiveRegionRoot(el)
+  );
+}
+
 /**
  * Inert the modal's background; returns the release function.
  * No-ops (returns a no-op release) for detached/non-DOM containers,
@@ -288,6 +312,46 @@ export function applyModalBackgroundInert(
   if (!container || !container.parentElement) return () => {};
   const body = container.ownerDocument?.body ?? null;
   const touched: InertibleElement[] = [];
+
+  // P4-I3R: does this subtree contain an exempt (live-region /
+  // toast) descendant? Memoized per apply — the walk asks at
+  // every level on the path down to each live region.
+  const exemptMemo = new Map<InertibleElement, boolean>();
+  const containsExempt = (el: InertibleElement): boolean => {
+    const cached = exemptMemo.get(el);
+    if (cached !== undefined) return cached;
+    exemptMemo.set(el, false); // cycle guard for fake DOMs
+    let found = false;
+    const children = el.children;
+    if (children) {
+      for (let i = 0; i < children.length && !found; i++) {
+        const child = children[i];
+        if (!child) continue;
+        if (child.tagName && INERT_SKIP_TAGS.has(child.tagName)) continue;
+        found = isInertExempt(child) || containsExempt(child);
+      }
+    }
+    exemptMemo.set(el, found);
+    return found;
+  };
+
+  const inertSubtree = (el: InertibleElement): void => {
+    if (el.tagName && INERT_SKIP_TAGS.has(el.tagName)) return;
+    if (isInertExempt(el)) return;
+    if (el.children && el.children.length > 0 && containsExempt(el)) {
+      // Descend: inert everything around the live region(s),
+      // never an ancestor of one (aria-hidden there would
+      // silence the announcement this exemption exists to keep).
+      for (let i = 0; i < el.children.length; i++) {
+        const child = el.children[i];
+        if (child) inertSubtree(child);
+      }
+      return;
+    }
+    inertOne(el);
+    touched.push(el);
+  };
+
   let node: InertibleElement = container;
   while (node.parentElement && node !== body) {
     const parent = node.parentElement;
@@ -296,10 +360,7 @@ export function applyModalBackgroundInert(
       for (let i = 0; i < siblings.length; i++) {
         const sibling = siblings[i];
         if (!sibling || sibling === node) continue;
-        if (sibling.tagName && INERT_SKIP_TAGS.has(sibling.tagName)) continue;
-        if (sibling.getAttribute?.('data-inert-exempt') === 'true') continue;
-        inertOne(sibling);
-        touched.push(sibling);
+        inertSubtree(sibling);
       }
     }
     node = parent;

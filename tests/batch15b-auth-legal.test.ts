@@ -226,8 +226,14 @@ describe('P3-G2 AI disclosure surfaces', () => {
     expect(read('src/components/VoiceWorkoutLoggerModal.tsx')).toContain(
       '<AiNoticeBanner feature="voice-logger" />',
     );
+    // P4-M4 (Batch 17): banner now also carries the acknowledgement
+    // that releases the gated first fetch — pin updated to the new
+    // mechanism, banner-mount assertion unchanged in strength.
     expect(read('src/components/PostWorkoutTakeModal.tsx')).toContain(
-      '<AiNoticeBanner feature="post-workout-take" />',
+      'feature="post-workout-take"',
+    );
+    expect(read('src/components/PostWorkoutTakeModal.tsx')).toContain(
+      'onAcknowledge={() => setNoticeAcknowledged(true)}',
     );
   });
 
@@ -265,7 +271,9 @@ describe('P3-G3 honest AI reports', () => {
     const src = read('src/app/api/feedback/route.ts');
     expect(src).toContain("'ai-report-global'");
     expect(src).toContain("'user-feedback-global'");
-    expect(src).toContain("body.kind === 'ai-report'");
+    // Batch 17 pin update: classification moved to structured
+    // server-side classifyAiReport (kind alone was spoofable).
+    expect(src).toContain('classifyAiReport({');
   });
 });
 
@@ -285,7 +293,10 @@ describe('P3-H3 AI global cap', () => {
     expect(isClientErrorClassFailure('Groq m error (400): invalid image')).toBe(true);
     expect(isClientErrorClassFailure('OpenRouter m error (413): too large')).toBe(true);
     expect(isClientErrorClassFailure('Gemini error (422): bad')).toBe(true);
-    expect(isClientErrorClassFailure('blocked prompt: safety')).toBe(true);
+    // Batch 17 pin update: safety blocks are provider-specific
+    // false positives — they no longer stop the chain (the next
+    // provider may accept the same legitimate scan).
+    expect(isClientErrorClassFailure('blocked prompt: safety')).toBe(false);
     expect(isClientErrorClassFailure('Groq m error (401): bad key')).toBe(false);
     expect(isClientErrorClassFailure('Gemini m error (404): model gone')).toBe(false);
     expect(isClientErrorClassFailure('Groq m error (429): quota')).toBe(false);

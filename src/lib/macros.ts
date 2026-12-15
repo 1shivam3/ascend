@@ -1706,9 +1706,12 @@ export function calculateMaintenanceCalories(
  * is a supplement-and-paneer-every-day target most vegetarians will
  * not hit, and an unhit target teaches ignoring targets. The cap is
  * an ADHERENCE cap, not a physiology ceiling — manual targets are
- * never touched, and non-vegetarian/unknown diets keep the full
- * table. 'unknown' (diet never answered, P3-P1 provenance) is NOT
- * capped: we do not assume a restriction the user never stated.
+ * never touched, and non-vegetarian diets keep the full table.
+ * P4-P3V (Batch 17): 'unknown' (diet never answered, P3-P1
+ * provenance) is capped like vegan (1.8) until answered — the
+ * suggestion pool for unknown is plant-only, so prescribing
+ * 2.2 g/kg paired an unreachable target with vegan anchors.
+ * Answering the diet question lifts it to that diet's cap.
  */
 export type ProteinDiet = DietPreference | 'unknown';
 
@@ -1717,7 +1720,7 @@ export const PROTEIN_CAP_PER_KG: Record<ProteinDiet, number> = {
   eggitarian: 2.0,
   vegan: 1.8,
   non_vegetarian: 2.2,
-  unknown: 2.2,
+  unknown: 1.8,
 };
 
 export interface ProteinFeasibility {
@@ -1742,7 +1745,10 @@ export function assessProteinFeasibility(
     requestedPerKg,
     prescribedPerKg,
     capped: prescribedPerKg < requestedPerKg,
-    demanding: prescribedPerKg >= 1.8 && diet !== 'non_vegetarian' && diet !== 'unknown',
+    // P4-P3V: unknown at the 1.8 cap is demanding too — the note
+    // (plant sources + answer-the-diet-question) is how the user
+    // learns why the target sits there.
+    demanding: prescribedPerKg >= 1.8 && diet !== 'non_vegetarian',
   };
 }
 

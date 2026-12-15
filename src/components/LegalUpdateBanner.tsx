@@ -10,7 +10,8 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FileText, X } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n';
-import { LEGAL_VERSION } from '@/lib/legal';
+import { LEGAL_VERSION, legalPageHref } from '@/lib/legal';
+import { API_BASE_URL } from '@/lib/api-client';
 import {
   hasExistingLocalData,
   readLegalAck,
@@ -61,8 +62,12 @@ export default function LegalUpdateBanner() {
         </div>
         <p className="text-xs text-text-secondary leading-relaxed">{t('legalUpdate.body')}</p>
         <div className="flex items-center gap-2 pt-1">
+          {/* P4-G4L: absolute production URL on native (bundled
+              shell has no /privacy route), relative on web. */}
           <Link
-            href="/privacy"
+            href={legalPageHref('/privacy', API_BASE_URL)}
+            target="_blank"
+            rel="noopener noreferrer"
             onClick={dismiss}
             className="flex-1 py-2 px-3 rounded-xl bg-accent text-accent-on text-xs font-semibold text-center"
           >

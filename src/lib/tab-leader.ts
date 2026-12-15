@@ -99,9 +99,11 @@ type PresenceMessage =
  * before anything can flush it as leader. Registered from
  * store.ts (this module cannot import the store — cycle).
  */
-let promotionHandler: (() => void) | null = null;
+let promotionHandler: (() => void | Promise<void>) | null = null;
 
-export function setTabPromotionHandler(handler: (() => void) | null): void {
+export function setTabPromotionHandler(
+  handler: (() => void | Promise<void>) | null,
+): void {
   promotionHandler = handler;
 }
 
@@ -114,6 +116,15 @@ export class TabLeaderGuard {
   private channel: BroadcastChannelLike | null = null;
   private listeners = new Set<() => void>();
   private started = false;
+  /**
+   * Batch 17 (follower LOW): true while a promotion rehydrate is
+   * in flight. Rehydrate is async — a same-tick edit after
+   * takeover used to write stale in-memory state before the
+   * rehydrate landed. While pending, shouldSuppressWrites()
+   * stays true, so persist/sync/stamp writers all hold off
+   * until the disk state is in.
+   */
+  private promotionPending = false;
 
   constructor(deps: TabLeaderDeps) {
     this.deps = deps;
@@ -130,7 +141,15 @@ export class TabLeaderGuard {
 
   /** True when this tab should suppress persist writes + sync pushes. */
   shouldSuppressWrites(): boolean {
-    return this.started && !this.leader && this.otherPresent;
+    return (
+      this.promotionPending ||
+      (this.started && !this.leader && this.otherPresent)
+    );
+  }
+
+  /** True while a promotion rehydrate is still in flight. */
+  isPromotionPending(): boolean {
+    return this.promotionPending;
   }
 
   /**
@@ -246,7 +265,19 @@ export class TabLeaderGuard {
   /** P3-N2: follower→leader transition — rehydrate before writing. */
   private notifyPromotion(): void {
     try {
-      promotionHandler?.();
+      const result = promotionHandler?.();
+      if (result && typeof result.then === 'function') {
+        this.promotionPending = true;
+        const done = () => {
+          this.promotionPending = false;
+          this.listeners.forEach((cb) => {
+            try {
+              cb();
+            } catch {}
+          });
+        };
+        void result.then(done, done);
+      }
     } catch {
       // The handler must never break leadership transitions.
     }

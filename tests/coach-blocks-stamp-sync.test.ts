@@ -219,13 +219,15 @@ describe('coach-blocks sync meta persistence', () => {
       remoteStamp: T1,
       localEditedAt: null,
     });
-    expect(localStorage.getItem(COACH_BLOCKS_SYNC_META_KEY)).toContain('sig-1');
+    // Batch 17: guest meta under :guest; legacy bare key never written/adopted.
+    expect(localStorage.getItem(`${COACH_BLOCKS_SYNC_META_KEY}:guest`)).toContain('sig-1');
+    expect(localStorage.getItem(COACH_BLOCKS_SYNC_META_KEY)).toBeNull();
   });
 
   it('a malformed baseline reads as null (fails safe to keep-local)', () => {
-    localStorage.setItem(COACH_BLOCKS_SYNC_META_KEY, '{not json');
+    localStorage.setItem(`${COACH_BLOCKS_SYNC_META_KEY}:guest`, '{not json');
     expect(readCoachBlocksSyncMeta()).toBeNull();
-    localStorage.setItem(COACH_BLOCKS_SYNC_META_KEY, JSON.stringify({ nope: 1 }));
+    localStorage.setItem(`${COACH_BLOCKS_SYNC_META_KEY}:guest`, JSON.stringify({ nope: 1 }));
     expect(readCoachBlocksSyncMeta()).toBeNull();
   });
 

@@ -256,3 +256,36 @@ rollback by SQL is impossible — restore from the backup instead.
    with the production token — confirm the schedule exists and its
    cadence; a total-failure dispatch run now returns 502 so QStash
    retries instead of recording success.
+
+## 9. Payload/row caps migration (owner runs — P3-H2/P4-H2)
+
+`supabase/migrations/2026121503_payload_row_caps.sql` adds size
+CHECKs on every user-writable JSONB/TEXT column and per-user
+row-cap triggers, bounding one account to ~337 MB worst case
+(arithmetic in `src/lib/payload-caps.ts`). Until it runs, one
+free account can fill the shared database via PostgREST.
+**No automation runs this.**
+
+Apply order: **after §7 (2026121501)** — 1503 caps objects 1501
+creates (`user_state`, `extras` columns,
+`profiles.diet_preference_source`); running 1503 first is safe
+but leaves those uncapped until a re-run.
+
+1. Confirm §7 (1501) has been applied and its post-check passed.
+2. Take a database backup (Supabase Dashboard → Database →
+   Backups; confirm a restore point exists).
+3. Open the migration file, read it, paste it into the Supabase
+   SQL Editor, run it. It is one transaction; the pre-flight
+   aborts (naming the table) if any existing row or per-user
+   count already exceeds a cap — trim or raise that cap in
+   `payload-caps.ts` + the SQL together, never silently.
+4. Run the post-check queries at the bottom of the file; confirm
+   `cap_*_size` constraints and `trg_*_row_cap` triggers exist
+   for every table, including `user_state`.
+5. Sign in, log a workout + meal, confirm sync still succeeds
+   (edits to existing rows are never blocked by the row caps).
+
+Rollback file:
+`supabase/migrations/rollbacks/2026121503_payload_row_caps_rollback.sql`
+— lossless (drops only constraints/triggers/function/indexes),
+but the DB-fill exposure returns until re-applied.

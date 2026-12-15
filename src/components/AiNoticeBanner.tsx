@@ -19,7 +19,15 @@ import {
   type AiFeature,
 } from '@/lib/ai-notices';
 
-export default function AiNoticeBanner({ feature }: { feature: AiFeature }) {
+export default function AiNoticeBanner({
+  feature,
+  onAcknowledge,
+}: {
+  feature: AiFeature;
+  /** P4-M4: surfaces that auto-send (post-workout take) gate
+   *  their first send on this acknowledgement. */
+  onAcknowledge?: () => void;
+}) {
   const { t } = useTranslation();
   // Start hidden and reveal after mount if unseen — localStorage is
   // client-only, and this avoids any SSR/hydration mismatch.
@@ -40,6 +48,7 @@ export default function AiNoticeBanner({ feature }: { feature: AiFeature }) {
         onClick={() => {
           markAiNoticeSeen(feature);
           setVisible(false);
+          onAcknowledge?.();
         }}
         className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-bg-secondary border border-border text-xs font-bold text-text-primary min-h-[44px] cursor-pointer"
       >

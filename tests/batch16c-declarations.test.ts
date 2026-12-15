@@ -38,7 +38,10 @@ describe('P3-H6 GA token scrub + delete-account exclusion', () => {
     expect(src).toContain('isTelemetryExcludedPath(window.location.pathname)');
     expect(src).toContain('scrubbedPageLocation(window.location.origin, window.location.pathname)');
     expect(src).toContain('page_location:');
-    expect(src).not.toContain('location.href');
+    // Batch 17: href is read ONLY to detect sensitive auth params and
+    // withhold telemetry scripts until stripped — never sent anywhere.
+    expect(src).toContain('urlHasSensitiveAuthParams(window.location.href)');
+    expect(src.match(/location\.href/g)).toHaveLength(2); // both detection-only (initial + poll)
     expect(src).not.toContain('location.search');
     expect(src).not.toContain('location.hash');
   });
@@ -47,7 +50,10 @@ describe('P3-H6 GA token scrub + delete-account exclusion', () => {
 describe('P3-G4 declaration mismatches', () => {
   it('Vercel Analytics gated off native; native CSP has no vercel insights hosts', () => {
     const provider = read('src/components/TelemetryProvider.tsx');
-    expect(provider).toContain('{isAccepted && !isNativeApp() && <Analytics />}');
+    // Batch 17: Analytics gained a beforeSend URL scrub (multiline).
+    expect(provider).toContain('{isAccepted && !isNativeApp() && (');
+    expect(provider).toContain('beforeSend={(event) => ({');
+    expect(provider).toContain('url: scrubTelemetryEventUrl(event.url)');
     const csp = buildNativeCsp({
       supabaseUrl: 'https://proj123.supabase.co',
       apiBaseUrl: 'https://ascendtonext.vercel.app',

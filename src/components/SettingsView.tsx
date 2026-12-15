@@ -810,7 +810,9 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                 {themeMode !== 'system' ? (themeMode === 'dark' ? t('settings.themeDark') : t('settings.themeLight')) : t('settings.systemDefault')}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-bg-secondary border border-border">
+            {/* P4-I4S: auto-fit rem-floor grid like P3-I4 — 3 cols
+                normally, collapses instead of crushing at large text */}
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6rem),1fr))] gap-1.5 p-1 rounded-xl bg-bg-secondary border border-border [&>*]:min-w-0">
               <button
                 type="button"
                 onClick={() => setThemeMode('light')}
@@ -1522,7 +1524,11 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                     </p>
                     {item.link && (
                       <a
-                        href={item.link.href}
+                        // P4-G4L: absolute production URL on native,
+                        // relative on web — same as the legal rows.
+                        href={legalPageHref(item.link.href, API_BASE_URL)}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className="inline-block mt-1.5 text-xs font-bold text-accent-text underline"
                       >
                         {t(item.link.label)}

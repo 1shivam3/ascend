@@ -312,3 +312,40 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | P3-H6 | LOW | 16 | FIXED-VERIFIED | GA page_location origin+pathname only; telemetry+consent banner never mount on /delete-account. tests/batch16c. |
 | P3-G4 | LOW | 16 | FIXED-NEEDS-DEVICE | Vercel Analytics web-only (gated off native, removed from Android Data Safety, privacy scoped); feedback name/email copy corrected; Settings legal links absolute production URL in native shell; LEGAL 2.17. tests/batch16c. Native link opening UNVERIFIED. |
 | P3-G5 | LOW | 16 | FIXED-VERIFIED | IARC guidance honest: UGC/interaction Yes, expect Teen/PEGI12, accept rating, never re-answer to chase lower. PLAY_STORE_COMPLIANCE. Owner completes at submission. |
+| P4-H2R | MEDIUM | 17 | FIXED-NEEDS-MIGRATION | Caps tightened: worst case ~337MB/account (worstCaseAccountBytes pinned <500MB); planned_workouts.extras + profiles.goals capped; trigger pg_advisory_xact_lock per (table,user); RELEASE.md S9 runbook (after 1501, backup, pre-flight, rollback). Migration 2026121503 edited, NOT applied. tests/batch17a. |
+| P4-N1G | MEDIUM | 17 | FIXED-VERIFIED | Guest/no-baseline merge: habit slices count for merge choice; no-baseline unstamped local vs stamped cloud = cloud wins (discard recorded), stamped guest edits LWW; guest slice-stamping once engine loads. tests/batch17a. |
+| P4-N1C | MEDIUM | 17 | FIXED-VERIFIED | Concurrent push CAS-ish: updated_at re-read before upsert (user_state+coach_blocks), changed = re-merge bounded 3, never blind overwrite. Residual re-read-to-upsert window documented; true CAS needs server conditional update. tests/batch17a. |
+| P4-K1S | MEDIUM | 17 | FIXED-VERIFIED | Stored deficit goals enforced on setProfile age/DOB edit, backup import, rehydrate, sync pull/push-merge, display backstop; younger of age/DOB governs; placeholder = blocked null. tests/batch17b. |
+| P4-G2L | MEDIUM | 17 | FIXED-VERIFIED | Barcode label-scan AiNoticeBanner before photo send; ai-notices coverage = six surfaces; labelScan copy en/hi. tests/batch17c. |
+| P4-C2P | MEDIUM | 17 | FIXED-VERIFIED | addPR/insertPRAt/CSV/sanitize/setPRTarget/share-link/custom-food caps aligned (500kg/1102.3lb/100 reps); 99,999kg PR poison closed. tests/batch17b. |
+| P4-M2A | MEDIUM | 17 | FIXED-VERIFIED | Archive-restore restores coachChat+formCoachSessions+aiReports sanitized via restoreBackupSideData; in-memory chat synced. tests/batch17c. |
+| P4-P1S | MEDIUM | 17 | FIXED-VERIFIED | dietPreferenceSource syncs with diet (1501 column added, unapplied); pull applies together; legacy non-veg/no-source = unknown, restrictive = user. tests/batch17a. |
+| P4-P3V | MEDIUM | 17 | FIXED-VERIFIED | Feasibility note diet-specific keys en/hi; vegan/unknown soya/tofu/dal only, no whey/paneer/eggs. tests/batch17b. |
+| P4-A3W | MEDIUM | 17 | FIXED-VERIFIED | Adapt barbell floor 20kg/45lb (below-bar never raised); reduction capped 20% loadable-rounded, light loads not -50%. tests/batch17b. |
+| P4-N1X | MEDIUM | 17 | FIXED-VERIFIED | Same-slice LWW discards recorded to conflict log + dismissible SyncErrorBanner notice en/hi. tests/batch17a. |
+| P4-H1E | MEDIUM | 17 | FIXED-VERIFIED | Refused/expired PKCE link surfaces one-shot toast en/hi + Open sign-in resend path; intent consumed on success. Native round trip UNVERIFIED. tests/batch17a. |
+| P4-A1E | LOW | 17 | FIXED-VERIFIED | e1RM display derives in unit from stored lbs (225 not 225.1). tests/batch17b. |
+| P4-A2T | LOW | 17 | FIXED-VERIFIED | All-Time peak like-for-like: tested single holds trophy over estimated. tests/batch17b. |
+| P4-R3 | LOW | 17 | FIXED-VERIFIED | Hindi FuelPrefs title/hint distinct. tests/batch17b. |
+| P4-P1L | LOW | 17 | FIXED-VERIFIED | Diet re-ask once for pre-15 dismissers; unknown-diet protein cap 1.8 vegan-safe; summary not-asked copy en/hi. tests/batch17b. |
+| P4-M2E | LOW | 17 | FIXED-VERIFIED | Explicit empty coachChat/formCoach/aiReports in export; restore replaces when present; export scope copy exact (archived generations excluded, stated). tests/batch17c. |
+| P4-M3C | LOW | 17 | FIXED-VERIFIED | _ga/_gid/_gat cookies cleared on revoke + deletion wipe, domain/path variants. tests/batch17c. |
+| P4-G2P | LOW | 17 | FIXED-VERIFIED | Post-workout take first fetch gated on notice acknowledgement. tests/batch17c. |
+| P4-M1R | LOW | 17 | FIXED-VERIFIED | GA/Clarity/Sentry loaders re-check consent at execution; guarded inline injection. Real-browser smoke UNVERIFIED. tests/batch17c. |
+| P4-I3L | LOW | 17 | FIXED-NEEDS-DEVICE | Inert walk exempts aria-live/alert/status/log, descends to exempt descendants. TalkBack UNVERIFIED. tests/batch17c. |
+| P4-I2W | LOW | 17 | FIXED-VERIFIED | Plate preset chips min-w/min-h 44px. tests/batch17b. |
+| P4-K1L | LOW | 17 | FIXED-VERIFIED | Unknown-age fasting/festival in maintenance band; AI receipt = store read-back; gram-only reconciled, undo cannot reinstate deficit. tests/batch17b. |
+| P4-N2L | LOW | 17 | FIXED-VERIFIED | Follower banner copy corrected en/hi; stamp writes suppressed; promotion-pending write suppression until rehydrate. tests/batch17a. |
+| P4-N4L | LOW | 17 | FIXED-VERIFIED | Draft/lifter-only counted data-to-lose; archive rotation newest-per-account, cap 4. tests/batch17a. |
+| P4-H3L | LOW | 17 | FIXED-VERIFIED | Safety/content-policy blocks no longer stop AI chain; definitive invalid/413/422 still do. tests/batch17a. |
+| P4-H5L | LOW | 17 | FIXED-VERIFIED | Barcode found/not-found caches split, GTIN canonical key; NAT-shared cap residual documented (cache hits uncounted). tests/batch17a. |
+| P4-H6L | LOW | 17 | FIXED-VERIFIED | Telemetry scripts withheld while sensitive auth params in URL; Vercel beforeSend scrubs event URL. tests/batch17a. |
+| P4-C3L | LOW | 17 | FIXED-VERIFIED | Conflict log surfaced via P4-N1X notice. tests/batch17a. |
+| P4-C4L | LOW | 17 | FIXED-VERIFIED | Save-toast warning wired copy-day/PR/body-metric/plan/custom-food; helper flushes first. tests/batch17b. |
+| P4-C1L | LOW | 17 | FIXED-NEEDS-DEVICE | PersistHealthBanner inert-exempt, dismiss tappable over modal. Visual UNVERIFIED. tests/batch17c. |
+| P4-G4L | LOW | 17 | FIXED-NEEDS-DEVICE | FAQ/LegalUpdateBanner/DeleteAccountView legal links absolute on native, relative web. Device UNVERIFIED. tests/batch17c. |
+| P4-G6D | LOW | 17 | FIXED-VERIFIED | Data Safety Name/Email/Other-info Shared=Yes consistent with Resend/AI sharing; paste-in guidance aligned. tests/batch17c. |
+| P4-G3L | LOW | 17 | FIXED-VERIFIED | AI-report bucket structured server classification + per-IP sub-cap; distributed mimicry residual documented. tests/batch17a. |
+| P4-A6L | LOW | 17 | FIXED-VERIFIED | Voice plate-and-a-half/half-plate slang unit-aware. tests/batch17b. |
+| P4-I4L | LOW | 17 | FIXED-VERIFIED | Settings theme grid auto-fit collapse. tests/batch17b/c. |
+| P4-H4L | LOW | 17 | FIXED-VERIFIED | Scan image header dimension parse PNG/JPEG/WebP, 8192px/25MP cap, unparseable rejected; HEIC unknown documented. tests/batch17a. |

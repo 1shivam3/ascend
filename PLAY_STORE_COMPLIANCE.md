@@ -56,11 +56,19 @@ required for the reminder features the app ships today.
 Data is **encrypted in transit** (TLS everywhere). Users can request deletion: **Yes**
 (in-app + web URL above). No data is sold. No ads.
 
+**Paste-in guidance (P4-G4D, Batch 17):** in Play Console, answer **Shared = Yes** for
+every row whose Shared cell below starts with "Yes" — including Name, Email address, and
+Other info. Name/Email are shared only as the identity attached to a feedback copy emailed
+to support via Resend (signed-in submitters only; never sent to AI providers), and Other
+info is shared only as the gender/bodyweight slice of AI training context. Do not paste
+"Shared = No" for those three rows: the Feedback and Health & fitness rows below already
+admit the Resend/AI transfers, and the form must not contradict itself.
+
 | Data type (Play category) | Collected? | Shared? | Required/Optional | Purpose |
 |---|---|---|---|---|
-| Name (Personal info) | Yes, if account created | No — never sent to AI providers (LEG-1 fix) | Optional (account) | Account management, app functionality |
-| Other info (Personal info): gender, height, diet preference, goals, date of birth | Yes, if account created (profile sync) | No (gender/bodyweight ride in AI training context; DOB never sent, minor flag only) | Optional | App functionality, personalization |
-| Email address (Personal info) | Yes, if account created | No | Optional (account) | Account management, account deletion verification |
+| Name (Personal info) | Yes, if account created | Yes — only as the identity attached to a feedback copy emailed to support via Resend when a signed-in user submits feedback; never sent to AI providers (LEG-1 fix) | Optional (account) | Account management, app functionality, support |
+| Other info (Personal info): gender, height, diet preference, goals, date of birth | Yes, if account created (profile sync) | Yes — gender/bodyweight ride in AI training context when the user invokes AI features (Groq → OpenRouter → Gemini; free-tier may retain); DOB never sent, minor flag only | Optional | App functionality, personalization |
+| Email address (Personal info) | Yes, if account created | Yes — only as the identity attached to a feedback copy emailed to support via Resend when a signed-in user submits feedback, and as the recipient of the account-deletion verification email via Resend | Optional (account) | Account management, account deletion verification, support |
 | User IDs (Personal info) | Yes (Supabase account ID; guest mode mints an on-device guest profile ID — `ascend_guest_id` in local storage, the guest onboarding identity — and guest AI quota keys are server-side IP hashes) | No | Required for account; guest ID local-only | App functionality |
 | Workouts, PRs, body metrics/measurements, nutrition, coach plans, and the 18 synced app-state slices — macro goals, weekly schedule, water/creatine/gym-attendance logs, XP, streak, monthly challenges, friend challenges (incl. entered names + scores), run-program enrollment, daily check-ins, custom + favourite foods, PR targets, training profile (incl. injuries/limitations entered), weekly reviews, selected goals, coach state (readiness history, stall flags, deload/calorie-adjustment records) — plus deletion markers (record IDs + timestamps) (Health & fitness) | Yes | Yes — training context (incl. form-check summaries, never video) shared with AI providers (Groq → OpenRouter → Gemini; free-tier may retain) only when user invokes AI features | Optional (cloud sync + AI features; local-only in Guest Mode) | App functionality, personalization |
 | Meal photos (Photos & videos) | Yes — only when the user uses AI meal scan; **not stored on ASCEND servers** | Yes — Groq first, then OpenRouter free-tier vision (may retain), then Google Gemini | Optional (the scan feature) | App functionality |
@@ -69,9 +77,9 @@ Data is **encrypted in transit** (TLS everywhere). Users can request deletion: *
 | Form Coach video | **No** — analyzed on-device, never uploaded (first use downloads the ~28 MB analysis model from ASCEND servers; no user data sent with it) | No | — | — |
 | Form-check result summaries (Health & fitness) | Yes — kept on-device; a one-line summary may sync inside weekly reviews if signed in | Yes — summary lines included in AI coach-chat context (Groq → OpenRouter → Gemini; free-tier may retain) only when user chats | Optional | App functionality, personalization |
 | Voice recordings (Audio) | **Yes** — only when the user invokes hands-free voice logging. The plugin (`@capacitor-community/speech-recognition` v7) uses Android's standard `SpeechRecognizer` (usually Google's speech service), which may send audio to Google's servers unless an offline language pack handles it; the plugin exposes no offline/on-device option (Batch 15 P3-G1). Web path may process audio on the browser provider's servers. ASCEND stores no audio | Yes — audio to the device speech service (Google/browser provider) for transcription; transcript text to AI providers | Optional | App functionality |
-| Push subscription endpoint (Device or other IDs) | Yes, if web reminders enabled (Android reminders are local) | Push service only; QStash trigger carries no personal data | Optional | App functionality (reminders) |
+| Push subscription endpoint (Device or other IDs) | Yes, if web reminders enabled (Android reminders are local) | Yes — push service only; QStash trigger carries no personal data | Optional | App functionality (reminders) |
 | Analytics client ID / IP address (Device or other IDs) | Yes — only after consent opt-in (GA4 client ID, Sentry event metadata) | Yes — Google, Sentry (processing). Vercel Analytics is web-only, not in the Android app — do not declare | Optional (consent) | Analytics, diagnostics |
-| Feedback messages (App activity / user-generated content) | Yes, if the user submits feedback | Emailed to support via Resend when configured | Optional | App functionality, support |
+| Feedback messages (App activity / user-generated content) | Yes, if the user submits feedback | Yes — emailed to support via Resend when configured, with the signed-in submitter's name/email attached (see Name/Email rows) | Optional | App functionality, support |
 | Diagnostics / usage analytics | Yes — **only if the user opts in** via the consent banner (GA4 usage events; Sentry crash/error diagnostics). Vercel Analytics runs on the web version only, never in the Android app. Nothing is collected before consent or after declining | Yes — with Google (GA4) and Sentry, for processing only | Optional (consent) | Analytics, crash/error diagnostics. Standard technical identifiers (client ID, IP, device type) + sanitized app events — never workout, nutrition, or body data (see `/privacy` §4) |
 | Approximate/precise location | No | No | — | — |
 | Financial info, contacts, calendar, SMS | No | No | — | — |

@@ -35,6 +35,7 @@ import { useEscapeToClose } from '@/lib/use-escape-to-close';
 import { Capacitor } from '@capacitor/core';
 import PermissionHelp from '@/components/ui/PermissionHelp';
 import ReportAIModal from '@/components/ReportAIModal';
+import AiNoticeBanner from '@/components/AiNoticeBanner';
 
 interface BarcodeScannerModalProps {
   isOpen: boolean;
@@ -870,6 +871,11 @@ export default function BarcodeScannerModal({
                           {lookupFailed ? t('scan2.lookupFailedBody') : t('scan2.notInDbBody')}
                         </p>
                       </div>
+
+                      {/* P4-G2L: first-use AI disclosure BEFORE the
+                          label photo is picked/sent — this path
+                          sends the photo to the vision chain. */}
+                      <AiNoticeBanner feature="label-scan" />
 
                       {/* 1-Tap AI Nutrition Label Scanner Button */}
                       <button

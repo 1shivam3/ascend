@@ -19,6 +19,7 @@ import { getOrCreateGuestId, summarizeBackupForRestore, MAX_BACKUP_IMPORT_BYTES,
 import { estimateSessionMinutes } from '@/lib/workout-engine';
 import { canContinueFromGoalStep } from '@/lib/onboarding';
 import { calculateAgeFromDob } from '@/lib/age';
+import { resolveDietForSuggestions } from '@/lib/nutrition-coach';
 import { useTranslation } from '@/lib/i18n';
 import { useToast } from '@/components/ui/Toast';
 import { Loader2 } from 'lucide-react';
@@ -1287,8 +1288,14 @@ export default function Onboarding() {
           ? 'settings.modeIntermediate'
           : 'settings.modeBeginner';
     const summaryDiet = pendingProfile?.dietPreference ?? profile?.dietPreference ?? 'non_vegetarian';
-    const summaryDietKey =
-      summaryDiet === 'vegetarian'
+    // P4-P1D (Batch 17): an unanswered diet reads "Not asked yet",
+    // never the seeded 'Non-vegetarian (default)' — the summary
+    // must not present a diet nobody chose.
+    const summaryDietUnknown =
+      resolveDietForSuggestions(pendingProfile ?? profile) === 'unknown';
+    const summaryDietKey = summaryDietUnknown
+      ? 'onboarding.summaryDietNotAsked'
+      : summaryDiet === 'vegetarian'
         ? 'settings.dietVegetarian'
         : summaryDiet === 'eggitarian'
           ? 'settings.dietEggetarian'
@@ -1305,7 +1312,7 @@ export default function Onboarding() {
         // Open-items UX F-01: in the simplified flow, level / days /
         // diet are seeded defaults (ONBOARDING_DEFAULTS), never asked —
         // the summary must say so instead of restating them as choices.
-        defaulted={{ level: true, days: true, diet: true }}
+        defaulted={{ level: true, days: true, diet: !summaryDietUnknown }}
         onContinue={completeOnboarding}
         onEdit={handleSummaryEdit}
       />

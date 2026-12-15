@@ -239,8 +239,29 @@ export default function AppPage() {
     // intent; implicit #access_token stripped and refused) before
     // it can linger in history or analytics. Dynamic import keeps
     // supabase-js out of the guest bundle.
+    // Batch 17 P4-H1E: a refused/failed sign-in link surfaces
+    // honestly with a resend path (open sign-in on this device),
+    // instead of dying as a console warning. The callback module
+    // broadcasts + records a one-shot notice; consume it once.
+    const showAuthLinkRefused = () => {
+      toast.showToast('error', t('auth.linkExpiredMsg'), t('auth.linkExpiredTitle'), 10000, {
+        label: t('auth.linkResendAction'),
+        onAction: () => navigate('settings'),
+      });
+    };
+    const onAuthLinkRefused = () => {
+      void import('@/lib/auth-callback')
+        .then((m) => {
+          if (m.consumeAuthLinkRefusedNotice()) showAuthLinkRefused();
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('ascend:auth-link-refused', onAuthLinkRefused);
     void import('@/lib/auth-callback')
-      .then((m) => m.handleWebAuthCallback())
+      .then(async (m) => {
+        await m.handleWebAuthCallback();
+        if (m.consumeAuthLinkRefusedNotice()) showAuthLinkRefused();
+      })
       .catch(() => { /* callback handling must never break boot */ });
     // AND-18: native App Links arrive via appUrlOpen, not the URL
     // bar — forward their #plan= hash into the listener above.
@@ -248,8 +269,11 @@ export default function AppPage() {
       .then((m) => m.registerAppLinkListener())
       .catch(() => { /* web / plugin absent: hash links still work */ });
     window.addEventListener('hashchange', checkHash);
-    return () => window.removeEventListener('hashchange', checkHash);
-  }, [toast, t]);
+    return () => {
+      window.removeEventListener('hashchange', checkHash);
+      window.removeEventListener('ascend:auth-link-refused', onAuthLinkRefused);
+    };
+  }, [toast, t, navigate]);
 
   // Listen for service worker push notification clicks
   useEffect(() => {

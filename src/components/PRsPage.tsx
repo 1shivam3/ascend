@@ -54,7 +54,8 @@ import { safeRandomId, getLocalTodayStr, formatDate, formatVolume, isValidEntryD
 import { DEFAULT_BODYWEIGHT_KG } from '@/lib/defaults';
 import { kgToLbs, lbsToKg } from '@/lib/units';
 import { weightIsReal } from '@/lib/body-stats';
-import { prWeightInUnit, prE1RMInUnit } from '@/lib/progress-analytics';
+import { prWeightInUnit, prE1RMInUnit, allTimePeakPR } from '@/lib/progress-analytics';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -448,6 +449,7 @@ interface LiftCardProps {
     exercise: string;
     prs: any[];
     bestPR: any;
+    bestRawPR?: any;
     best1RMKg: number;
     bestSet: { weight: number; reps: number; unit: string; isBodyweight: boolean };
     levelInfo: any;
@@ -479,8 +481,11 @@ function LiftCard({
   onDeletePR,
 }: LiftCardProps) {
   const { t } = useTranslation();
-  const display1RM =
-    userUnit === 'lbs'
+  // P4-A1E: header e1RM derives from the raw-best record in the
+  // user's unit (225 lbs single reads 225, not 225.1 via kg).
+  const display1RM = item.bestRawPR
+    ? prE1RMInUnit(item.bestRawPR, userUnit)
+    : userUnit === 'lbs'
       ? Math.round(kgToLbs(item.best1RMKg) * 10) / 10
       : Math.round(item.best1RMKg * 10) / 10;
   const isMain = isMainCompoundLift(item.exercise);
@@ -1006,6 +1011,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
       );
     }
 
+    warnIfSaveNotPersisted(toast, t); // P4-C4T PR save
     setShowAddModal(false);
     setExercise('');
     setCustomExercise('');
@@ -1035,6 +1041,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
       }),
       t('prs.toastTargetUpdatedTitle')
     );
+    warnIfSaveNotPersisted(toast, t); // P4-C4T PR-target save
 
     setTargetModalExercise(null);
     setTargetWeightInput('');
@@ -1049,6 +1056,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
         exercise: string;
         prs: typeof prs;
         bestPR: (typeof prs)[0];
+        bestRawPR: (typeof prs)[0];
         best1RMKg: number;
         bestSet: { weight: number; reps: number; unit: string; isBodyweight: boolean };
         levelInfo: ReturnType<typeof getLiftLevel>;
@@ -1069,6 +1077,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
           exercise: ex,
           prs: [],
           bestPR: pr,
+          bestRawPR: pr,
           best1RMKg: 0,
           bestSet: { weight: 0, reps: 0, unit: userUnit, isBodyweight: false },
           levelInfo: null as any,
@@ -1089,7 +1098,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
       const pr1RMKg = (pr.oneRepMax && pr.oneRepMax > 0) ? pr.oneRepMax : calculateOneRepMax(effectiveWeight, pr.reps);
       if (pr1RMKg > g.best1RMKg) {
         g.best1RMKg = pr1RMKg;
-        g.bestPR = pr;
+        g.bestRawPR = pr;
         const dispW = Math.round(prWeightInUnit(pr, userUnit) * 10) / 10;
         g.bestSet = {
           weight: dispW,
@@ -1103,6 +1112,11 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
     // Compute per-group derived values
     groups.forEach((g, ex) => {
       g.prs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      // P4-A2P: All-Time Record badge ranks like-for-like (tested
+      // single not dethroned by an estimated double on formula
+      // shape); best1RMKg/bestSet stay the raw maximum for
+      // level/milestone math.
+      g.bestPR = allTimePeakPR(g.prs) ?? g.bestRawPR;
 
       g.sessionsCount = workouts.filter((w) =>
         w.exercises.some((e) => e.name.toLowerCase() === ex.toLowerCase())

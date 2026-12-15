@@ -246,7 +246,10 @@ describe('executor: macro goals apply / undo / stale', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.receipt.previous).toEqual(GOALS);
-    expect(result.receipt.applied).toEqual({ ...GOALS, proteinG: 180 });
+    // Batch 17 P4-K1S: receipt.applied is the stored read-back
+    // (honest under minor/unknown clamping), so it carries the
+    // coach source stamp the store wrote.
+    expect(result.receipt.applied).toEqual({ ...GOALS, proteinG: 180, source: 'coach' });
     expectStoredNumbers({ ...GOALS, proteinG: 180 });
     expect(useStore.getState().macroGoals!.source).toBe('coach');
   });

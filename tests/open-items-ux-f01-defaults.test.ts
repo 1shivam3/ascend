@@ -47,7 +47,7 @@ describe('open-items UX F-01: defaults labelled as defaults', () => {
 
   it('summary badges the never-asked rows as defaults and shows the footnote', () => {
     const onboarding = read('src/components/Onboarding.tsx');
-    expect(onboarding).toContain('defaulted={{ level: true, days: true, diet: true }}');
+    expect(onboarding).toContain('defaulted={{ level: true, days: true, diet: !summaryDietUnknown }}'); // Batch 17: unknown diet reads not-asked, no default badge
     const summary = read('src/components/onboarding/SummaryScreen.tsx');
     expect(summary).toContain("t('onboarding.summaryDefaultBadge')");
     expect(summary).toContain("t('onboarding.summaryDefaultsNote')");

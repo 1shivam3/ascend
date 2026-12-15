@@ -34,7 +34,7 @@
 
 import { Capacitor } from '@capacitor/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { hasFreshSignInIntent, writeSignInIntent } from './auth-callback';
+import { clearSignInIntent, hasFreshSignInIntent, notifyAuthLinkRefused, writeSignInIntent } from './auth-callback';
 
 export const NATIVE_AUTH_REDIRECT = 'com.ascend.training://auth-callback';
 
@@ -174,16 +174,23 @@ export async function registerNativeAuthListener(
         // P3-H1: only complete a flow this device started recently.
         // An unsolicited callback (another app firing our scheme
         // with its own code) is ignored — PKCE would fail the
-        // exchange anyway, but it must not even reach it. The
-        // intent is left in place for the sync merge gate.
+        // exchange anyway, but it must not even reach it.
         if (!hasFreshSignInIntent()) {
           console.warn('[ascend] Native OAuth callback refused: no fresh sign-in intent');
+          // Batch 17 P4-H1E: honest surface + resend path.
+          notifyAuthLinkRefused('reject-no-intent');
           return;
         }
         const { error } = await supabase.auth.exchangeCodeForSession(callback.code);
-        if (error) console.warn('[ascend] Native OAuth code exchange failed:', error.message);
+        if (error) {
+          console.warn('[ascend] Native OAuth code exchange failed:', error.message);
+          notifyAuthLinkRefused('exchange-failed');
+        } else {
+          clearSignInIntent();
+        }
       } else {
         console.warn('[ascend] Native OAuth callback error:', callback.error);
+        notifyAuthLinkRefused('provider-error');
       }
     } catch (err) {
       console.warn('[ascend] Native OAuth completion threw:', err);

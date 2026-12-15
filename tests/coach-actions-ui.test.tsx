@@ -270,7 +270,7 @@ describe('CoachActionCard: macro transitions', () => {
     const patch = applyMacroFromCard(macroMsg(), { ...GOALS });
     expect(patch.actionState).toBe('applied');
     expect(patch.appliedSnapshot?.previous).toEqual(GOALS);
-    expect(patch.appliedSnapshot?.applied).toEqual({ ...GOALS, proteinG: 180 });
+    expect(patch.appliedSnapshot?.applied).toEqual({ ...GOALS, proteinG: 180, source: 'coach' }); // Batch 17 receipt read-back
     expect(storedNumbers()).toEqual({ ...GOALS, proteinG: 180 });
   });
 

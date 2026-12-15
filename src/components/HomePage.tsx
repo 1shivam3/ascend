@@ -607,7 +607,10 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   // Task 1.1: with no stored goals and placeholder body stats, there
   // is no honest target — the strip shows the "set your weight"
   // prompt instead of a fallback number derived from defaults.
-  const targetsNeedBodyStats = !macroGoals && !hasRealBodyStats(profile);
+  // P4-K1S: stored goals suppressed by minor/unknown-age
+  // enforcement count as no target — prompt for stats.
+  const targetsNeedBodyStats =
+    !effectiveMacroGoals(macroGoals, profile) && !hasRealBodyStats(profile);
   // QA-hardening R5: on the derived-target path, name the engine
   // inputs that are missing/defaulted — the target is an estimate.
   const estimateMissing = !macroGoals ? missingTargetInputs(profile) : [];

@@ -2011,6 +2011,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
       addPlannedWorkout(newPlan, { scheduleToday: true });
       toast.success(nameTaken ? t('toast.planCreatedCopy', { name: planData.name }) : t('toast.planCreated', { name: planData.name }), t('toast.titlePlanCreated'));
     }
+    warnIfSaveNotPersisted(toast, t); // P4-C4T plan save
     setEditingPlan(null);
   };
 
@@ -2081,6 +2082,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
     };
     addPlannedWorkout(duplicatedPlan);
     toast.success(t('toast.planDuplicated', { name: plan.name }), t('toast.titlePlanDuplicated'));
+    warnIfSaveNotPersisted(toast, t); // P4-C4T plan save
   };
 
   const openCreatePlan = () => {
@@ -2213,6 +2215,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
       exercises: planData.exercises,
     };
     addPlannedWorkout(newPlan);
+    warnIfSaveNotPersisted(toast, t); // P4-C4T plan save
   };
 
   // ─── Sorted workout history ───────────────────────────────────────────────

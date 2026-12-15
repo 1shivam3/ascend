@@ -75,7 +75,7 @@ import {
 } from './persist-sanitize';
 import { sanitizeTodayLayout, DEFAULT_TODAY_LAYOUT } from './today-layout';
 import { resolveAccentWrite } from './accent-themes';
-import { purgeLocalAppData, purgeAppCaches, isRecognizedBackupData, buildFullBackup, getCustomBarcodes, getOrCreateGuestId } from './storage';
+import { purgeLocalAppData, purgeAppCaches, isRecognizedBackupData, buildFullBackup, getCustomBarcodes, getOrCreateGuestId, restoreBackupSideData } from './storage';
 import { appendArchive, readArchiveResult, hasRetainedHistory } from './history-fork';
 import { calculateHydrationTarget } from './habits';
 import { getTabLeaderGuard, setTabPromotionHandler } from './tab-leader';
@@ -189,7 +189,7 @@ import {
   type ManualCheckin,
 } from './coach-engine';
 import { kgToLbs, convertWeight } from './units';
-import { calorieTargetWriteBlocked, enforceMinorMacroGoals, enforceUnknownAgeMacroGoals, hasKnownAge, isMinorAge } from './minor-targets';
+import { calorieTargetWriteBlocked, enforceMinorMacroGoals, enforceStoredMacroGoals, enforceUnknownAgeMacroGoals, hasKnownAge, isMinorAge, isMinorOrUnknownAge, reconcileGramGoals } from './minor-targets';
 import { goalSource, snapshotGoalInputs, stampMacroGoals } from './macro-goal-state';
 
 /** N3: the goal-recompute diagnostics log is capped — it is a
@@ -695,23 +695,31 @@ function getLocalTodayStr(d: Date = new Date()): string {
 }
 
 /** FUNC-96: pinned/favorite foods sanitize at every write boundary
- *  — negative or non-finite quantity/macros never persist. */
-function sanitizeFavoriteFood<T extends Partial<FavoriteFood>>(food: T): T {
-  const nonNeg = (v: unknown) =>
-    typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
+ *  — negative or non-finite quantity/macros never persist.
+ *  P4-C2P (Batch 17): caps mirror persist-sanitize/update-sanitize
+ *  food caps (10,000 kcal, 2,000 g per macro, quantity 100,000) so
+ *  a custom food cannot store what reload would rewrite. Shared by
+ *  favorite AND custom foods — same numerics, same boundary. */
+function sanitizeFavoriteFood<
+  T extends Partial<FavoriteFood> & Partial<CustomFood>,
+>(food: T): T {
+  const capped = (v: unknown, max: number) =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0
+      ? Math.min(max, v)
+      : 0;
   const out: T = { ...food };
   if ('defaultQuantity' in out) {
     out.defaultQuantity =
       typeof out.defaultQuantity === 'number' &&
       Number.isFinite(out.defaultQuantity) &&
       out.defaultQuantity > 0
-        ? out.defaultQuantity
+        ? Math.min(100000, out.defaultQuantity)
         : undefined;
   }
-  if ('calories' in out) out.calories = nonNeg(out.calories);
-  if ('proteinG' in out) out.proteinG = nonNeg(out.proteinG);
-  if ('carbsG' in out) out.carbsG = nonNeg(out.carbsG);
-  if ('fatG' in out) out.fatG = nonNeg(out.fatG);
+  if ('calories' in out) out.calories = capped(out.calories, 10000);
+  if ('proteinG' in out) out.proteinG = capped(out.proteinG, 2000);
+  if ('carbsG' in out) out.carbsG = capped(out.carbsG, 2000);
+  if ('fatG' in out) out.fatG = capped(out.fatG, 2000);
   return out;
 }
 
@@ -2368,12 +2376,30 @@ export const useAppStore = create<AppState>()(
         //    profile, so an 18th birthday unlocks the goal's real
         //    target instead of leaving the maintenance clamp behind;
         //  - no band change: stored targets pass through untouched.
-        // Placeholder stats never derive (Task 1.1): without real
-        // body stats there is no honest maintenance to clamp to, and
-        // stored goals (the user's own numbers) stay as they are.
+        // P4-K1S (Batch 17): placeholder stats never derive (Task
+        // 1.1) — but a deficit target set as a placeholder-stat
+        // adult must not SURVIVE becoming a minor/unknown-age
+        // profile either. Without real stats there is no honest
+        // maintenance to clamp to, so stored goals enter the
+        // blocked state (null; surfaces prompt for stats) instead
+        // of displaying the deficit. Diagnostics-logged, never
+        // silent.
         let nextMacroGoals = state.macroGoals;
         let nextGoalDiagnostics = state.goalDiagnostics;
-        if (nextMacroGoals && hasRealBodyStats(profile) && profile.bodyweightKg && profile.bodyweightKg > 0) {
+        if (
+          nextMacroGoals &&
+          isMinorOrUnknownAge(profile) &&
+          calorieTargetWriteBlocked(profile)
+        ) {
+          nextGoalDiagnostics = appendGoalDiagnostic(state.goalDiagnostics, {
+            at: new Date().toISOString(),
+            kind: 'safety-clamp',
+            beforeKcal: nextMacroGoals.calories,
+            afterKcal: undefined,
+            reason: 'needs-body-stats',
+          });
+          nextMacroGoals = null;
+        } else if (nextMacroGoals && hasRealBodyStats(profile) && profile.bodyweightKg && profile.bodyweightKg > 0) {
           const activityLevel = state.trainingProfile?.activityLevel;
           // N1 (bug program Phase 2): the safety envelope (minor /
           // unknown-age maintenance) applies to EVERY target,
@@ -2386,13 +2412,18 @@ export const useAppStore = create<AppState>()(
           let changeKind: 'safety-clamp' | 'profile-recalc' | null = null;
           let changeReason: string | undefined;
           if (isMinorAge(profile.age)) {
-            nextMacroGoals = enforceMinorMacroGoals(nextMacroGoals, profile, activityLevel);
+            // P4-K1S: gram sums reconciled too — no hidden deficit.
+            nextMacroGoals = reconcileGramGoals(
+              enforceMinorMacroGoals(nextMacroGoals, profile, activityLevel)!,
+            );
             changeKind = 'safety-clamp';
             changeReason = 'minor-maintenance';
           } else if (!hasKnownAge(profile.age)) {
             // QA-hardening R5: age unknown (no DOB) — stored targets
             // may not sit off maintenance in either direction.
-            nextMacroGoals = enforceUnknownAgeMacroGoals(nextMacroGoals, profile, activityLevel);
+            nextMacroGoals = reconcileGramGoals(
+              enforceUnknownAgeMacroGoals(nextMacroGoals, profile, activityLevel)!,
+            );
             changeKind = 'safety-clamp';
             changeReason = 'unknown-age';
           } else if (mayRecalculate && (isMinorAge(state.profile?.age) || !hasKnownAge(state.profile?.age))) {
@@ -2501,18 +2532,25 @@ export const useAppStore = create<AppState>()(
         ) {
           return false;
         }
+        // P4-C2P (Batch 17): create boundary applies the SAME caps
+        // as update/persist (500 kg / 1102.3 lbs, oneRepMax capped
+        // at 500 kg like sanitizePRUpdate) — before, a 99,999 kg PR
+        // saved, synced, and survived reload while every workout
+        // set beside it was clamped.
+        const cappedWeightKg = clampWorkoutWeight(pr.weightKg, 'kg');
         const record: PersonalRecord = {
           ...pr,
           exercise: pr.exercise.trim(),
           date: normalizeDateToLocalDay(pr.date),
+          weightKg: cappedWeightKg,
           // Derive a missing legacy weightLbs instead of storing 0.
           weightLbs:
             typeof pr.weightLbs === 'number' && Number.isFinite(pr.weightLbs) && pr.weightLbs > 0
-              ? pr.weightLbs
-              : Math.round(kgToLbs(pr.weightKg) * 10) / 10,
+              ? clampWorkoutWeight(pr.weightLbs, 'lbs')
+              : Math.round(kgToLbs(cappedWeightKg) * 10) / 10,
           oneRepMax:
             typeof pr.oneRepMax === 'number' && Number.isFinite(pr.oneRepMax) && pr.oneRepMax >= 0
-              ? pr.oneRepMax
+              ? Math.min(500, pr.oneRepMax)
               : 0,
         };
         // Dedup: re-importing the same history (or re-saving the same PR)
@@ -2561,8 +2599,22 @@ export const useAppStore = create<AppState>()(
       insertPRAt: (pr, index) => set((state) => {
         if (!pr?.id || state.prs.some((p) => p.id === pr.id)) return state;
         const nextPrs = [...state.prs];
+        // P4-C2P: undo-restore is a create boundary too — same caps.
+        const cappedPr: PersonalRecord = {
+          ...pr,
+          weightKg: clampWorkoutWeight(pr.weightKg, 'kg'),
+          weightLbs:
+            typeof pr.weightLbs === 'number' && Number.isFinite(pr.weightLbs)
+              ? clampWorkoutWeight(pr.weightLbs, 'lbs')
+              : pr.weightLbs,
+          oneRepMax:
+            typeof pr.oneRepMax === 'number' && Number.isFinite(pr.oneRepMax)
+              ? Math.min(500, Math.max(0, pr.oneRepMax))
+              : pr.oneRepMax,
+          reps: clampWorkoutReps(pr.reps) || 1,
+        };
         // §10 race fix: re-stamp the restore (see insertWorkoutAt).
-        nextPrs.splice(clampInsertIndex(index, nextPrs.length), 0, stampEditedRow(pr));
+        nextPrs.splice(clampInsertIndex(index, nextPrs.length), 0, stampEditedRow(cappedPr));
         // Undoing the deletion must also clear its tombstone
         // (QA4-001), or the next sync would delete the restored PR.
         return {
@@ -2571,9 +2623,19 @@ export const useAppStore = create<AppState>()(
         };
       }),
       
-      setPRTarget: (exercise, targetKg) => set((state) => ({
-        prTargets: { ...state.prTargets, [exercise]: targetKg }
-      })),
+      // P4-C2P: PR targets are kg loads — same 500 kg ceiling as
+      // every other load boundary; non-finite/negative is a no-op
+      // rather than a stored poison value.
+      setPRTarget: (exercise, targetKg) => {
+        if (!exercise?.trim()) return;
+        if (typeof targetKg !== 'number' || !Number.isFinite(targetKg) || targetKg <= 0) return;
+        set((state) => ({
+          prTargets: {
+            ...state.prTargets,
+            [exercise]: clampWorkoutWeight(targetKg, 'kg'),
+          },
+        }));
+      },
       deletePRTarget: (exercise) => set((state) => {
         const next = { ...state.prTargets };
         delete next[exercise];
@@ -3388,11 +3450,19 @@ export const useAppStore = create<AppState>()(
               }),
             };
           }
-          const enforced = enforceUnknownAgeMacroGoals(
+          const clamped = enforceUnknownAgeMacroGoals(
             enforceMinorMacroGoals(stamped, state.profile, activityLevel),
             state.profile,
             activityLevel
           );
+          // P4-K1S (Batch 17): gram-only writes for a minor /
+          // unknown-age profile are reconciled — maintenance
+          // calories with near-zero carbs/fat is a hidden deficit
+          // prescribed through the gram cards.
+          const enforced =
+            clamped && isMinorOrUnknownAge(state.profile)
+              ? reconcileGramGoals(clamped)
+              : clamped;
           stored = enforced;
           if (!enforced || enforced.calories === stamped.calories) {
             return { macroGoals: enforced };
@@ -3726,11 +3796,14 @@ export const useAppStore = create<AppState>()(
       clearAllFavoriteFoods: () => set({ favoriteFoods: [] }),
 
       addCustomFood: (food) => {
-        const created: CustomFood = {
+        // P4-C2P: custom-food numerics capped at create (same caps
+        // as favorite/persist) — the returned record is the capped
+        // one actually stored.
+        const created: CustomFood = sanitizeFavoriteFood({
           ...food,
           id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `custom_${Date.now()}`,
           createdAt: new Date().toISOString(),
-        };
+        });
         set((state) => ({
           // Same name (case-insensitive) replaces the older version —
           // "my dal" should evolve, not duplicate.
@@ -3745,7 +3818,9 @@ export const useAppStore = create<AppState>()(
       },
 
       updateCustomFood: (id, updated) => set((state) => ({
-        customFoods: state.customFoods.map((f) => (f.id === id ? { ...f, ...updated } : f)),
+        customFoods: state.customFoods.map((f) =>
+          f.id === id ? sanitizeFavoriteFood({ ...f, ...updated }) : f,
+        ),
       })),
 
       deleteCustomFood: (id) => set((state) => ({
@@ -5073,9 +5148,16 @@ export const useAppStore = create<AppState>()(
 
       // FND-06: restore the Start-fresh archive over the current live
       // state (the user confirms first, in Settings → Data & Account).
-      // Store fields go through importAllData's validated path; photos
-      // and barcodes — which importAllData does not carry — are
-      // restored to their keys directly, mirroring importFullBackupJSON.
+      // Store fields go through importAllData's validated path; the
+      // side slices importAllData does not carry (photos, barcodes,
+      // coach chat, Form Coach, AI-report log) go through the shared
+      // restoreBackupSideData, exactly like a backup-file restore.
+      // P4-M2A (Batch 17): this used to hand-restore only photos +
+      // barcodes, silently leaving the CURRENT coach chat / Form
+      // Coach sessions in place over the archived history — and an
+      // archived empty chat must replace (no resurrection). Archive
+      // creation (archiveRetainedHistory → buildFullBackup) already
+      // includes those slices, explicitly empty when absent.
       // The archive itself is kept, so a restore is repeatable.
       restoreArchivedHistory: () => {
         if (typeof window === 'undefined') return false;
@@ -5094,31 +5176,11 @@ export const useAppStore = create<AppState>()(
           // is derived from profile presence, and the archive
           // carries the profile it was written with, so a restore
           // lands exactly as onboarded as the archive was.
-          if (Array.isArray(parsed.progressPhotos)) {
-            const valid = parsed.progressPhotos
-              .filter(
-                (p: any) =>
-                  p &&
-                  typeof p === 'object' &&
-                  typeof p.id === 'string' &&
-                  typeof p.dataUrl === 'string' &&
-                  p.dataUrl.startsWith('data:image/')
-              )
-              .slice(0, 24);
-            try {
-              localStorage.setItem(PROGRESS_PHOTOS_KEY, JSON.stringify(valid));
-            } catch {
-              // REL-11: caller surfaces this instead of full success.
-              lastImportPhotosPersistFailed = true;
-            }
-            set({ progressPhotos: valid });
-          }
-          if (parsed.customBarcodes && typeof parsed.customBarcodes === 'object') {
-            try {
-              localStorage.setItem('ascend_custom_barcodes', JSON.stringify(parsed.customBarcodes));
-            } catch {
-              lastImportPhotosPersistFailed = true;
-            }
+          // Shallow copy: restoreBackupSideData deletes the side
+          // keys it consumes, and `parsed` must stay whole.
+          if (!restoreBackupSideData({ ...parsed })) {
+            // REL-11: caller surfaces this instead of full success.
+            lastImportPhotosPersistFailed = true;
           }
           return true;
         } catch {
@@ -5426,8 +5488,36 @@ export const useAppStore = create<AppState>()(
                     : m,
                 )
               : state.bodyMetrics,
-            prTargets: data.prTargets || state.prTargets,
-            macroGoals: data.macroGoals !== undefined ? data.macroGoals : state.macroGoals,
+            // P4-C2P: restored PR targets capped like setPRTarget;
+            // junk entries dropped, never stored verbatim.
+            prTargets: (() => {
+              if (!data.prTargets || typeof data.prTargets !== 'object') {
+                return state.prTargets;
+              }
+              const restored: Record<string, number> = {};
+              for (const [exercise, target] of Object.entries(data.prTargets)) {
+                if (
+                  typeof target === 'number' &&
+                  Number.isFinite(target) &&
+                  target > 0
+                ) {
+                  restored[exercise] = clampWorkoutWeight(target, 'kg');
+                }
+              }
+              return restored;
+            })(),
+            // P4-K1S (Batch 17): a restored deficit target must not
+            // land verbatim on a minor/unknown-age profile — the
+            // backup's own validated profile (or the kept current
+            // one) governs: clamp to maintenance with real stats,
+            // blocked (null) without. Applies whether the goals
+            // came from the backup or were already on device.
+            macroGoals: enforceStoredMacroGoals(
+              data.macroGoals !== undefined ? data.macroGoals : state.macroGoals,
+              validatedProfile || state.profile,
+              data.trainingProfile?.activityLevel ??
+                state.trainingProfile?.activityLevel,
+            ),
             theme: restoredThemeMode
               ? resolveTheme(restoredThemeMode, systemThemeNow())
               : state.theme,
@@ -5443,7 +5533,11 @@ export const useAppStore = create<AppState>()(
             favoriteFoods: Array.isArray(data.favoriteFoods) ? data.favoriteFoods : state.favoriteFoods,
             customFoods: (() => {
               if (!Array.isArray(data.customFoods)) return state.customFoods;
-              const num = (v: any) => (typeof v === 'number' && !isNaN(v) && v >= 0 ? v : 0);
+              // P4-C2P: same food caps as create/persist.
+              const num = (v: any, max: number) =>
+                typeof v === 'number' && Number.isFinite(v) && v >= 0
+                  ? Math.min(max, v)
+                  : 0;
               return data.customFoods
                 .filter(
                   (f: any) =>
@@ -5457,13 +5551,15 @@ export const useAppStore = create<AppState>()(
                 .map((f: any) => ({
                   id: f.id,
                   name: f.name.trim().slice(0, 120),
-                  calories: num(f.calories),
-                  proteinG: num(f.proteinG),
-                  carbsG: num(f.carbsG),
-                  fatG: num(f.fatG),
+                  calories: num(f.calories, 10000),
+                  proteinG: num(f.proteinG, 2000),
+                  carbsG: num(f.carbsG, 2000),
+                  fatG: num(f.fatG, 2000),
                   defaultQuantity:
-                    typeof f.defaultQuantity === 'number' && f.defaultQuantity > 0
-                      ? f.defaultQuantity
+                    typeof f.defaultQuantity === 'number' &&
+                    Number.isFinite(f.defaultQuantity) &&
+                    f.defaultQuantity > 0
+                      ? Math.min(100000, f.defaultQuantity)
                       : undefined,
                   unit: typeof f.unit === 'string' ? f.unit.slice(0, 20) : 'g',
                   baseFoodKey: typeof f.baseFoodKey === 'string' ? f.baseFoodKey : undefined,
@@ -6127,6 +6223,18 @@ export const useAppStore = create<AppState>()(
           persisted.uiPreferences ?? (currentState as AppState).uiPreferences,
           blobHasUserData(persisted),
         );
+        // P4-K1S (Batch 17): a persisted deficit target beside a
+        // minor/unknown-age profile (age edited on another build,
+        // crafted blob) is clamped/blocked on the way in, same as
+        // restore/pull — never displayed verbatim after reload.
+        if (merged.macroGoals) {
+          merged.macroGoals = enforceStoredMacroGoals(
+            merged.macroGoals as MacroGoals,
+            merged.profile as UserProfile | null,
+            (merged.trainingProfile as { activityLevel?: never } | undefined)
+              ?.activityLevel,
+          );
+        }
         return merged as unknown as AppState;
       },
     }
@@ -6445,9 +6553,11 @@ if (typeof window !== 'undefined') {
 // call: unit-test doubles for tab-leader may not provide the
 // registrar.
 try {
-  setTabPromotionHandler?.(() => {
-    void useAppStore.persist.rehydrate();
-  });
+  setTabPromotionHandler?.(() =>
+    // Return the promise: the guard suppresses writes until the
+    // rehydrate lands (Batch 17 same-tick edit guard).
+    useAppStore.persist.rehydrate(),
+  );
 } catch {
   // The guard must never break the app shell.
 }

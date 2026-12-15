@@ -60,10 +60,12 @@ describe('P3-P3 protein target is diet-aware with a feasibility cap', () => {
     expect(loseFat('vegan').proteinG).toBe(126);
   });
 
-  it('non-vegetarian and unanswered diets keep the full 2.2 g/kg', () => {
+  it('non-vegetarian keeps 2.2 g/kg; unanswered caps vegan-safe 1.8', () => {
+    // Batch 17 diet LOW: unknown diet no longer prescribes 2.2
+    // beside a plant-only suggestion pool; answering lifts it.
     expect(loseFat('non_vegetarian').proteinG).toBe(154);
-    expect(loseFat('unknown').proteinG).toBe(154);
-    expect(loseFat(undefined).proteinG).toBe(154);
+    expect(loseFat('unknown').proteinG).toBe(126);
+    expect(loseFat(undefined).proteinG).toBe(126);
   });
 
   it('goals at/below the cap are untouched (build_muscle 1.8)', () => {

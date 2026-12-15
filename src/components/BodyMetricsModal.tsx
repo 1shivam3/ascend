@@ -10,6 +10,7 @@ import { useTranslation } from '@/lib/i18n';
 import { useToast } from '@/components/ui/Toast';
 import { DEFAULT_BODYWEIGHT_KG } from '@/lib/defaults';
 import { kgToLbs, lbsToKg } from '@/lib/units';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 
 interface BodyMetricsModalProps {
   isOpen: boolean;
@@ -343,6 +344,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
       dateInput
     );
     toast.success(t('bodyMetrics.savedMsg'));
+    warnIfSaveNotPersisted(toast, t); // P4-C4T body-metric save
     onClose();
   };
 

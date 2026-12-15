@@ -168,8 +168,10 @@ describe('calculateRecommendedMacroGoals: minor clamp in the engine', () => {
   });
 
   it('protein stays goal-driven for minors (it is not an energy target)', () => {
-    expect(calculateRecommendedMacroGoals(BW, 'build_muscle', 'male', HEIGHT, 15, 'light').proteinG).toBe(108);
-    expect(calculateRecommendedMacroGoals(BW, 'lose_fat', 'male', HEIGHT, 15, 'light').proteinG).toBe(132);
+    // Batch 17 diet LOW: diet answered non-vegetarian so the
+    // goal factor (not the unknown-diet 1.8 cap) is what is pinned.
+    expect(calculateRecommendedMacroGoals(BW, 'build_muscle', 'male', HEIGHT, 15, 'light', 'non_vegetarian').proteinG).toBe(108);
+    expect(calculateRecommendedMacroGoals(BW, 'lose_fat', 'male', HEIGHT, 15, 'light', 'non_vegetarian').proteinG).toBe(132);
   });
 });
 

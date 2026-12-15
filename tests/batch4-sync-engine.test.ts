@@ -224,6 +224,7 @@ function seedStore(patch: Record<string, unknown> = {}) {
       unit: 'kg',
       goals: ['build_muscle'],
       dietPreference: 'vegetarian',
+      age: 30, // adult fixture (Batch 17 unknown-age goal enforcement)
       updatedAt: T2,
     } as unknown as UserProfile,
     prs: [],

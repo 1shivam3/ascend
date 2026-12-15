@@ -228,6 +228,7 @@ const profileRow = (id: string, name: string) => ({
   unit: 'kg',
   goals: ['build_muscle'],
   diet_preference: 'vegetarian',
+  date_of_birth: '1996-01-01', // adult fixture (Batch 17)
   created_at: T1,
   updated_at: T1,
 });

@@ -17,7 +17,7 @@ import {
   Send,
   UserCheck,
 } from 'lucide-react';
-import { apiFetch } from '@/lib/api-client';
+import { apiFetch, API_BASE_URL } from '@/lib/api-client';
 import { getSupabase } from '@/lib/supabase/client';
 import { parseDeletionUrl } from '@/lib/deletion-url';
 import { markLoggedOut, LOGGED_OUT_LATCH_KEY } from '@/lib/logged-out-latch';
@@ -26,7 +26,7 @@ import { useCoachChatStore, COACH_CHAT_STORAGE_KEY } from '@/lib/coach-chat-stor
 import { cancelMainStorePersist } from '@/lib/debounced-persist';
 import { PRESERVED_LOCAL_KEYS, purgeAppCaches } from '@/lib/storage';
 import { TAB_LEADER_KEY } from '@/lib/tab-leader';
-import { SUPPORT_EMAIL } from '@/lib/legal';
+import { SUPPORT_EMAIL, legalPageHref } from '@/lib/legal';
 import { localizedUserMessage } from '@/lib/user-error';
 import { useTranslation } from '@/lib/i18n';
 
@@ -735,7 +735,8 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
 
       {/* Footer Links */}
       <div className="pt-4 border-t border-border/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-        <Link href="/privacy" className="text-xs font-mono text-accent-text hover:underline">
+        {/* P4-G4L: absolute production URL on native, relative on web. */}
+        <Link href={legalPageHref('/privacy', API_BASE_URL)} className="text-xs font-mono text-accent-text hover:underline">
           {t('del.viewPolicy')}
         </Link>
         <Link

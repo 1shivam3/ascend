@@ -10,6 +10,7 @@ import ConfirmationModal from '@/components/ConfirmationModal';
 import { Download, Play, X, User, Dumbbell, Sparkles } from 'lucide-react';
 import { useToast } from './ui/Toast';
 import { useTranslation } from '@/lib/i18n';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 
 interface ImportProgramModalProps {
   program: DecodedProgram | null;
@@ -60,6 +61,7 @@ export default function ImportProgramModal({
     const newPlan = createPlanObject();
     addPlannedWorkout(newPlan);
     toast.success(t('import.savedMsg', { name: program.name }), t('import.savedTitle'));
+    warnIfSaveNotPersisted(toast, t); // P4-C4T plan save
     onClose();
   };
 
@@ -92,6 +94,7 @@ export default function ImportProgramModal({
       addPlannedWorkout(planToStart, { scheduleToday: true });
     }
     toast.success(t('import.startedMsg', { name: program.name }), t('import.startedTitle'));
+    warnIfSaveNotPersisted(toast, t); // P4-C4T plan save
     onClose();
     if (onStartWorkout) {
       onStartWorkout(planToStart);
