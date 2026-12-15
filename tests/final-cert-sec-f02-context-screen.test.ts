@@ -116,7 +116,6 @@ function post(body: unknown) {
 
 function realisticUser(): CoachChatUserData {
   return {
-    userName: 'Test',
     bodyweightKg: 80,
     unit: 'kg',
     goal: 'strength',

@@ -102,7 +102,6 @@ vi.mock('@/lib/server-security', () => {
 
 function seededUser(): CoachChatUserData {
   return {
-    userName: 'Test Lifter',
     bodyweightKg: 80,
     unit: 'kg',
     goal: 'muscle_gain',
@@ -154,7 +153,6 @@ function seededUser(): CoachChatUserData {
 
 function emptyUser(): CoachChatUserData {
   return {
-    userName: null,
     bodyweightKg: null,
     unit: 'kg',
     goal: null,
@@ -525,6 +523,9 @@ describe('drawer NOT resurrected — chat is a section, not the removed drawer',
     expect(section).toContain('useTranslation');
     expect(section).toContain('<section');
     expect(section).not.toContain('Drawer');
-    expect(section).not.toContain('Modal');
+    // LEG-3: the AI-report dialog is a child affordance, not the chat
+    // container — it is the one permitted Modal reference.
+    expect(section.replaceAll('ReportAIModal', '')).not.toContain('Modal');
+    expect(section).toContain('ReportAIModal');
   });
 });

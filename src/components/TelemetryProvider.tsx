@@ -64,7 +64,12 @@ export default function TelemetryProvider() {
         </>
       )}
 
-      {/* ── Microsoft Clarity (Only activated upon verified consent) ──── */}
+      {/* ── Microsoft Clarity (Only activated upon verified consent) ────
+          SEC-7: Clarity is NOT configured in production and must not be
+          declared in Data Safety. Its hosts were removed from the CSP
+          (next.config.js), so even if NEXT_PUBLIC_CLARITY_ID is set by
+          mistake the script cannot load until Clarity is deliberately
+          adopted, disclosed in /privacy + Data Safety, and re-allowlisted. */}
       {isAccepted && clarityId && (
         <Script id="microsoft-clarity" strategy="afterInteractive">
           {`

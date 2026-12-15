@@ -116,7 +116,7 @@ const nextConfig = {
             // required for WebAssembly.instantiateStreaming / compileStreaming
             // used by MediaPipe Pose Landmarker in workers and main thread.
             // Narrowly scoped to WebAssembly only — does NOT allow JS eval().
-            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com https://*.google-analytics.com https://www.clarity.ms https://*.clarity.ms https://js.sentry-cdn.com https://va.vercel-scripts.com",
+            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com https://*.google-analytics.com https://js.sentry-cdn.com https://va.vercel-scripts.com",
             // OPEN-ITEMS SEC F-06 (2026-11-01): the nonce/hash routes
             // were re-attempted for this batch and remain impossible
             // for the same reason — the prerendered pages carry 4–6
@@ -134,9 +134,9 @@ const nextConfig = {
             "script-src-attr 'none'",
             "object-src 'none'",
             "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data: blob: https://*.supabase.co https://images.openfoodfacts.org https://*.openfoodfacts.org https://lh3.googleusercontent.com https://*.google-analytics.com https://*.googletagmanager.com https://*.clarity.ms",
+            "img-src 'self' data: blob: https://*.supabase.co https://images.openfoodfacts.org https://*.openfoodfacts.org https://lh3.googleusercontent.com https://*.google-analytics.com https://*.googletagmanager.com",
             "font-src 'self' data:",
-            "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://world.openfoodfacts.org https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.clarity.ms https://*.ingest.us.sentry.io https://*.ingest.sentry.io",
+            "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://world.openfoodfacts.org https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.ingest.us.sentry.io https://*.ingest.sentry.io",
             "media-src 'self' blob:",
             "worker-src 'self' blob:",
             "frame-ancestors 'none'",

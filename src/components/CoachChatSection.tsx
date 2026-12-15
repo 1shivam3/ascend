@@ -21,6 +21,8 @@ import { weightIsReal } from '@/lib/body-stats';
 import { isMinorAge } from '@/lib/minor-targets';
 import { settlePendingActions } from '@/lib/coach-action-executor';
 import CoachActionCard from '@/components/CoachActionCard';
+import ReportAIModal from '@/components/ReportAIModal';
+import { Flag } from 'lucide-react';
 import AiNoticeBanner from '@/components/AiNoticeBanner';
 import CoachMarkdown from '@/components/CoachMarkdown';
 import { FormSessionRepository } from '@/features/form-coach/repositories/FormSessionRepository';
@@ -171,6 +173,10 @@ export default function CoachChatSection() {
   const setDailyLeftRaw = useCoachChatStore((s) => s.setDailyLeft);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  // LEG-3: Play GenAI policy — every assistant message carries a
+  // report affordance (coach chat was the one generative surface
+  // without it). Snippet = the reported message's text.
+  const [reportSnippet, setReportSnippet] = useState<string | null>(null);
   const [error, setError] = useState<'generic' | 'cap' | 'rate' | null>(null);
   const dailyLeft = currentDailyLeft(
     { dailyLeft: storedDailyLeft, dailyLeftDate: storedDailyLeftDate },
@@ -309,9 +315,8 @@ export default function CoachChatSection() {
 
     return {
       todayStr,
-      userName: profile?.name ?? null,
-      // Phase 3 (Task 3.1): the coach sees the user's age as data;
-      // the same field drives the MINOR ATHLETE prompt rule below.
+      // LEG-1: name never leaves for AI providers; age only derives
+      // the minor flag (context renders no exact age).
       ageYears: profile?.age ?? null,
       // Task 1.1: a placeholder bodyweight the user never entered is
       // NOT context — the coach must see "not logged" and work without
@@ -572,9 +577,23 @@ export default function CoachChatSection() {
                   </span>
                 </div>
               )}
-              <p className="text-2xs font-bold text-text-secondary">
-                {m.role === 'user' ? t('coachChat.you') : t('coachChat.coach')}
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-2xs font-bold text-text-secondary">
+                  {m.role === 'user' ? t('coachChat.you') : t('coachChat.coach')}
+                </p>
+                {m.role === 'assistant' && (
+                  <button
+                    type="button"
+                    onClick={() => setReportSnippet(m.content)}
+                    aria-label={t('common.reportAiContent')}
+                    title={t('common.reportAiContent')}
+                    data-testid="report-ai-coach-chat"
+                    className="p-1.5 -my-1 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+                  >
+                    <Flag className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
               {m.role === 'assistant' ? (
                 // N4: model prose leaks ISO dates ("2026-11-06") into
                 // sentences — display them in the one date format.
@@ -655,6 +674,12 @@ export default function CoachChatSection() {
           {t('coachChat.send')}
         </button>
       </div>
+      <ReportAIModal
+        isOpen={reportSnippet !== null}
+        onClose={() => setReportSnippet(null)}
+        sourceFeature="AI Coach Chat"
+        aiContentSnippet={reportSnippet ?? ''}
+      />
     </section>
   );
 }

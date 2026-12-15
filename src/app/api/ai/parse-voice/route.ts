@@ -3,7 +3,7 @@ import { RateLimitUnavailableError, checkRateLimit } from '@/lib/rate-limit';
 import { checkAiDailyQuota, aiQuotaExceededResponse, AiActorAuthError } from '@/lib/ai-quota';
 import { AiGlobalCapExceededError, executeMultiProviderText } from '@/lib/ai-provider';
 import { MAX_PR_WEIGHT_KG } from '@/lib/strength-standards';
-import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse, redactSecrets } from '@/lib/server-security';
 import { kgToLbs } from '@/lib/units';
 
 export const runtime = 'nodejs';
@@ -162,6 +162,9 @@ Respond with ONLY raw JSON matching this schema:
   } catch (err: any) {
     if (err instanceof RequestBodyTooLargeError) {
       return requestBodyTooLargeResponse();
+    }
+    if (err instanceof MalformedJsonBodyError) {
+      return malformedJsonBodyResponse();
     }
     const rawMsg = err?.message || 'Failed to parse voice';
     return NextResponse.json({ error: 'AI_PARSE_FAILED', message: redactSecrets(rawMsg) }, { status: 500 });

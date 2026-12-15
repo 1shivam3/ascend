@@ -174,7 +174,29 @@ export async function readMultipartFormDataWithLimit(req: Request, maxBytes: num
 export async function readJsonBodyWithLimit<T = any>(req: Request, maxBytes: number): Promise<T> {
   const text = await readTextBodyWithLimit(req, maxBytes);
   if (!text.trim()) return {} as T;
-  return JSON.parse(text) as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    // SEC-9: malformed JSON is a client error (400), not a 500 with
+    // an internal SyntaxError message.
+    throw new MalformedJsonBodyError();
+  }
+}
+
+/** Thrown by readJsonBodyWithLimit on unparseable JSON (SEC-9). */
+export class MalformedJsonBodyError extends Error {
+  constructor() {
+    super('Request body is not valid JSON.');
+    this.name = 'MalformedJsonBodyError';
+  }
+}
+
+/** Standard 400 response for malformed JSON bodies. */
+export function malformedJsonBodyResponse(): NextResponse {
+  return NextResponse.json(
+    { error: 'MALFORMED_JSON', message: 'Request body is not valid JSON.' },
+    { status: 400 }
+  );
 }
 
 /** Standard 413 response for oversized request bodies. */

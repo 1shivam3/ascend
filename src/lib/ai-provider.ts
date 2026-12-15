@@ -38,7 +38,10 @@ export class AiGlobalCapExceededError extends Error {
 export function getAiDailyGlobalCap(): number {
   const raw = Number(process.env.AI_DAILY_GLOBAL_CAP);
   if (Number.isFinite(raw) && raw > 0) return Math.floor(raw);
-  if (Number.isFinite(raw) && raw <= 0 && process.env.AI_DAILY_GLOBAL_CAP !== undefined) return 0;
+  // SEC-10: a cap of 0/negative used to silently disable the spend
+  // breaker — one bad env edit meant unbounded provider spend. The
+  // breaker now only disables via the explicit opt-out flag.
+  if (process.env.AI_DAILY_CAP_DISABLED === '1') return 0;
   return DEFAULT_AI_DAILY_GLOBAL_CAP;
 }
 

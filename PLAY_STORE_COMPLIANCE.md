@@ -1,6 +1,6 @@
 # ASCEND — Google Play Compliance Checklist
 
-Last audited: December 14, 2026 (telemetry/Data Safety re-verified against production env configuration; originally October 20, 2026, PR #13)
+Last audited: December 15, 2026 (Batch 7 legal pass: privacy v2.14, AI-sharing disclosure corrected, Data Safety table aligned to code; originally October 20, 2026, PR #13)
 Production URLs (must stay live — Play reviewers fetch them):
 
 - Privacy Policy: https://ascendtonext.vercel.app/privacy
@@ -12,8 +12,8 @@ Production URLs (must stay live — Play reviewers fetch them):
 
 | Requirement | Status | Where / notes |
 |---|---|---|
-| Privacy policy (public URL, accurate) | ✅ Done | `/privacy` v2.13 — discloses Supabase sync, AI providers (Groq → OpenRouter → Google Gemini), Upstash QStash scheduling, Resend email, device-only progress photos, consent-gated diagnostics (GA4 / Sentry / Vercel Analytics), retention + user rights. Contact email constant: `src/lib/legal.ts` (`SUPPORT_EMAIL`). **Must match the email in Play Console.** |
-| Terms of service | ✅ Done | `/terms` v2.13 — 13+ eligibility, medical/assumption-of-risk section, multi-provider AI terms, deletion rights. |
+| Privacy policy (public URL, accurate) | ✅ Done | `/privacy` v2.14 — discloses Supabase sync, AI providers (Groq → OpenRouter → Google Gemini), Upstash QStash scheduling, Resend email, device-only progress photos, consent-gated diagnostics (GA4 / Sentry / Vercel Analytics), retention + user rights. Contact email constant: `src/lib/legal.ts` (`SUPPORT_EMAIL`). **Must match the email in Play Console.** |
+| Terms of service | ✅ Done | `/terms` v2.14 — 13+ eligibility, medical/assumption-of-risk section, multi-provider AI terms, deletion rights. |
 | Health disclaimer (fitness/nutrition ≠ medical advice) | ✅ Done | Terms §2 + `/disclaimer` page + visible line in Settings legal area + link from Settings. |
 | Account deletion in-app | ✅ Done | Settings → Delete Account (typed "DELETE" confirmation). Calls `/api/auth/delete-account`, which purges **all** user tables server-side (incl. `user_feedback`, `push_subscriptions`, `notification_preferences/deliveries`) **and** the Supabase Auth user via service role, then wipes all local `ascend_*`/`sb-*` storage. |
 | Account deletion web URL (Play mandatory: app name + steps + submit) | ✅ Done | `/delete-account` — describes in-app steps and offers an email-verification flow (single-use token via Resend) for users who uninstalled. |
@@ -58,16 +58,19 @@ Data is **encrypted in transit** (TLS everywhere). Users can request deletion: *
 
 | Data type (Play category) | Collected? | Shared? | Required/Optional | Purpose |
 |---|---|---|---|---|
-| Name (Personal info) | Yes, if account created | No | Optional (account) | Account management, app functionality |
+| Name (Personal info) | Yes, if account created | No — never sent to AI providers (LEG-1 fix) | Optional (account) | Account management, app functionality |
+| Other info (Personal info): gender, height, diet preference, goals, date of birth | Yes, if account created (profile sync) | No (gender/bodyweight ride in AI training context; DOB never sent, minor flag only) | Optional | App functionality, personalization |
 | Email address (Personal info) | Yes, if account created | No | Optional (account) | Account management, account deletion verification |
-| User IDs (Personal info) | Yes (Supabase account ID; anonymous guest ID on-device) | No | Required (guest ID is on-device only) | App functionality |
-| Workouts, PRs, body metrics, nutrition (Health & fitness) | Yes | No | Optional (cloud sync; local-only in Guest Mode) | App functionality, personalization |
-| Meal photos (Photos & videos) | Yes — only when the user uses AI meal scan; processed by Groq / Google Gemini APIs, **not stored on ASCEND servers** | Yes — with the AI service provider, for processing only | Optional (the scan feature) | App functionality |
+| User IDs (Personal info) | Yes (Supabase account ID; no guest ID exists — guest AI quota keys are server-side IP hashes) | No | Required for account; guest mode none | App functionality |
+| Workouts, PRs, body metrics/measurements, nutrition, habits, check-ins, coach plans (Health & fitness) | Yes | Yes — training context shared with AI providers (Groq → OpenRouter → Gemini; free-tier may retain) only when user invokes AI features | Optional (cloud sync + AI features; local-only in Guest Mode) | App functionality, personalization |
+| Meal photos (Photos & videos) | Yes — only when the user uses AI meal scan; **not stored on ASCEND servers** | Yes — Groq first, then OpenRouter free-tier vision (may retain), then Google Gemini | Optional (the scan feature) | App functionality |
+| Profile avatar photo (Photos & videos) | Yes, if set + account (synced in profiles.avatar_url) | No | Optional | Account management |
 | Progress photos | **No** — stored only on the user's device, never uploaded | No | — | — |
-| Voice recordings | **No** — transcribed on-device; only the transcript text is sent for parsing | Text transcript only, to AI provider | Optional | App functionality |
-| Push subscription endpoint (Device or other IDs) | Yes, if reminders enabled | Processed by Upstash QStash (scheduling) and the push service | Optional | App functionality (reminders) |
+| Voice recordings | **No** — Android app transcribes on-device; web path may process audio on the browser provider's servers; ASCEND stores no audio | Transcript text only, to AI providers | Optional | App functionality |
+| Push subscription endpoint (Device or other IDs) | Yes, if web reminders enabled (Android reminders are local) | Push service only; QStash trigger carries no personal data | Optional | App functionality (reminders) |
+| Analytics client ID / IP address (Device or other IDs) | Yes — only after consent opt-in (GA4 client ID, Sentry event metadata) | Yes — Google, Vercel, Sentry (processing) | Optional (consent) | Analytics, diagnostics |
 | Feedback messages (App activity / user-generated content) | Yes, if the user submits feedback | Emailed to support via Resend when configured | Optional | App functionality, support |
-| Diagnostics / usage analytics | Yes — **only if the user opts in** via the consent banner (GA4 + Vercel Analytics usage events; Sentry crash/error diagnostics). Nothing is collected before consent or after declining | Yes — with Google (GA4), Vercel (Analytics) and Sentry, for processing only | Optional (consent) | Analytics, crash/error diagnostics. Sanitized, non-identifying app events only — never workout, nutrition, or body data (see `/privacy` §4) |
+| Diagnostics / usage analytics | Yes — **only if the user opts in** via the consent banner (GA4 + Vercel Analytics usage events; Sentry crash/error diagnostics). Nothing is collected before consent or after declining | Yes — with Google (GA4), Vercel (Analytics) and Sentry, for processing only | Optional (consent) | Analytics, crash/error diagnostics. Standard technical identifiers (client ID, IP, device type) + sanitized app events — never workout, nutrition, or body data (see `/privacy` §4) |
 | Approximate/precise location | No | No | — | — |
 | Financial info, contacts, calendar, SMS | No | No | — | — |
 
@@ -120,7 +123,7 @@ Data is **encrypted in transit** (TLS everywhere). Users can request deletion: *
    - App access: **"No login required — tap 'Continue as Guest'. All features available in guest mode; sign-in is optional cloud backup."**
    - News app: No. Government app: No. COVID-19: No.
 6. **Store listing** — icon (repo has `public/icon-512.png` + maskable), feature graphic, screenshots, short/full description. Do not promise "medical" benefits. Scheduled reminders in the Android app are delivered on-device (local notifications) and are reliable; do not promise server-sent announcements (that would need the future FCM work above).
-7. **Closed testing (new personal accounts)** — Play requires new personal developer accounts to run a **closed test with at least 12 opted-in testers for 14 days** before production access. Plan the calendar for it.
+7. **Closed testing** — N/A: the 12-tester/14-day closed-test requirement applies to new *personal* developer accounts; this is an organization account (SHIVAM KUMAR proprietorship, D-U-N-S on file).
 8. **Countries & release** — select distribution countries, complete the declarations, submit for review.
 
 ## If you change data practices later

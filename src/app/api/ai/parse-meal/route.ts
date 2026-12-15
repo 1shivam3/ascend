@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { RateLimitUnavailableError, checkRateLimit } from '@/lib/rate-limit';
 import { checkAiDailyQuota, aiQuotaExceededResponse, AiActorAuthError } from '@/lib/ai-quota';
 import { executeMultiProviderText } from '@/lib/ai-provider';
-import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse, redactSecrets } from '@/lib/server-security';
 import { parseNaturalMealOffline, calculateMealMacros } from '@/lib/macros';
 import { MAX_ITEM_CALORIES, MAX_ITEM_MACRO_G } from '@/lib/scan-meal-sanitize';
 import { FoodItem } from '@/lib/types';
@@ -195,6 +195,9 @@ RULES FOR PRECISION:
   } catch (err: any) {
     if (err instanceof RequestBodyTooLargeError) {
       return requestBodyTooLargeResponse();
+    }
+    if (err instanceof MalformedJsonBodyError) {
+      return malformedJsonBodyResponse();
     }
     const rawMsg = err?.message || 'Failed to parse meal.';
     console.error('Parse meal API error:', redactSecrets(rawMsg));

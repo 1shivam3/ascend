@@ -26,7 +26,6 @@ import {
 
 function userWithPainHistory(): CoachChatUserData {
   return {
-    userName: 'Test',
     bodyweightKg: 80,
     unit: 'kg',
     goal: 'strength',

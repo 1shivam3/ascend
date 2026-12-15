@@ -83,6 +83,11 @@ const TABLES_TO_DELETE: Array<{ table: string; idCol: string }> = [
   { table: 'notification_preferences', idCol: 'user_id' },
   { table: 'coach_blocks', idCol: 'user_id' },
   { table: 'weekly_reviews', idCol: 'user_id' },
+  // Batch 4 user_state singleton (macro goals, schedule, habits,
+  // check-ins, coach payload). FK cascade would cover it when the
+  // auth user is deleted, but explicit purge keeps the erasure
+  // report honest and covers partial-failure retries.
+  { table: 'user_state', idCol: 'user_id' },
   { table: 'profiles', idCol: 'id' },
 ];
 
@@ -370,8 +375,21 @@ export async function POST(req: Request) {
       try {
         const { error } = await supabase.from(table).delete().eq(idCol, userId);
         if (error) {
-          deleteResults[table] = { deleted: false, error: error.message };
-          allTablesDeleted = false;
+          // A table that does not exist yet (migration not applied,
+          // e.g. user_state pre-Batch-4-migration) holds no user
+          // data — that is erasure-complete, not a partial failure.
+          const msg = error.message?.toLowerCase() || '';
+          const missingTable =
+            (error as any).code === '42P01' ||
+            (error as any).code === 'PGRST205' ||
+            msg.includes('does not exist') ||
+            msg.includes('schema cache');
+          if (missingTable) {
+            deleteResults[table] = { deleted: true, error: null };
+          } else {
+            deleteResults[table] = { deleted: false, error: error.message };
+            allTablesDeleted = false;
+          }
         } else {
           deleteResults[table] = { deleted: true, error: null };
         }

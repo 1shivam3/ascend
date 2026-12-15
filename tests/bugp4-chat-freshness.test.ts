@@ -15,7 +15,6 @@ import { useCoachChatStore } from '../src/lib/coach-chat-store';
 
 function minimalUser(over: Partial<CoachChatUserData> = {}): CoachChatUserData {
   return {
-    userName: 'Test Lifter',
     bodyweightKg: 80,
     unit: 'kg',
     goal: 'muscle_gain',

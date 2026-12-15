@@ -78,7 +78,7 @@ $$\text{OPEN ASCEND} \longrightarrow \text{KNOW WHAT TO DO TODAY} \longrightarro
   * *"Bench press 80 kg 5 reps rpe 8"*
   * *"Squat 100 char rpe saat"* (Hinglish numbers supported)
   * *"Deadlift 120 paanch rpe aath"*
-* Parses exercise, weight, reps, and RPE completely on-device or via fast local speech matching.
+* Speech recognition is on-device in the Android app (browser speech recognition on web, which may process audio on the browser provider's servers); the resulting transcript is parsed by the AI provider cascade (Groq → OpenRouter → Google Gemini) to extract exercise, weight, reps, and RPE.
 
 ### 🥗 6. Precision Nutrition & Macro Tracking
 * **Calibrated Macronutrient Alignment:** Balanced calculation between calories and macronutrients:
@@ -111,20 +111,21 @@ ASCEND is engineered to meet all guidelines for mobile app store publication:
 ### 2. Google Play Health Apps Policy
 * **Conspicuous Non-Medical Disclosures:** Clear medical disclaimers (`/disclaimer`) and in-app banners state that ASCEND is for informational/tracking purposes only.
 * **Emergency Medical Notice:** Advises users to cease exercise and contact emergency services (911/112) immediately in case of acute chest pain, dizziness, or shortness of breath.
-* **PAR-Q Readiness:** Includes full Physical Activity Readiness Questionnaire screening prior to heavy lifting.
+* **PAR-Q Readiness:** Physical Activity Readiness Questionnaire (PAR-Q) guidance is published in the in-app Medical & Safety Disclaimer.
 
 ### 3. Data Safety Form Answers (Google Play Console)
 | Data Category | Data Type | Collected? | Stored Where? | Shared with 3rd Parties? |
 |---|---|---|---|---|
-| **Personal Info** | Name, Email | Optional (Cloud Sync only) | Private Supabase PostgreSQL (RLS) | No |
-| **Health & Fitness** | Fitness, workouts, PRs, bodyweight, height | Yes (user-entered) | 100% on-device (`localStorage`) in Guest Mode; private encrypted Supabase in Cloud Mode | No |
-| **Device Identifiers** | Web Push Subscription Token & Keys | Optional (Reminder Center) | Supabase `push_subscriptions` table (for push delivery only) | No |
-| **Photos & Videos** | Food / meal photos | Optional (on-demand) | Ephemeral in-memory | Only to the AI vision provider cascade if user scans meal |
-| **Audio Files** | Voice dictation | Optional (on-demand) | Processed in-memory (Web Speech API) | No |
-| **App Performance** | Crash logs, analytics | Optional (opt-in Sentry/GA) | Zero tracking cookies | No third-party sales |
+| **Personal Info** | Name, email, gender, height, diet preference, goals, date of birth, avatar photo | Optional (Cloud Sync only) | Private Supabase PostgreSQL (RLS) | No — name/email/DOB are never sent to AI providers |
+| **Health & Fitness** | Workouts, PRs, bodyweight, measurements, nutrition, habits, check-ins, coach plans | Yes (user-entered) | 100% on-device (`localStorage`) in Guest Mode; private Supabase in Cloud Mode | Training context (gender, bodyweight, workouts, PRs, meals summary, injuries, pain episodes, check-in notes; minor flag for under-18s) is shared with AI providers (Groq → OpenRouter → Google Gemini; some OpenRouter models are free-tier and may retain submitted content) only when the user invokes AI features |
+| **Device Identifiers** | Web Push subscription token & keys; analytics client ID / IP (opt-in diagnostics only) | Optional (Reminder Center / consent) | Supabase `push_subscriptions` (push delivery only); GA4/Sentry/Vercel after opt-in | Push service for delivery; Google/Vercel/Sentry for opt-in analytics/diagnostics. QStash scheduling receives no personal data |
+| **Photos & Videos** | Meal photos; profile avatar; progress photos | Meal photos optional (on-demand); avatar optional (Cloud Sync); progress photos never collected | Meal photos ephemeral in-memory, not stored; avatar in Supabase profile; progress photos device-only | Meal photos to the AI vision cascade (Groq → OpenRouter free-tier → Google Gemini) if user scans a meal |
+| **Audio Files** | Voice dictation | Optional (on-demand) | Audio never stored by ASCEND; on-device recognition in Android app, browser-provider recognition on web | Transcript text only, to the AI provider cascade |
+| **App Activity** | Feedback messages + device diagnostics; AI chat messages; AI content reports | Optional (user-submitted) | Supabase; feedback/reports emailed to support via Resend when configured | Chat text to AI providers; feedback via Resend |
+| **App Performance** | Usage analytics, crash logs | Optional (opt-in GA4 / Vercel Analytics / Sentry; nothing loads before consent) | Provider dashboards | Google (GA4), Vercel, Sentry — processing only, no sales, no ads |
 
 ### 4. Account & User Data Deletion (Play Store Mandatory)
-* **In-App Account Deletion:** Trainees can erase their account, all synchronized cloud data (10 tables cascade purged), and wiped local storage at any time via **Settings $\rightarrow$ Account & Privacy $\rightarrow$ "Delete My Account"**.
+* **In-App Account Deletion:** Trainees can erase their account, all synchronized cloud data (all user tables purged, plus feedback records and the auth user), and wiped local storage at any time via **Settings $\rightarrow$ Account & Privacy $\rightarrow$ "Delete My Account"**.
 * **External Web Deletion Portal:** In strict compliance with Google Play Data Safety policies, users can request account and data deletion without reinstalling the app via [`/delete-account`](https://ascendtonext.vercel.app/delete-account).
 * **Guest Local Wiping:** Guest users can instantly wipe all local device storage via **Settings $\rightarrow$ Data Vault $\rightarrow$ "Wipe All Data"**.
 * **Deletion & Retention:** Deleting your account erases your data from ASCEND's cloud databases and authentication directory right away; manual deletion requests are completed within 30 days. AI providers may retain request logs for up to 30 days under their own policies (see Terms §4 / Privacy Policy) — ASCEND keeps no copy.
@@ -132,7 +133,7 @@ ASCEND is engineered to meet all guidelines for mobile app store publication:
 
 ### 5. Hardware Permissions
 * **Camera:** Used strictly for barcode scanning (Open Food Facts) and meal photo capture. Video streams are analyzed in real-time and never recorded.
-* **Microphone:** Used strictly for speech-to-text workout dictation. Audio is transcribed via browser speech recognition and never recorded or transmitted.
+* **Microphone:** Used strictly for speech-to-text workout dictation. In the Android app transcription is on-device; in a web browser it uses the browser's speech recognition, which may process audio on the browser provider's servers. ASCEND never stores raw audio; only the transcript text is sent to the AI provider cascade for parsing.
 * **Notifications:** Reminder delivery is platform-split — web push (VAPID) in browsers/PWA, and on-device **local notifications** (`@capacitor/local-notifications`) inside the Android app, where web push cannot reach the closed WebView. Local reminders are scheduled from the same preference model and fire even with the app closed.
 
 ### 6. Age & Child Safety
@@ -143,7 +144,7 @@ ASCEND is engineered to meet all guidelines for mobile app store publication:
 ## 🔒 Privacy, Security & Data Ownership
 
 * **Local-First Default:** All workouts, PRs, nutrition history, and settings are stored locally in browser `localStorage` by default (Guest Mode).
-* **Encrypted Cloud Sync (Optional):** Trainees can securely sign in with Google OAuth to back up their data to a private Supabase database protected by Row Level Security (RLS).
+* **Encrypted Cloud Sync (Optional):** Trainees can securely sign in with Google or email & password to back up their data to a private Supabase database protected by Row Level Security (RLS).
 * **Zero Advertising Monetization:** No ad networks, no tracking pixels, no selling of user training or health data.
 * **Data Vault (Backup & Restore):** 1-tap export of your complete athletic history to a standardized `.json` backup file with instant restoration.
 
@@ -225,7 +226,7 @@ npm run start
 * **Native APK / AAB (Capacitor for Google Play Store):**
   ```bash
   npm install @capacitor/core @capacitor/cli @capacitor/android
-  npx cap init Ascend com.ascend.app
+  npx cap init Ascend com.ascend.training
   npm run build
   npx cap add android
   npx cap open android

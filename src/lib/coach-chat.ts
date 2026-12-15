@@ -534,11 +534,12 @@ export interface CoachChatPrSummary {
 }
 
 export interface CoachChatUserData {
-  userName: string | null;
-  /** Phase 3 (Task 3.1): the user's age when known — rendered into
-   * the context so the model can see a minor's age as data, and the
-   * client derives the system prompt's MINOR ATHLETE rule flag from
-   * the same profile field. Optional: older builders omit it. */
+  /** LEG-1 (pre-Play audit): the user's NAME is never sent to AI
+   * providers — there is deliberately no name field here. Age is
+   * carried only to derive the minor flag: the context renders
+   * "Minor athlete: yes" for 13–17 and nothing otherwise, never the
+   * exact age. The system prompt's MINOR ATHLETE rule flag derives
+   * from the same profile field client-side. */
   ageYears?: number | null;
   /** T3 (bug program Phase 4): the client's local today (yyyy-mm-dd).
    * The context always anchors "today" explicitly — before, the date
@@ -861,8 +862,8 @@ export function buildCoachChatContext(
   const sections: string[] = [];
 
   const userLine = [
-    `Name: ${data.userName ?? 'not set'}`,
-    ...(data.ageYears != null ? [`Age: ${data.ageYears}`] : []),
+    // LEG-1: no name, no exact age — minor status only, when true.
+    ...(data.ageYears != null && data.ageYears < 18 ? ['Minor athlete: yes'] : []),
     `Bodyweight: ${data.bodyweightKg != null ? fmtKg(data.bodyweightKg, data.unit) : 'not logged'}`,
     `Goal: ${data.goal ?? 'not set'}`,
     `Experience: ${data.experience ?? 'not set'}`,

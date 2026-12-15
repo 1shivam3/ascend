@@ -134,10 +134,10 @@ export default function TermsPage() {
             Users agree NOT to use AI features to generate abusive, offensive, defamatory, or harmful content, or to attempt prompt injection attacks against the service.
           </p>
           <p>
-            <strong>Free-Tier Models &amp; Your Data:</strong> Some models in the AI fallback chain are free-tier services (served via OpenRouter). When a free-tier model handles your request, its provider may retain the text you submitted and use it to operate, improve, or train its models, under that provider&apos;s own terms and privacy policy. Commercial-tier providers in the chain do not train on API data; meal photos are sent to free-tier vision models only as a fallback when the commercial providers are unavailable, as the Privacy Policy describes. Do not enter sensitive personal information into AI features. See our <Link href="/privacy" className="text-accent underline">Privacy Policy</Link> for exactly what is sent.
+            <strong>Free-Tier Models &amp; Your Data:</strong> Some models in the AI fallback chain are free-tier services (served via OpenRouter). When a free-tier model handles your request, its provider may retain the text you submitted and use it to operate, improve, or train its models, under that provider&apos;s own terms and privacy policy. Commercial-tier providers in the chain do not train on API data; meal photos go to Groq first, then to free-tier vision models via OpenRouter if Groq is unavailable, and only then to Google Gemini, as the Privacy Policy describes. Do not enter sensitive personal information into AI features. See our <Link href="/privacy" className="text-accent underline">Privacy Policy</Link> for exactly what is sent.
           </p>
           <p>
-            <strong>In-App Reporting:</strong> If you receive any objectionable, unsafe, or inappropriate AI output, you must report it using the integrated in-app flag button. Flagged content is immediately suppressed and logged for safety review in compliance with Google Play Store AI Policies.
+            <strong>In-App Reporting:</strong> If you receive any objectionable, unsafe, or inappropriate AI output, you must report it using the integrated in-app flag button. The report (reason, optional details, and an excerpt of the output) is sent to the developer for safety review in compliance with Google Play Store AI Policies, and a copy is kept on your device.
           </p>
         </section>
 
@@ -177,7 +177,7 @@ export default function TermsPage() {
             8. Contact &amp; Updates to Terms
           </h2>
           <p>
-            We reserve the right to modify these Terms of Service at any time. Continued use of the application following any modifications signifies your acceptance of the updated terms. For legal inquiries, contact <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent underline">{SUPPORT_EMAIL}</a>.
+            ASCEND is operated by SHIVAM KUMAR (sole proprietorship), Samastipur, Bihar, India. We reserve the right to modify these Terms of Service at any time; material changes are announced in the app with the new version number. Continued use of the application following any modifications signifies your acceptance of the updated terms. For legal inquiries, contact <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent underline">{SUPPORT_EMAIL}</a>.
           </p>
         </section>
       </div>

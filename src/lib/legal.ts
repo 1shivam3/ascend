@@ -11,7 +11,7 @@
 export const SUPPORT_EMAIL = 'ascendfitnessapp.help@gmail.com';
 
 /** Last-updated line rendered on the legal pages. */
-export const LEGAL_LAST_UPDATED = 'December 14, 2026';
+export const LEGAL_LAST_UPDATED = 'December 15, 2026';
 
 /** Policy document version — bump together with LEGAL_LAST_UPDATED on changes. */
-export const LEGAL_VERSION = '2.13';
+export const LEGAL_VERSION = '2.14';

@@ -5,6 +5,7 @@ import './globals.css';
 import { ToastProvider } from '@/components/ui/Toast';
 import { NavigationProvider } from '@/lib/navigation';
 import TelemetryProvider from '@/components/TelemetryProvider';
+import LegalUpdateBanner from '@/components/LegalUpdateBanner';
 import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 import SkipLink from '@/components/SkipLink';
 
@@ -116,6 +117,7 @@ export default function RootLayout({
 
         {/* Environment-driven & consent-gated telemetry */}
         <TelemetryProvider />
+        <LegalUpdateBanner />
 
         <ToastProvider>
           <NavigationProvider>{children}</NavigationProvider>

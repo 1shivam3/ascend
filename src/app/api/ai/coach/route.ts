@@ -92,7 +92,7 @@ import { RateLimitUnavailableError, checkRateLimit } from '@/lib/rate-limit';
 import { validateCoachOutput } from '@/lib/coach-output';
 import { detectSafetyStop, COACH_CHAT_REFER_OUT } from '@/lib/coach-chat';
 import { checkAiDailyQuota, aiQuotaExceededResponse, AiActorAuthError } from '@/lib/ai-quota';
-import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse, redactSecrets } from '@/lib/server-security';
 
 export async function POST(req: Request) {
   // 1. Rate limiting: 25 requests per minute per client IP
@@ -360,6 +360,9 @@ Schema:
   } catch (error: any) {
     if (error instanceof RequestBodyTooLargeError) {
       return requestBodyTooLargeResponse();
+    }
+    if (error instanceof MalformedJsonBodyError) {
+      return malformedJsonBodyResponse();
     }
     // Task 2.3: the fleet-wide daily cap gets the same shape
     // coach-chat returns (429 AI_DAILY_CAP), not a generic 500 —

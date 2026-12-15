@@ -51,12 +51,12 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | FUNC-29 | HIGH | 6 | FIXED-NEEDS-DEVICE | Batch 6: session generation token checked after every await in startCamera (getUserMedia/play/ZXing import/decode), native loop + watchdog stale-checked, lookup result dropped if close/reopen during fetch, manual+camera single-lookup lock. Logic traced; camera on/off needs real device. |
 | FUNC-30 | HIGH | 6 | FIXED-VERIFIED | Batch 6: derivePerServing shared by catalog route, OFF v2/v0, client normalization (custom + API) and scannedProductToFoodItem; whey 36g scoop defaults 1 serving/140kcal. tests/batch6-nutrition-barcode.test.ts + barcode-route.test.ts. |
 | FUNC-31 | HIGH | 6 | FIXED-VERIFIED | Batch 6: nextFoodItemOnUnitChange converts quantity via gram equivalents (gramsForUnit single source, servingGrams override for scanned products); clean DB rows re-estimate at converted qty, scanned/custom/edited rows keep macros verbatim. tests/batch6 (katori<->g, g->kg, serving<->g whey, unmatched oz). |
-| LEG-1 | HIGH | 7 | OPEN | |
-| LEG-2 | HIGH | 7 | OPEN | |
-| LEG-3 | HIGH | 7 | OPEN | |
-| LEG-4 | HIGH | 7 | OPEN | |
-| LEG-5 | HIGH | 7 | OPEN | |
-| LEG-6 | HIGH | 7 | OPEN | |
+| LEG-1 | HIGH | 7 | FIXED-VERIFIED | Name removed from ai-context + coach-chat (field deleted); exact age replaced by minor flag; policy §2 lists exact context sent. Test-pinned (batch7). |
+| LEG-2 | HIGH | 7 | FIXED-VERIFIED | Copy corrected to true order Groq→OpenRouter free→Gemini (privacy, terms, aiNotice en/hi, README, compliance). Code order kept (owner decision 2026-11-05 in ai-provider comment); disclosure now matches. |
+| LEG-3 | HIGH | 7 | FIXED-VERIFIED | Report button per assistant message in CoachChatSection; all 6 generative surfaces test-pinned. |
+| LEG-4 | HIGH | 7 | FIXED-VERIFIED | Privacy §1/§4 + Data Safety (compliance+README) list gender/height/diet/goals/DOB/avatar sync. |
+| LEG-5 | HIGH | 7 | FIXED-VERIFIED | SHIVAM KUMAR (sole proprietorship) + support email in privacy §8 and terms §8. |
+| LEG-6 | HIGH | 7 | FIXED-VERIFIED | README Data Safety table replaced; voice/mic copy corrected to transcript-to-AI truth. |
 | SEC-1 | HIGH | 7 | RESOLVED-VERIFIED (live RLS clean 2026-12-14) | |
 | PERF-5 | HIGH | 8 | OPEN | |
 | REL-1 | HIGH | 8 | OPEN | |
@@ -123,13 +123,13 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | FUNC-79 | MEDIUM | 11 | OPEN | |
 | FUNC-80 | MEDIUM | 11 | OPEN | |
 | FUNC-81 | MEDIUM | 11 | OPEN | |
-| LEG-10 | MEDIUM | 11 | OPEN | |
-| LEG-11 | MEDIUM | 11 | OPEN | |
-| LEG-12 | MEDIUM | 11 | OPEN | |
-| LEG-13 | MEDIUM | 11 | OPEN | |
-| LEG-14 | MEDIUM | 11 | OPEN | |
-| LEG-7 | MEDIUM | 11 | OPEN | |
-| LEG-8 | MEDIUM | 11 | OPEN | |
+| LEG-10 | MEDIUM | 11 | FIXED-VERIFIED (early) | Reports POST to /api/feedback ([AI-REPORT] title, category general — DB CHECK has no ai-report value); local copy kept. |
+| LEG-11 | MEDIUM | 11 | FIXED-VERIFIED (early) | Privacy §1/§4 sync lists complete incl. habits/check-ins/coach/barcodes/user_state. |
+| LEG-12 | MEDIUM | 11 | FIXED-VERIFIED (early) | OFF ODbL credit in barcode result UI, source-tagged (custom barcodes uncredited). |
+| LEG-13 | MEDIUM | 11 | FIXED-VERIFIED (early) | IP rate-limit processing disclosed privacy §1/§4; live row purge UNVERIFIED. |
+| LEG-14 | MEDIUM | 11 | FIXED-VERIFIED (early) | Feedback diagnostics disclosed privacy §1. |
+| LEG-7 | MEDIUM | 11 | FIXED-VERIFIED (early) | Consent banner + Settings name GA4/Vercel Analytics/Sentry (en+hi). |
+| LEG-8 | MEDIUM | 11 | FIXED-VERIFIED (early) | Privacy §4 + Data Safety disclose analytics client ID/IP; Sentry project settings UNVERIFIED (owner). |
 | LEG-9 | MEDIUM | 11 | FIXED-VERIFIED | Health data flow deleted with the integration; privacy-page Health Connect bullet removed; PLAY_STORE_COMPLIANCE permissions row updated. (Legal version bump still owed in Batch 7.) |
 | PERF-10 | MEDIUM | 11 | OPEN | |
 | PERF-11 | MEDIUM | 11 | OPEN | |
@@ -191,13 +191,13 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | FUNC-97 | LOW | 12 | OPEN | |
 | FUNC-98 | LOW | 12 | OPEN | |
 | FUNC-99 | LOW | 12 | OPEN | |
-| LEG-15 | LOW | 12 | OPEN | |
-| LEG-16 | LOW | 12 | OPEN | |
-| LEG-17 | LOW | 12 | OPEN | |
-| LEG-18 | LOW | 12 | OPEN | |
+| LEG-15 | LOW | 12 | FIXED-VERIFIED (early) | README PAR-Q/tables/OAuth/appId corrected. |
+| LEG-16 | LOW | 12 | FIXED-VERIFIED (early) | Compliance guest-ID/QStash/voice/meal-photo/closed-testing corrected. |
+| LEG-17 | LOW | 12 | FIXED-VERIFIED (early) | DOB disclosed: guest on-device, syncs in Cloud Mode (Batch 4). |
+| LEG-18 | LOW | 12 | FIXED-VERIFIED (early) | Share-link/challenge-code sentence in privacy §1. |
 | LEG-19 | LOW | 12 | OPEN | |
-| LEG-20 | LOW | 12 | OPEN | |
-| LEG-21 | LOW | 12 | OPEN | |
+| LEG-20 | LOW | 12 | OPEN | (b) CCPA claim dropped, (c) deletion-record retention disclosed — done early. (a) splash image license UNVERIFIED, owner to confirm source. |
+| LEG-21 | LOW | 12 | FIXED-VERIFIED (early) | QStash wording corrected privacy §1. |
 | PERF-13 | LOW | 12 | OPEN | |
 | PERF-14 | LOW | 12 | OPEN | |
 | PERF-15 | LOW | 12 | OPEN | |
@@ -205,18 +205,18 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | REL-14 | LOW | 12 | OPEN | |
 | REL-15 | LOW | 12 | OPEN | |
 | REL-16 | LOW | 12 | OPEN | |
-| SEC-10 | LOW | 12 | OPEN | |
+| SEC-10 | LOW | 12 | FIXED-VERIFIED (early) | Cap 0/negative falls back to default; disable only via AI_DAILY_CAP_DISABLED=1; test-pinned. |
 | SEC-11 | LOW | 12 | OPEN | |
-| SEC-12 | LOW | 12 | OPEN | |
-| SEC-13 | LOW | 12 | OPEN | |
+| SEC-12 | LOW | 12 | FIXED-VERIFIED (early) | SECURITY.md rewritten: real provider list, support email, no custom-key fiction. |
+| SEC-13 | LOW | 12 | FIXED-VERIFIED (early) | .env.example: deletion secret REQUIRED, no fallback, 503 when unset. Live Vercel value UNVERIFIED (owner). |
 | SEC-14 | LOW | 12 | OPEN | |
-| SEC-15 | LOW | 12 | OPEN | |
+| SEC-15 | LOW | 12 | FIXED-VERIFIED (early) | rel="noopener noreferrer" already present on all target=_blank (verified Batch 7). |
 | SEC-16 | LOW | 12 | OPEN | |
 | SEC-17 | LOW | 12 | OPEN | |
 | SEC-18 | LOW | 12 | OPEN | |
-| SEC-7 | LOW | 12 | OPEN | |
-| SEC-8 | LOW | 12 | OPEN | |
-| SEC-9 | LOW | 12 | OPEN | |
+| SEC-7 | LOW | 12 | FIXED-VERIFIED (early) | Clarity hosts removed from CSP; loader comment documents re-adoption path. |
+| SEC-8 | LOW | 12 | FIXED-VERIFIED (early) | userNotes delimited + breakout-stripped in scan-meal prompt. |
+| SEC-9 | LOW | 12 | FIXED-VERIFIED (early) | MalformedJsonBodyError typed 400 in all readJsonBodyWithLimit routes; test-pinned. |
 | UX-12 | LOW | 12 | OPEN | |
 | UX-13 | LOW | 12 | OPEN | |
 | UX-14 | LOW | 12 | OPEN | |

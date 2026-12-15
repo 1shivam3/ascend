@@ -5,6 +5,8 @@ import { useModalA11y } from '@/lib/use-modal-a11y';
 import { X, Flag, AlertTriangle, ShieldCheck, Check } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { useTranslation } from '@/lib/i18n';
+import { apiFetch } from '@/lib/api-client';
+import { getSupabase } from '@/lib/supabase/client';
 import type { StringKey } from '@/lib/i18n/en';
 
 interface ReportAIModalProps {
@@ -67,6 +69,50 @@ export default function ReportAIModal({
     } catch {
       // Ignore localStorage errors
     }
+
+    // LEG-10 (pre-Play audit): a report that never leaves the device
+    // cannot be reviewed by the developer — Play's GenAI reporting
+    // requirement is about the developer receiving it. Send it via
+    // the feedback pipeline (category 'general' + AI-REPORT title:
+    // the user_feedback CHECK constraint has no ai-report value, and
+    // this works without a migration). No name/email is attached by
+    // the client; signed-in identity is anchored server-side from
+    // the session token, guests stay anonymous. Fire-and-forget:
+    // the local copy above is the fallback if the network fails.
+    void (async () => {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        try {
+          const supabase = getSupabase();
+          const {
+            data: { session },
+          } = (await supabase?.auth.getSession()) || { data: { session: null } };
+          if (session?.access_token) {
+            headers.Authorization = `Bearer ${session.access_token}`;
+          }
+        } catch {
+          // Guest: no header.
+        }
+        await apiFetch('/api/feedback', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            category: 'general',
+            title: `[AI-REPORT] ${sourceFeature} — ${selectedReason}`,
+            message: [
+              `AI content report (${sourceFeature})`,
+              `Reason: ${selectedReason}`,
+              additionalDetails.trim() ? `Details: ${additionalDetails.trim()}` : null,
+              aiContentSnippet ? `Reported output excerpt: ${aiContentSnippet.slice(0, 1000)}` : null,
+            ]
+              .filter(Boolean)
+              .join('\n'),
+          }),
+        });
+      } catch {
+        // Offline/failed: local audit copy remains; never block the user.
+      }
+    })();
 
     setSubmitted(true);
     toast.success(t('report.thanksMsg'), t('report.receivedTitle'));

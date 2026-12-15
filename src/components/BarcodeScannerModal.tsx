@@ -1006,6 +1006,11 @@ export default function BarcodeScannerModal({
                     <span className="text-2xs text-text-muted font-mono block mt-0.5">
                       {t('scan2.barcodeLabel')} {scannedProduct.barcode}
                     </span>
+                    {scannedProduct.source === 'open-food-facts' && (
+                      <span className="text-2xs text-text-muted block mt-0.5">
+                        {t('scan2.offCredit')}
+                      </span>
+                    )}
                   </div>
                 )}
 

@@ -143,7 +143,11 @@ describe('AI first-use notices', () => {
   });
 
   it('notice copy exists in both dictionaries and names the data flow', () => {
-    expect(en[aiNoticeMessageKey('meal-scan')]).toContain('Groq and Google Gemini');
+    // LEG-2: notice names providers in the code's true fallback order.
+    const mealNotice = en[aiNoticeMessageKey('meal-scan')];
+    expect(mealNotice.indexOf('Groq')).toBeGreaterThanOrEqual(0);
+    expect(mealNotice.indexOf('Groq')).toBeLessThan(mealNotice.indexOf('OpenRouter'));
+    expect(mealNotice.indexOf('OpenRouter')).toBeLessThan(mealNotice.indexOf('Google Gemini'));
     // User decision 2026-11-05: the :free vision fallback for meal photos
     // is ENABLED (reversing the earlier ban), so the notice must disclose
     // the OpenRouter free-tier fallback instead of claiming a ban.

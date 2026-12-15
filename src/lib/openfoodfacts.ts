@@ -9,6 +9,10 @@ export interface ScannedProduct {
   barcode: string;
   name: string;
   brand?: string;
+  /** LEG-12: provenance for ODbL attribution — Open Food Facts data
+   * must be credited where displayed; remembered custom barcodes
+   * are the user's own data and get no credit line. */
+  source?: 'custom' | 'open-food-facts';
   servingSize?: string;
   servingQuantity?: number;
   servingUnit?: string;
@@ -82,6 +86,7 @@ export async function fetchProductByBarcodeResult(
         product: normalizeProduct({
           barcode: custom.barcode,
           name: custom.name,
+          source: 'custom',
           brand: custom.brand,
           servingSize: custom.servingSize,
           servingQuantity: custom.servingQuantity,
@@ -111,6 +116,7 @@ export async function fetchProductByBarcodeResult(
         product: normalizeProduct({
           barcode: cleanBarcode,
           name: data.name,
+          source: 'open-food-facts',
           brand: data.brand,
           servingSize: data.servingSize,
           servingQuantity: data.servingQuantity,

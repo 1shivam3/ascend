@@ -423,9 +423,8 @@ describe('coach chat: MINOR ATHLETE rule', () => {
     expect(adultPrompt).not.toContain('MINOR ATHLETE');
   });
 
-  it('the grounded context shows the age when provided', () => {
+  it('the grounded context flags minor status without name or exact age (LEG-1)', () => {
     const data: CoachChatUserData = {
-      userName: 'Kid',
       ageYears: 16,
       bodyweightKg: 60,
       unit: 'kg',
@@ -449,6 +448,9 @@ describe('coach chat: MINOR ATHLETE rule', () => {
       bodyMetricsLatest: null,
       checkinToday: null,
     };
-    expect(buildCoachChatContext(data).contextText).toContain('Age: 16');
+    const ctx = buildCoachChatContext(data).contextText;
+    expect(ctx).toContain('Minor athlete: yes');
+    expect(ctx).not.toContain('Age:');
+    expect(ctx).not.toContain('16');
   });
 });

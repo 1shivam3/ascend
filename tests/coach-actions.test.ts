@@ -449,7 +449,6 @@ describe('executor: pending-card lifecycle', () => {
 
 function bareUserData(overrides: Partial<CoachChatUserData>): CoachChatUserData {
   return {
-    userName: null,
     bodyweightKg: null,
     unit: 'kg',
     goal: null,

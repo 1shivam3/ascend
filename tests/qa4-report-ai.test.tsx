@@ -70,6 +70,11 @@ const EXPECTED_SURFACES: Record<string, { testId: string; feature: string }> = {
     testId: 'report-ai-label-scan',
     feature: 'AI Nutrition Label Scan',
   },
+  // LEG-3 (Batch 7): coach chat gained the flag it was missing.
+  'components/CoachChatSection.tsx': {
+    testId: 'report-ai-coach-chat',
+    feature: 'AI Coach Chat',
+  },
 };
 
 describe('QA4-043 ReportAIModal reachability', () => {
@@ -103,12 +108,10 @@ describe('QA4-043 ReportAIModal reachability', () => {
 
   it('the privacy policy promise matches the shipped surfaces', () => {
     const privacy = readSrc('app/privacy/page.tsx');
-    // Task 1.2: the promise is scoped to the surfaces that actually
-    // render the flag (meal scan, barcode, voice logger, post-workout)
-    // — the previous "next to all AI outputs" wording overclaimed,
-    // since coach chat renders none.
+    // Task 1.2 scoped the promise to surfaces that render the flag;
+    // LEG-3 (Batch 7) added coach chat, so the promise now lists it.
     expect(privacy).toContain(
-      'reporting button (flag icon) next to AI outputs in meal scanning, barcode results, voice logging, and post-workout summaries'
+      'reporting button (flag icon) next to AI outputs in coach chat, meal scanning, barcode results, voice logging, and post-workout summaries'
     );
     expect(privacy).not.toContain('next to all AI outputs');
     // …and the surfaces above actually exist (guarded by the test above).

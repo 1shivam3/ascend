@@ -30,6 +30,8 @@ import {
   readJsonBodyWithLimit,
   RequestBodyTooLargeError,
   requestBodyTooLargeResponse,
+  MalformedJsonBodyError,
+  malformedJsonBodyResponse,
   redactSecrets,
 } from '@/lib/server-security';
 
@@ -345,6 +347,9 @@ export async function POST(req: Request) {
   } catch (error: unknown) {
     if (error instanceof RequestBodyTooLargeError) {
       return requestBodyTooLargeResponse();
+    }
+    if (error instanceof MalformedJsonBodyError) {
+      return malformedJsonBodyResponse();
     }
     if (error instanceof AiGlobalCapExceededError) {
       return NextResponse.json({ error: 'AI_DAILY_CAP' }, { status: 429 });

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse, redactSecrets } from '@/lib/server-security';
 import { DEFAULT_NOTIFICATION_PREFERENCES, NotificationPreferences } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -147,6 +147,7 @@ export async function POST(req: Request) {
       body = await readJsonBodyWithLimit(req, 64 * 1024);
     } catch (err) {
       if (err instanceof RequestBodyTooLargeError) return requestBodyTooLargeResponse();
+      if (err instanceof MalformedJsonBodyError) return malformedJsonBodyResponse();
       body = {};
     }
     const supabase = getSupabaseServerClient();
