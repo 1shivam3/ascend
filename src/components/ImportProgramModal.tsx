@@ -2,7 +2,7 @@
 
 import React, { useRef, useState } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
-import { DecodedProgram, findDuplicateProgram } from '@/lib/program-sharing';
+import { DecodedProgram, findDuplicateProgram, programMetaText } from '@/lib/program-sharing';
 import { useStore } from '@/lib/store';
 import { PlannedWorkout, dayPlanRef } from '@/lib/types';
 import { getTodayDayOfWeek } from '@/lib/workout-schedule';
@@ -38,7 +38,9 @@ export default function ImportProgramModal({
       id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `plan_${Date.now()}`,
       name: program.name,
       exercises: program.exercises,
-      description: program.description,
+      // FUNC-102: keep the coach note — fold it into the stored
+      // description instead of dropping it after display.
+      description: programMetaText(program.notes, program.description),
       goalTag: program.goalTag,
       intensityMode: program.intensityMode,
       createdAt: new Date().toISOString(),

@@ -229,7 +229,7 @@ export function ToastItem({
         type="button"
         onClick={onClose}
         aria-label={t('common.close')}
-        className="pointer-events-auto text-text-muted hover:text-text-primary p-2 -m-1 rounded transition-colors flex-shrink-0"
+        className="tap-44 pointer-events-auto text-text-muted hover:text-text-primary p-2 -m-1 rounded transition-colors flex-shrink-0"
       >
         <X className="w-3.5 h-3.5" />
       </button>

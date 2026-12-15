@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- AND-20: only the exports cache subdir is shareable. Previously
+     this exposed the whole external-storage root and cache root to
+     any URI the app granted. src/lib/export-file.ts writes exports
+     under Directory.Cache/exports/ to match. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
-    <cache-path name="my_cache_images" path="." />
+    <cache-path name="exports" path="exports/" />
 </paths>

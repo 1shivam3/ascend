@@ -49,7 +49,7 @@ describe('pre-play editor label association (D-A11Y-1)', () => {
       expect(workout).toContain(`htmlFor={\`plan-ex-\${i}-${f}\`}`);
       expect(workout).toContain(`id={\`plan-ex-\${i}-${f}\`}`);
     }
-    expect(workout).toContain('aria-label="Weight unit"');
+    expect(workout).toContain("aria-label={t('workout.weightUnit')}"); // UX-12: i18n label
   });
 });
 

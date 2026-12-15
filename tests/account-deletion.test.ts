@@ -133,6 +133,14 @@ function resetMocks() {
   mockSupabase.auth.signOut.mockReset();
   mockSupabase.auth.signOut.mockResolvedValue({ error: null });
 
+  // SEC-16: delete-account limiter is failClosed, so a leaked
+  // failing rpc mock would 503 every later test. Restore it here.
+  mockSupabase.rpc.mockReset();
+  mockSupabase.rpc.mockResolvedValue({
+    data: { allowed: true, count: 1, reset_ms: 60000 },
+    error: null,
+  });
+
   mockSupabase.from.mockReset();
   mockSupabase.from.mockImplementation((tableName: string) => {
     if (tableName === 'consumed_deletion_nonces') {
@@ -742,7 +750,10 @@ describe('Account Deletion & Data Safety Specification', () => {
     const res = await route.POST(req);
     expect(res.status).toBe(503);
     const data = await res.json();
-    expect(data.error).toBe('CONFIGURATION_ERROR');
+    // SEC-16: the failClosed rate limiter rejects first when the
+    // service key is absent (SERVICE_UNAVAILABLE); either way the
+    // route fails closed with 503 and deletes nothing.
+    expect(['CONFIGURATION_ERROR', 'SERVICE_UNAVAILABLE']).toContain(data.error);
 
     if (origNodeEnv) ENV.NODE_ENV = origNodeEnv;
     if (origVercelEnv) ENV.VERCEL_ENV = origVercelEnv;
@@ -930,8 +941,16 @@ describe('Account Deletion & Data Safety Specification', () => {
 
   it('enforces rate limiting on verification requests (blocks after 5 attempts)', async () => {
     const route = await import('../src/app/api/auth/delete-account/route');
-    // Ensure rate limiter runs in-memory anchored fixed window
-    mockSupabase.rpc.mockResolvedValue({ data: null, error: new Error('RPC unavailable') });
+    // SEC-16: limiter is failClosed, so the distributed RPC must
+    // answer. Model its fixed-window counting: 5 allowed, then block.
+    let rpcCount = 0;
+    mockSupabase.rpc.mockImplementation(async () => {
+      rpcCount += 1;
+      return {
+        data: { allowed: rpcCount <= 5, count: rpcCount, reset_ms: 60000 },
+        error: null,
+      };
+    });
 
     const makeReq = () =>
       new Request('https://ascendtonext.vercel.app/api/auth/delete-account', {

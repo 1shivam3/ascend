@@ -22,6 +22,7 @@
  * - Opt-in only. No contacts access, no notifications, no nagging.
  */
 import { isSetCompleted } from './types';
+import { getLocalTodayStr } from './formatters';
 import type { WorkoutEntry, MealEntry } from './types';
 import type { ChallengeMetric } from './challenges';
 
@@ -204,7 +205,8 @@ export function createFriendChallengeDef(input: {
   creatorName: string;
   createdByMe: boolean;
 }): FriendChallengeDef {
-  const startDate = isValidDateStr(input.startDate) ? input.startDate : shiftDate(new Date().toISOString().slice(0, 10), 0);
+  // FUNC-100: local today, not UTC (off by one near midnight IST).
+  const startDate = isValidDateStr(input.startDate) ? input.startDate : getLocalTodayStr();
   const duration = Math.min(92, Math.max(1, Math.floor(input.durationDays) || 7));
   return {
     id: String(input.id).slice(0, 64),

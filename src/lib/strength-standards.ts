@@ -11,8 +11,10 @@ import { kgToLbs } from './units';
 export const MAX_PR_WEIGHT_KG = 500;
 
 export function calculateOneRepMax(weight: number, reps: number): number {
-  if (weight <= 0) return 0;
-  if (reps <= 0) return weight;
+  // FUNC-107: non-finite inputs never produce a non-finite 1RM, and
+  // 0 reps is no performance (not the full weight as a 1RM).
+  if (!Number.isFinite(weight) || weight <= 0) return 0;
+  if (!Number.isFinite(reps) || reps <= 0) return 0;
   if (reps === 1) return weight;
   // Dampened Epley formula:
   // For reps <= 10: standard linear Epley (weight * (1 + reps / 30))
@@ -36,9 +38,9 @@ export function suggestLoad(
   rpe: number = 8,
   unit: 'kg' | 'lbs' = 'kg'
 ): number {
-  if (!e1rmKg || e1rmKg <= 0) return 0;
-  const safeReps = Math.max(1, reps);
-  const safeRpe = Math.min(10, Math.max(5, rpe));
+  if (!Number.isFinite(e1rmKg) || e1rmKg <= 0) return 0;
+  const safeReps = Number.isFinite(reps) ? Math.max(1, reps) : 1;
+  const safeRpe = Number.isFinite(rpe) ? Math.min(10, Math.max(5, rpe)) : 8;
   const base1RM = unit === 'lbs' ? kgToLbs(e1rmKg) : e1rmKg;
   // SIM-P3-05: invert the SAME dampened Epley calculateOneRepMax uses.
   // The old code inverted the undampened formula, so for 12–15 rep
@@ -46,9 +48,13 @@ export function suggestLoad(
   // the e1RM the app itself reports. Effective reps = target reps +
   // reps in reserve from RPE.
   const effective = safeReps + (10 - safeRpe);
-  const divisor = effective <= 10
-    ? 1 + effective / 30
-    : 1 + 10 / 30 + (effective - 10) / 45;
+  // FUNC-104: calculateOneRepMax special-cases reps=1 (returns the
+  // weight); the inverse must too — suggestLoad(100,1,10) was 97.5.
+  const divisor = effective <= 1
+    ? 1
+    : effective <= 10
+      ? 1 + effective / 30
+      : 1 + 10 / 30 + (effective - 10) / 45;
   const load = base1RM / divisor;
   const step = unit === 'lbs' ? 5 : 2.5;
   return Math.round(load / step) * step;
@@ -698,6 +704,8 @@ export function getNextLevelInfo(
   requiredRatioKg: number;   // 1RM in kg needed for next level
   currentRank: ExerciseRank;
   levelsToNextRank: number;
+  /** FUNC-105: at/above the level cap there is no next level to require. */
+  isMaxLevel?: boolean;
   isStandardUnavailable?: boolean;
   standardNote?: string;
 } {
@@ -706,10 +714,12 @@ export function getNextLevelInfo(
   // Press table for an unrelated lift.
   const resolved = resolveStandardFor(exercise, normExercise);
   const standards = resolved.standards || MALE_STANDARDS['Bench Press'];
-  const safeBW = Math.max(20, bodyweightKg || DEFAULT_BODYWEIGHT_KG);
+  const safeBW = Math.max(20, Number.isFinite(bodyweightKg) && bodyweightKg > 0 ? bodyweightKg : DEFAULT_BODYWEIGHT_KG);
   const isOther = gender === 'other';
   const genderMultiplier = gender === 'female' ? getFemaleMultiplier(normExercise) : 1.0;
-  const nextLevel = Math.min(100, currentLevel + 1);
+  const safeLevel = Number.isFinite(currentLevel) ? Math.max(0, Math.floor(currentLevel)) : 0;
+  const isMaxLevel = safeLevel >= 100;
+  const nextLevel = Math.min(100, safeLevel + 1);
 
   // Reverse-interpolate: given target level, find required ratio
   let requiredRatio = 0;
@@ -731,16 +741,20 @@ export function getNextLevelInfo(
     requiredRatio = standards[100] * genderMultiplier;
   }
 
-  const requiredRatioKg = Number((requiredRatio * safeBW).toFixed(1));
-  const currentRank = getExerciseRank(currentLevel);
+  // FUNC-105: at the cap the level-100 ratio can sit BELOW current
+  // performance — there is no next requirement; report none.
+  const requiredRatioKg = isMaxLevel ? 0 : Number((requiredRatio * safeBW).toFixed(1));
+  const currentRank = getExerciseRank(safeLevel);
   const nextRank = getExerciseRank(nextLevel);
 
-  // How many levels until rank changes
+  // FUNC-105: rank changes at boundary+1 (TRAINED is 16–30, so
+  // level 28 needs 3 steps to SKILLED at 31, not 2; level 15 needs
+  // 1, not 15; level 95 needs 1). GRANDMASTER (96+) has no next.
   let levelsToNextRank = 0;
-  const rankBoundaries = [15, 30, 45, 65, 80, 95, 100];
+  const rankBoundaries = [15, 30, 45, 65, 80, 95];
   for (const boundary of rankBoundaries) {
-    if (currentLevel < boundary) {
-      levelsToNextRank = boundary - currentLevel;
+    if (safeLevel <= boundary) {
+      levelsToNextRank = boundary + 1 - safeLevel;
       break;
     }
   }
@@ -751,6 +765,7 @@ export function getNextLevelInfo(
     requiredRatioKg,
     currentRank,
     levelsToNextRank,
+    isMaxLevel,
     isStandardUnavailable: isOther || resolved.muscleMismatch,
     standardNote: isOther
       ? 'Official competitive strength standards are calibrated exclusively for male and female divisions. Progression is tracked against an unadjusted baseline.'

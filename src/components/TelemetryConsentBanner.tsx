@@ -58,7 +58,7 @@ export default function TelemetryConsentBanner() {
             type="button"
             onClick={handleDecline}
             aria-label={t('telemetry.closeAria')}
-            className="text-text-muted hover:text-text-primary p-1 -mr-1 -mt-1 rounded-lg transition-colors cursor-pointer"
+            className="tap-44 text-text-muted hover:text-text-primary p-1 -mr-1 -mt-1 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

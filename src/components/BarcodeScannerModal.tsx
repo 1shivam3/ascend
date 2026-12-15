@@ -902,7 +902,7 @@ export default function BarcodeScannerModal({
                           type="button"
                           onClick={() => setShowReportAI(true)}
                           aria-label={t('common.reportAiContent')}
-                          title="Report AI content"
+                          title={t('common.reportAiContent')}
                           data-testid="report-ai-label-scan"
                           className="inline-flex items-center gap-1 text-xs font-semibold text-text-muted hover:text-danger transition-colors"
                         >

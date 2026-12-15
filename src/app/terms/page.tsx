@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import LegalLangSync from '@/components/LegalLangSync';
+import LegalHindiSummary from '@/components/LegalHindiSummary';
 import { Dumbbell, ArrowLeft, Scale, Shield, AlertTriangle, FileText, CheckCircle2, Sparkles, HardDrive, Flag } from 'lucide-react';
 import type { Metadata } from 'next';
 import { SUPPORT_EMAIL, LEGAL_LAST_UPDATED, LEGAL_VERSION } from '@/lib/legal';
@@ -47,6 +48,8 @@ export default function TermsPage() {
           Effective Date: {LEGAL_LAST_UPDATED} • Version {LEGAL_VERSION} • Global &amp; Play Store Agreement
         </p>
       </div>
+
+      <LegalHindiSummary summary="ASCEND एक फिटनेस लॉगिंग ऐप है, चिकित्सा सलाह नहीं। ऐप का उपयोग अपने विवेक और ज़िम्मेदारी से करें। आपका डेटा आपका है। AI द्वारा दिए गए सुझाव सामान्य जानकारी हैं — दर्द या चोट होने पर व्यायाम रोकें और डॉक्टर से सलाह लें।" />
 
       {/* Summary Box */}
       <div className="p-4 rounded-xl bg-bg-secondary border border-border space-y-2 text-sm text-text-secondary">

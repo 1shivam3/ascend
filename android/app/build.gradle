@@ -19,12 +19,13 @@ android {
         applicationId "com.ascend.training"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // Play versioning: versionCode must increase by 1 for EVERY
-        // upload to Play Console (any track); versionName is the
-        // user-visible string. Bump both together per release —
-        // see docs/RELEASE.md. First Play release: 1 / 1.0.0.
+        // Play versioning (AND-15): versionName has ONE source — the
+        // repo-root VERSION file (package.json mirrors it). versionCode
+        // must increase by 1 for EVERY upload to Play Console (any
+        // track); scripts/build-aab.sh/.ps1 bump it automatically
+        // before bundleRelease — see docs/RELEASE.md.
         versionCode 1
-        versionName "1.0.0"
+        versionName file("$rootDir/../VERSION").text.trim()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -150,7 +150,7 @@ export default function ReportAIModal({
             type="button"
             onClick={onClose}
             className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary"
-            aria-label="Close report form"
+            aria-label={t('report.closeForm')}
           >
             <X className="w-4 h-4" />
           </button>

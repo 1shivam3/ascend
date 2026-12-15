@@ -94,12 +94,15 @@ describe('computeSessionBest / gateSessionOutcome — finish detection, mirrored
       [],
       70,
     );
-    expect(best.topSet).toEqual({ weightKg: 100, reps: 5, e1RMKg: 116.7 });
+    expect(best.topSet).toMatchObject({ weightKg: 100, reps: 5, e1RMKg: 116.7 });
+    // FUNC-90: unrounded e1RM rides along for gating.
+    expect(best.topSet?.e1RMRawKg).toBeCloseTo(116.67, 2);
   });
 
   it('converts lbs sets to kg and applies the 500 kg cap', () => {
     const best = computeSessionBest('Bench Press', [mkSet({ weight: 220, unit: 'lbs', reps: 5 })], [], 70);
-    expect(best.topSet).toEqual({ weightKg: 99.8, reps: 5, e1RMKg: 116.4 });
+    expect(best.topSet).toMatchObject({ weightKg: 99.8, reps: 5, e1RMKg: 116.4 });
+    expect(best.topSet?.e1RMRawKg).toBeCloseTo(116.42, 2);
     const capped = computeSessionBest('Bench Press', [mkSet({ weight: 600, reps: 1 })], [], 70);
     expect(capped.topSet).toBeNull();
   });
@@ -281,7 +284,8 @@ describe('store end-to-end — edit a completed set through the real actions', (
     // snapshot) even runs; its update arm lands on a gone id and
     // no-ops. Content and count are what the flow guarantees.
     expect(after.prs[0]).toMatchObject({
-      id: 'pr-auto-bench-press-2026-11-02-1rm-10-5',
+      // FUNC-90: deterministic id now carries exact-name+session hash.
+      id: expect.stringMatching(/^pr-auto-bench-press-2026-11-02-1rm-10-5-[0-9a-f]{8}$/),
       weightKg: 10,
       oneRepMax: 11.7,
       isBaseline: true,

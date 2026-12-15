@@ -144,11 +144,15 @@ export function awardXp(
       continue;
     }
     seen.add(event.id);
-    awarded += event.amount ?? DEFAULT_AMOUNTS[event.type];
+    // FUNC-107: XP never decays — a negative/non-finite amount
+    // awards nothing (the id still burns, so it cannot replay).
+    const amount = event.amount ?? DEFAULT_AMOUNTS[event.type];
+    awarded += Number.isFinite(amount) ? Math.max(0, amount) : 0;
   }
 
-  const newTotal = currentTotal + awarded;
-  const oldLevel = getLevel(currentTotal);
+  const safeCurrent = Number.isFinite(currentTotal) ? Math.max(0, currentTotal) : 0;
+  const newTotal = safeCurrent + awarded;
+  const oldLevel = getLevel(safeCurrent);
   const newLevel = getLevel(newTotal);
 
   const trimmed = Array.from(seen);
@@ -179,13 +183,13 @@ export function awardXp(
 
 /** Total XP required to reach level n. L1=100, L2=400, L3=900 (sqrt curve). */
 export function xpForLevel(n: number): number {
-  if (n <= 0) return 0;
+  if (!Number.isFinite(n) || n <= 0) return 0;
   return 100 * n * n;
 }
 
 /** Level for a lifetime XP total. 0–99 XP is level 0; 100 XP crosses into level 1. */
 export function getLevel(totalXp: number): number {
-  if (totalXp < 0) return 0;
+  if (!Number.isFinite(totalXp) || totalXp <= 0) return 0;
   return Math.floor(Math.sqrt(totalXp / 100));
 }
 
@@ -201,10 +205,12 @@ export interface LevelProgress {
 
 /** Progress from the current level toward the next one. */
 export function progressToNext(totalXp: number): LevelProgress {
-  const level = getLevel(totalXp);
+  // FUNC-107: negative/NaN XP reads as a fresh ledger, not -50%.
+  const safeXp = Number.isFinite(totalXp) ? Math.max(0, totalXp) : 0;
+  const level = getLevel(safeXp);
   const floor = xpForLevel(level);
   const ceiling = xpForLevel(level + 1);
-  const current = totalXp - floor;
+  const current = safeXp - floor;
   const needed = ceiling - floor;
   return {
     level,

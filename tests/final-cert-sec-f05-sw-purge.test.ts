@@ -20,10 +20,15 @@ describe('final-cert SEC F-05: SW default branch is same-origin only', () => {
     const src = read('src/lib/sw-template.ts');
     const guardIdx = src.indexOf('url.origin !== self.location.origin');
     expect(guardIdx).toBeGreaterThan(-1);
-    // The guard sits in the default branch, before its cache fallback.
+    // SEC-18 (Batch 12b) moved the guard to the TOP of the fetch
+    // handler, before every caching branch (static/hashed/API
+    // included) — strictly stronger than the default-branch guard
+    // this pin originally asserted. The default branch keeps its
+    // own check as defence in depth.
     const defaultIdx = src.indexOf('Default: Network with cache fallback');
     expect(defaultIdx).toBeGreaterThan(-1);
-    expect(guardIdx).toBeGreaterThan(defaultIdx);
+    expect(guardIdx).toBeLessThan(defaultIdx);
+    expect(guardIdx).toBeLessThan(src.indexOf("url.pathname.startsWith('/api/')"));
     const fallbackIdx = src.indexOf('caches.match(request)', guardIdx);
     expect(fallbackIdx).toBeGreaterThan(guardIdx);
     // Cross-origin requests are passed straight to fetch.

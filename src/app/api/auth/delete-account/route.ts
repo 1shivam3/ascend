@@ -2,8 +2,8 @@ import { fetchWithTimeout, SUPABASE_SERVER_TIMEOUT_MS } from '@/lib/supabase/fet
 import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { checkRateLimit } from '@/lib/rate-limit';
-import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, redactSecrets } from '@/lib/server-security';
+import { checkRateLimit, RateLimitUnavailableError } from '@/lib/rate-limit';
+import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, redactSecrets, rateLimitUnavailableResponse } from '@/lib/server-security';
 import {
   createDeletionToken,
   verifyDeletionToken,
@@ -120,11 +120,22 @@ export async function GET() {
 
 export async function POST(req: Request) {
   // 1. Rate limiting: 5 requests per 15 minutes per IP
-  const rateLimit = await checkRateLimit(req, {
+  let rateLimit;
+  try {
+    rateLimit = await checkRateLimit(req, {
     windowMs: 15 * 60 * 1000,
     maxRequests: 5,
     keyPrefix: 'account-deletion',
+    // SEC-16: limiter down must not multiply the cap
+    // across instances (deletion-link email bombing class).
+    failClosed: true,
   });
+  } catch (err) {
+    if (err instanceof RateLimitUnavailableError) {
+      return rateLimitUnavailableResponse();
+    }
+    throw err;
+  }
 
   if (!rateLimit.success) {
     const res = rateLimitResponse(rateLimit.resetMs);

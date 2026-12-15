@@ -287,7 +287,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
                 type="button"
                 onClick={() => avatarInputRef.current?.click()}
                 disabled={isUploadingAvatar}
-                className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-accent text-accent-on flex items-center justify-center shadow-md active:scale-90 transition-all cursor-pointer"
+                className="absolute -bottom-1 -right-1 w-11 h-11 rounded-full bg-accent text-accent-on flex items-center justify-center shadow-md active:scale-90 transition-all cursor-pointer"
                 title={t('editProfile.changePhoto')}
                 aria-label={t('editProfile.changePhoto')}
               >

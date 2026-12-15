@@ -1,4 +1,5 @@
 import { PersonalRecord, Gender } from './types';
+import { resolveCompoundVariant } from './strength-standards';
 
 // DOTS Formula Coefficients (standardized bodyweight-normalized powerlifting comparison score)
 // Note: Official IPF competitions use IPF GL Points; DOTS is widely used across federations as a bodyweight comparison metric.
@@ -44,7 +45,8 @@ export function calculateDOTS(
   gender: Gender = 'male'
 ): number {
   if (!isDOTSSupportedForGender(gender)) return 0;
-  if (!bodyweightKg || bodyweightKg <= 0 || !totalKg || totalKg <= 0) return 0;
+  // FUNC-107: Infinity total/bodyweight must not yield Infinity DOTS.
+  if (!Number.isFinite(bodyweightKg) || bodyweightKg <= 0 || !Number.isFinite(totalKg) || totalKg <= 0) return 0;
 
   const c = gender === 'female' ? DOTS_FEMALE : DOTS_MALE;
   const bw = Math.max(35, Math.min(220, bodyweightKg));
@@ -138,30 +140,19 @@ export function getBigThreeStats(prs: PersonalRecord[]): BigThreeStats {
   let squatMax = 0;
   let deadliftMax = 0;
 
-  for (const pr of prs) {
-    const name = pr.exercise.toLowerCase();
-    // The big three are BARBELL lifts. Substring matching used to count a
-    // Dumbbell Bench Press or Goblet Squat PR toward the powerlifting
-    // total — inflating a competitive metric with non-competition lifts.
-    const isVariant =
-      name.includes('dumbbell') ||
-      name.includes('goblet') ||
-      name.includes('machine') ||
-      name.includes('smith') ||
-      name.includes('cable') ||
-      name.includes('kettlebell');
-    if (isVariant) continue;
-    if (name.includes('bench') && !name.includes('incline') && !name.includes('close')) {
+  for (const pr of prs || []) {
+    if (!pr || !Number.isFinite(pr.oneRepMax) || pr.oneRepMax <= 0) continue;
+    // FUNC-106: canonical-name matching only. Substring matching let
+    // Decline Bench, Trap Bar Deadlift, Safety-Bar/Zercher/Overhead
+    // Squat (and dumbbell/goblet/machine variants before them)
+    // inflate the competition total. Only the canonical lifts count
+    // (sumo is a competition-legal deadlift stance and stays).
+    const canonical = resolveCompoundVariant(pr.exercise || '');
+    if (canonical === 'Bench Press') {
       if (pr.oneRepMax > benchMax) benchMax = pr.oneRepMax;
-    } else if (
-      name.includes('squat') &&
-      !name.includes('hack') &&
-      !name.includes('front') &&
-      !name.includes('split') &&
-      !name.includes('box')
-    ) {
+    } else if (canonical === 'Squat') {
       if (pr.oneRepMax > squatMax) squatMax = pr.oneRepMax;
-    } else if (name.includes('deadlift') && !name.includes('romanian') && !name.includes('stiff')) {
+    } else if (canonical === 'Deadlift' || canonical === 'Sumo Deadlift') {
       if (pr.oneRepMax > deadliftMax) deadliftMax = pr.oneRepMax;
     }
   }
@@ -171,12 +162,19 @@ export function getBigThreeStats(prs: PersonalRecord[]): BigThreeStats {
   if (squatMax === 0) missingLifts.push('Squat');
   if (deadliftMax === 0) missingLifts.push('Deadlift');
 
-  const totalKg = Number((benchMax + squatMax + deadliftMax).toFixed(1));
+  // FUNC-106: maxima and total share 1-dp rounding, and the total
+  // is the sum of the shown maxima (100.4+140.4+180.4 showed
+  // 100+140+180 beside a 421.2 total).
+  const round1 = (n: number) => Number(n.toFixed(1));
+  const bench = round1(benchMax);
+  const squat = round1(squatMax);
+  const deadlift = round1(deadliftMax);
+  const totalKg = round1(bench + squat + deadlift);
 
   return {
-    benchMax: Math.round(benchMax),
-    squatMax: Math.round(squatMax),
-    deadliftMax: Math.round(deadliftMax),
+    benchMax: bench,
+    squatMax: squat,
+    deadliftMax: deadlift,
     totalKg,
     missingLifts,
     isComplete: missingLifts.length === 0,

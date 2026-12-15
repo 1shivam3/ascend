@@ -476,7 +476,6 @@ export interface AppState {
    *  original index (no-op if present) and clear its tombstone —
    *  PR deletion was the one delete path with no Undo. */
   insertPRAt: (pr: PersonalRecord, index: number) => void;
-  addMultiplePRs: (prs: PersonalRecord[]) => void;
   updatePR: (id: string, pr: Partial<PersonalRecord>) => void;
   deletePR: (id: string) => void;
   
@@ -690,6 +689,27 @@ function getLocalTodayStr(d: Date = new Date()): string {
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+/** FUNC-96: pinned/favorite foods sanitize at every write boundary
+ *  — negative or non-finite quantity/macros never persist. */
+function sanitizeFavoriteFood<T extends Partial<FavoriteFood>>(food: T): T {
+  const nonNeg = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
+  const out: T = { ...food };
+  if ('defaultQuantity' in out) {
+    out.defaultQuantity =
+      typeof out.defaultQuantity === 'number' &&
+      Number.isFinite(out.defaultQuantity) &&
+      out.defaultQuantity > 0
+        ? out.defaultQuantity
+        : undefined;
+  }
+  if ('calories' in out) out.calories = nonNeg(out.calories);
+  if ('proteinG' in out) out.proteinG = nonNeg(out.proteinG);
+  if ('carbsG' in out) out.carbsG = nonNeg(out.carbsG);
+  if ('fatG' in out) out.fatG = nonNeg(out.fatG);
+  return out;
 }
 
 const DEFAULT_HYDRATION_CONFIG: HydrationConfig = {
@@ -2449,32 +2469,6 @@ export const useAppStore = create<AppState>()(
         if (record.id) get().awardXpEvents([{ id: xpEventId('pr', record.id), type: 'pr' }]);
         return true;
       },
-      addMultiplePRs: (newPrs) => {
-        // FUNC-58: null/invalid rows never enter prs (see addPR).
-        const valid = (newPrs || []).filter(
-          (p): p is PersonalRecord =>
-            !!p &&
-            typeof p === 'object' &&
-            typeof p.exercise === 'string' &&
-            !!p.exercise.trim() &&
-            Number.isInteger(p.reps) &&
-            p.reps >= 1 &&
-            p.reps <= 100 &&
-            typeof p.weightKg === 'number' &&
-            Number.isFinite(p.weightKg) &&
-            p.weightKg >= 0 &&
-            isValidEntryDate(normalizeDateToLocalDay(p.date || ''))
-        );
-        if (valid.length === 0) return;
-        set((state) => ({
-          prs: [...state.prs, ...valid.map((p) => stampNewRow(p))],
-          deletedPrIds: (state.deletedPrIds || []).filter(
-            (d) => !valid.some((p) => p.id === d)
-          ),
-        }));
-        const events = valid.filter((p) => p.id).map((p) => ({ id: xpEventId('pr', p.id), type: 'pr' as const }));
-        if (events.length > 0) get().awardXpEvents(events);
-      },
       updatePR: (id, updatedFields) => {
         // FUNC-57: missing target is a true no-op.
         if (!get().prs.some((pr) => pr.id === id)) return;
@@ -2986,11 +2980,18 @@ export const useAppStore = create<AppState>()(
           bodyweightKg: state.profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG,
           userUnit: state.profile?.unit || 'kg',
         });
-        if (plan.create.length === 0 && plan.deleteIds.length === 0) return;
+        if (plan.create.length === 0 && plan.deleteIds.length === 0 && plan.update.length === 0) return;
         set((s) => {
           let deletedPrIds = s.deletedPrIds || [];
           let tombstoneStamps = s.tombstoneStamps;
           let prs = s.prs || [];
+          // FUNC-90/89: baseline/attribution reconciliation on kept records.
+          if (plan.update.length > 0) {
+            const byId = new Map(plan.update.map((u) => [u.id, u.fields]));
+            prs = prs.map((pr) =>
+              byId.has(pr.id) ? stampEditedRow({ ...pr, ...byId.get(pr.id) }) : pr,
+            );
+          }
           if (plan.deleteIds.length > 0) {
             const deleteSet = new Set(plan.deleteIds);
             prs = prs.filter((pr) => !deleteSet.has(pr.id));
@@ -3567,7 +3568,7 @@ export const useAppStore = create<AppState>()(
       addFavoriteFood: (food) => set((state) => ({
         favoriteFoods: [
           {
-            ...food,
+            ...sanitizeFavoriteFood(food),
             id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `fav_${Date.now()}`
           },
           ...state.favoriteFoods.filter(f => f.name.toLowerCase() !== food.name.toLowerCase())
@@ -3575,7 +3576,9 @@ export const useAppStore = create<AppState>()(
       })),
 
       updateFavoriteFood: (id, updated) => set((state) => ({
-        favoriteFoods: state.favoriteFoods.map((f) => (f.id === id ? { ...f, ...updated } : f)),
+        favoriteFoods: state.favoriteFoods.map((f) =>
+          f.id === id ? sanitizeFavoriteFood({ ...f, ...updated }) : f,
+        ),
       })),
 
       deleteFavoriteFood: (id) => set((state) => ({
@@ -3629,7 +3632,7 @@ export const useAppStore = create<AppState>()(
             return { favoriteFoods: state.favoriteFoods.filter(f => f.id !== existing.id) };
           } else {
             isAdded = true;
-            const newFav: FavoriteFood = {
+            const newFav: FavoriteFood = sanitizeFavoriteFood({
               id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `fav_${Date.now()}`,
               name: food.name,
               defaultQuantity: food.quantity,
@@ -3638,7 +3641,7 @@ export const useAppStore = create<AppState>()(
               proteinG: food.proteinG || 0,
               carbsG: food.carbsG || 0,
               fatG: food.fatG || 0,
-            };
+            });
             return { favoriteFoods: [newFav, ...state.favoriteFoods] };
           }
         });

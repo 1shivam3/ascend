@@ -1421,7 +1421,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <button
             type="button"
             onClick={() => setIsLogPastModalOpen(true)}
-            className="text-xs font-semibold text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+            className="text-xs font-semibold text-text-muted hover:text-text-primary transition-colors cursor-pointer min-h-[44px] inline-flex items-center px-2"
           >
             {t('home.quickLogPast')}
           </button>
@@ -1666,6 +1666,8 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           onClose={() => setIsCompletedWorkoutModalOpen(false)}
           coachEnabled={uiPreferences.coachEnabled}
           completedWorkout={{
+            id: completedWorkoutForToday.id,
+            date: completedWorkoutForToday.date,
             name: completedWorkoutForToday.name || routineDisplayName || 'Completed Session',
             durationMinutes: completedWorkoutForToday.durationMinutes ?? 0,
             durationSeconds: completedWorkoutForToday.durationSeconds,

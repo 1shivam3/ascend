@@ -302,7 +302,9 @@ function LevelProgressionModal({
 
   const isBW = isBodyweightExercise(exercise);
   const isDB = isDumbbellExercise(exercise);
-  const unitLabel = isBW ? 'kg added' : isDB ? `${userUnit}/hand` : userUnit;
+  // FUNC-105: bodyweight requirement is ADDED weight in the user's
+  // unit (requiredDisplay already converted) — label it as such.
+  const unitLabel = isBW ? `${userUnit} added` : isDB ? `${userUnit}/hand` : userUnit;
 
   return (
     <div ref={modalRef} {...dialogProps} className="modal-overlay" onClick={onClose}>
@@ -350,13 +352,21 @@ function LevelProgressionModal({
               <TrendingUp className="w-4 h-4 text-accent" />
               <span className="text-xs font-semibold text-text-primary">{t('prs.toReachTier', { tier: nextInfo.nextRank })}</span>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-text-muted font-mono">{t('prs.required1rm')}</span>
-              <span className="text-base font-bold text-accent font-mono">
-                {requiredDisplay} {userUnit}
-                {isDB && <span className="text-2xs ml-1 text-text-muted">{t('prs.perHand')}</span>}
-              </span>
-            </div>
+            {nextInfo.isMaxLevel ? (
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-text-muted font-mono">{t('prs.maxLevel')}</span>
+                <span className="text-base font-bold text-accent font-mono">{currentLevel}</span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-text-muted font-mono">
+                  {t(isBW ? 'prs.requiredAdded' : 'prs.required1rm')}
+                </span>
+                <span className="text-base font-bold text-accent font-mono">
+                  {requiredDisplay} {unitLabel}
+                </span>
+              </div>
+            )}
             {nextInfo.levelsToNextRank > 0 && (
               <div className="flex items-center justify-between">
                 <span className="text-xs text-text-muted font-mono">{t('prs.levelsToNextRank')}</span>
@@ -1213,7 +1223,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
           <button
             type="button"
             onClick={() => {
-              setPlateModalWeight(100);
+              setPlateModalWeight(userUnit === 'lbs' ? 225 : 100);
               setPlateModalMeta(null);
             }}
             className="p-2 rounded-lg bg-bg-card border border-border text-text-secondary hover:text-text-primary hover:border-accent/40 transition-colors"
@@ -1857,7 +1867,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
           setPlateModalWeight(null);
           setPlateModalMeta(null);
         }}
-        initialWeight={plateModalWeight || 100}
+        initialWeight={plateModalWeight || (userUnit === 'lbs' ? 225 : 100)}
         initialUnit={userUnit}
         exerciseName={plateModalMeta?.exerciseName}
         bestSetWeight={plateModalMeta?.bestSetWeight}

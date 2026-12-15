@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import LegalLangSync from '@/components/LegalLangSync';
+import LegalHindiSummary from '@/components/LegalHindiSummary';
 import {
   Dumbbell,
   ArrowLeft,
@@ -61,6 +62,8 @@ export default function PrivacyPage() {
           Last Updated: {LEGAL_LAST_UPDATED} • Version {LEGAL_VERSION} • Global &amp; Google Play Store Compliant
         </p>
       </div>
+
+      <LegalHindiSummary summary="ASCEND आपका वर्कआउट, खाना और शरीर का डेटा मुख्य रूप से आपके फ़ोन पर रखता है। खाता बनाने पर यह डेटा सिंक के लिए हमारे सर्वर पर जाता है। AI सुविधाओं का उपयोग करने पर संबंधित जानकारी AI सेवा प्रदाताओं को भेजी जाती है। हम आपका डेटा बेचते नहीं हैं। आप ऐप या वेब से अपना खाता और डेटा कभी भी हटा सकते हैं।" />
 
       {/* Guarantee Card */}
       <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-900 dark:border-emerald-500/20 dark:text-emerald-200/90 text-sm space-y-1.5">

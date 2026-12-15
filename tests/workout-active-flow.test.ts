@@ -699,7 +699,7 @@ describe('Active Workout Flow & Prescription Preservation (Task 3B-2 & 3B-2A)', 
       expect(validExercises[0].sets.every((s) => s.status === 'completed' && !('completed' in s))).toBe(true);
     });
 
-    it('8. preserves unattempted and skipped sets in manual workout logging (handleSaveWorkout parity)', () => {
+    it('8. preserves unattempted and skipped sets in manual workout logging', () => {
       const manualExercise: WorkoutExercise = {
         name: 'Barbell Row',
         sets: [

@@ -219,6 +219,11 @@ export default function AppPage() {
     };
 
     checkHash();
+    // AND-18: native App Links arrive via appUrlOpen, not the URL
+    // bar — forward their #plan= hash into the listener above.
+    void import('@/lib/native-auth')
+      .then((m) => m.registerAppLinkListener())
+      .catch(() => { /* web / plugin absent: hash links still work */ });
     window.addEventListener('hashchange', checkHash);
     return () => window.removeEventListener('hashchange', checkHash);
   }, [toast, t]);
@@ -541,7 +546,7 @@ export default function AppPage() {
       <SyncErrorBanner />
             {showChrome && (
               <nav
-                aria-label="Main Navigation"
+                aria-label={t('common.mainNavigation')}
                 className="fixed bottom-0 left-0 top-0 z-40 hidden w-[232px] flex-col border-r border-border bg-bg-primary px-3 py-4 lg:flex"
               >
                 <div className="font-display px-2 pb-5 text-[1.75rem] font-semibold leading-none tracking-wide">
@@ -676,7 +681,7 @@ export default function AppPage() {
                       </button>
                     </div>
                   )}
-                  <nav className="native-tab-bar" aria-label="Main Navigation">
+                  <nav className="native-tab-bar" aria-label={t('common.mainNavigation')}>
                     {tabs.map((tab) => {
                       const Icon = tab.icon;
                       const isActive = isNavActive(tab.id);

@@ -40,6 +40,9 @@ interface PostWorkoutTakeModalProps {
    */
   coachEnabled?: boolean;
   completedWorkout: {
+    /** FUNC-89: session attribution for the PR banner. */
+    id?: string;
+    date?: string;
     name: string;
     durationMinutes?: number;
     durationSeconds?: number;
@@ -206,7 +209,8 @@ export default function PostWorkoutTakeModal({
   const todayStr = useMemo(() => getLocalTodayStr(), []);
   const todayPRs = useMemo(() => {
     return detectSessionPRs(prs || [], {
-      date: todayStr,
+      id: completedWorkout.id,
+      date: completedWorkout.date || todayStr,
       exercises: completedWorkout.exercises || [],
     });
   }, [prs, todayStr, completedWorkout]);
@@ -358,7 +362,7 @@ export default function PostWorkoutTakeModal({
                   type="button"
                   onClick={() => setShowReportAI(true)}
                   aria-label={t('common.reportAiContent')}
-                  title="Report AI content"
+                  title={t('common.reportAiContent')}
                   data-testid="report-ai-coach-take"
                   className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
                 >

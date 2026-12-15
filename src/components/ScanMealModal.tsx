@@ -961,7 +961,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                     <button
                       type="button"
                       onClick={handleFlipCamera}
-                      className="p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors shadow-sm"
+                      className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors shadow-sm"
                       title={t('scan.flipCamera')}
                     >
                       <RefreshCw className="w-4 h-4" />
@@ -969,7 +969,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                     <button
                       type="button"
                       onClick={stopLiveCamera}
-                      className="p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors shadow-sm"
+                      className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors shadow-sm"
                       title={t('scan.closeCamera')}
                     >
                       <X className="w-4 h-4" />
@@ -1061,7 +1061,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                     onClick={() => {
                       cleanupPreview();
                     }}
-                    className="absolute top-2.5 right-2.5 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors"
+                    className="absolute top-2.5 right-2.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors"
                     title={t('scan.changePhoto')}
                   >
                     <X className="w-4 h-4" />
@@ -1267,7 +1267,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                       type="button"
                       onClick={() => setShowReportAI(true)}
                       aria-label={t('common.reportAiContent')}
-                      title="Report AI content"
+                      title={t('common.reportAiContent')}
                       data-testid="report-ai-scan-meal-empty"
                       className="inline-flex items-center gap-1 text-xs font-semibold text-text-muted hover:text-danger transition-colors"
                     >
@@ -1372,7 +1372,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                           type="button"
                           onClick={() => setShowReportAI(true)}
                           aria-label={t('common.reportAiContent')}
-                          title="Report AI content"
+                          title={t('common.reportAiContent')}
                           data-testid="report-ai-scan-meal"
                           className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
                         >

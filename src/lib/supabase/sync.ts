@@ -709,7 +709,7 @@ export const WORKOUT_LOCAL_ONLY_FIELDS = [
   'athleteFlags',
 ] as const;
 
-export const PR_LOCAL_ONLY_FIELDS = ['isBaseline', 'prType'] as const;
+export const PR_LOCAL_ONLY_FIELDS = ['isBaseline', 'prType', 'workoutId'] as const;
 export const BODY_METRIC_LOCAL_ONLY_FIELDS = ['source'] as const;
 
 function pickDefined(
@@ -827,12 +827,92 @@ export const USER_STATE_SYNC_META_KEY = 'ascend_user_state_sync_meta';
 
 export function userStatePayloadFromState(
   state: Record<string, unknown>,
-): { v: 1; slices: Record<string, unknown> } {
+): { v: 1; slices: Record<string, unknown>; tombstoneStamps: Record<string, string> } {
   const slices: Record<string, unknown> = {};
   for (const key of USER_STATE_SLICE_KEYS) {
     slices[key] = state[key] ?? null;
   }
-  return { v: 1, slices };
+  // REL-15: tombstone stamps ride beside the slices, deliberately
+  // NOT in USER_STATE_SLICE_KEYS. They are merge-only metadata
+  // (max stamp per key — mergeTombstoneStamps), so they must stay
+  // out of the signature/empty/adopt gate that governs the slices:
+  // a stamp-only change never makes an empty document non-empty,
+  // and adoption never wholesale-replaces a newer local stamp with
+  // an older remote one. Older clients ignore the extra field;
+  // their pushes drop it and the next new-client push re-merges
+  // from local state, so nothing is lost permanently.
+  return {
+    v: 1,
+    slices,
+    tombstoneStamps: sanitizeTombstoneStamps(state.tombstoneStamps),
+  };
+}
+
+/** Cap on synced stamps — far above any real deletion count; a
+ *  corrupt/hostile payload cannot bloat the document unboundedly. */
+export const MAX_SYNCED_TOMBSTONE_STAMPS = 5000;
+
+/**
+ * REL-15: keep only well-formed `${collection}:${id}` -> ISO-date
+ * entries. Anything else is dropped, never trusted.
+ */
+export function sanitizeTombstoneStamps(
+  raw: unknown,
+): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(out).length >= MAX_SYNCED_TOMBSTONE_STAMPS) break;
+    if (!key.includes(':') || key.length > 200) continue;
+    if (typeof value !== 'string') continue;
+    const t = Date.parse(value);
+    if (!Number.isFinite(t)) continue;
+    out[key] = new Date(t).toISOString();
+  }
+  return out;
+}
+
+/**
+ * REL-15: union merge, newest stamp per key wins.
+ *
+ * Why this is safe:
+ * - Never lose a newer delete: for any key present on either side,
+ *   the merged stamp is the MAX, so a deletion made on device A
+ *   keeps its ordering strength on device B even if B's document
+ *   is otherwise newer and wins the slice gate.
+ * - Never resurrect a delete: a stamp alone deletes nothing —
+ *   consumers look stamps up only for ids currently in a tombstone
+ *   array (store.ts stampTombstoneDeletes contract). A stamp that
+ *   returns after an undo/re-add (which clears it locally) is
+ *   inert unless the id is deleted again, and that delete
+ *   re-stamps with a newer time.
+ * - Monotonic: merging is idempotent and commutative, so devices
+ *   converge regardless of sync order.
+ */
+export function mergeTombstoneStamps(
+  a: unknown,
+  b: unknown,
+): Record<string, string> {
+  const out = sanitizeTombstoneStamps(a);
+  for (const [key, value] of Object.entries(sanitizeTombstoneStamps(b))) {
+    const existing = out[key];
+    if (!existing || Date.parse(value) > Date.parse(existing)) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/** Extract the (sanitized) stamps from a remote user_state payload. */
+export function tombstoneStampsFromPayload(
+  payload: unknown,
+): Record<string, string> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return {};
+  }
+  return sanitizeTombstoneStamps(
+    (payload as { tombstoneStamps?: unknown }).tombstoneStamps,
+  );
 }
 
 export function userStateSignature(state: Record<string, unknown>): string {
@@ -1494,38 +1574,54 @@ export interface SyncConflictRecord {
   at: string;
 }
 
-export function readSyncConflicts(): SyncConflictRecord[] {
+// FUNC-84: the log is scoped per account ({ userId: records }) —
+// one account's discarded edits must never surface under another.
+// A legacy global array is unattributable and reads as empty for
+// any named account (it is dropped on the next write).
+function readSyncConflictsMap(): Record<string, SyncConflictRecord[]> {
   try {
-    if (typeof window === 'undefined') return [];
+    if (typeof window === 'undefined') return {};
     const raw = localStorage.getItem(SYNC_CONFLICTS_KEY);
-    if (!raw) return [];
+    if (!raw) return {};
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (e): e is SyncConflictRecord =>
-        !!e &&
-        typeof e === 'object' &&
-        typeof (e as SyncConflictRecord).id === 'string' &&
-        typeof (e as SyncConflictRecord).slice === 'string' &&
-        typeof (e as SyncConflictRecord).at === 'string',
-    );
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, SyncConflictRecord[]> = {};
+    for (const [userId, list] of Object.entries(parsed)) {
+      if (!Array.isArray(list)) continue;
+      out[userId] = list.filter(
+        (e): e is SyncConflictRecord =>
+          !!e &&
+          typeof e === 'object' &&
+          typeof (e as SyncConflictRecord).id === 'string' &&
+          typeof (e as SyncConflictRecord).slice === 'string' &&
+          typeof (e as SyncConflictRecord).at === 'string',
+      );
+    }
+    return out;
   } catch {
-    return [];
+    return {};
   }
+}
+
+export function readSyncConflicts(userId?: string): SyncConflictRecord[] {
+  return readSyncConflictsMap()[userId || 'local'] || [];
 }
 
 export function recordSyncConflicts(
   entries: Array<Omit<SyncConflictRecord, 'at'>>,
+  userId?: string,
 ): void {
   if (entries.length === 0) return;
   try {
     if (typeof window === 'undefined') return;
     const at = new Date().toISOString();
-    const next = [
-      ...readSyncConflicts(),
+    const map = readSyncConflictsMap();
+    const key = userId || 'local';
+    map[key] = [
+      ...(map[key] || []),
       ...entries.map((e) => ({ ...e, at })),
     ].slice(-SYNC_CONFLICTS_CAP);
-    localStorage.setItem(SYNC_CONFLICTS_KEY, JSON.stringify(next));
+    localStorage.setItem(SYNC_CONFLICTS_KEY, JSON.stringify(map));
   } catch {
     // Best-effort diagnostics — never break sync over the log.
   }
@@ -1886,11 +1982,30 @@ export function shouldAdoptRemoteChanges(
  * (src/lib/identity.ts) decides what a failure means.
  */
 export async function resolveSessionUser(supabase: {
-  auth: { getUser: () => Promise<{ data: { user: any } }> };
+  auth: {
+    getUser: () => Promise<{
+      data: { user: any };
+      error?: { name?: string; message?: string; status?: number } | null;
+    }>;
+  };
 }): Promise<{ user: any | null; checkFailed: boolean; error?: unknown }> {
   try {
     const res = await supabase.auth.getUser();
-    return { user: res?.data?.user ?? null, checkFailed: false };
+    const user = res?.data?.user ?? null;
+    // FUNC-86: supabase-js reports failures in res.error instead of
+    // throwing — an error-shaped response used to read as signed
+    // out. Only a genuinely missing session is signed-out; every
+    // other error is a failed check.
+    if (!user && res?.error) {
+      const err = res.error;
+      const sessionMissing =
+        err.name === 'AuthSessionMissingError' ||
+        /auth session missing/i.test(err.message || '');
+      if (!sessionMissing) {
+        return { user: null, checkFailed: true, error: err };
+      }
+    }
+    return { user, checkFailed: false };
   } catch (error) {
     return { user: null, checkFailed: true, error };
   }
@@ -2942,10 +3057,8 @@ class SupabaseSyncEngine {
    * markSyncHealthy + status write pair at each success site).
    */
   private markSyncSucceeded() {
-    this.lastSyncedAt = new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    // FUNC-84: ISO instant (date + time), formatted at display.
+    this.lastSyncedAt = new Date().toISOString();
     this.retryAttempt = 0;
     this.clearSyncRetryTimer();
     this.dispatch({ type: 'sync-succeeded', at: this.lastSyncedAt });
@@ -3629,7 +3742,7 @@ class SupabaseSyncEngine {
           undefined,
           (c) => pullConflicts.push(c),
         );
-        recordSyncConflicts(pullConflicts);
+        recordSyncConflicts(pullConflicts, user.id);
         return slices;
       })();
       for (const key of Object.keys(pullRemote) as PullSliceKey[]) {
@@ -3745,6 +3858,24 @@ class SupabaseSyncEngine {
             localEditedAt: null,
           }, user.id);
         }
+        // REL-15: merge remote tombstone stamps on EVERY pull,
+        // whichever way the slice gate went — keep-local must not
+        // discard a newer delete stamp from another device, and
+        // adopt must not overwrite a newer local one. On a
+        // cross-account switch the base is empty: the previous
+        // account's stamps never leak into the new account.
+        const remoteStamps = tombstoneStampsFromPayload(remoteUserStatePayload);
+        if (Object.keys(remoteStamps).length > 0) {
+          const baseStamps = isCrossAccountSwitch
+            ? {}
+            : ((updates.tombstoneStamps ?? freshState.tombstoneStamps ?? {}) as Record<string, string>);
+          const mergedStamps = mergeTombstoneStamps(baseStamps, remoteStamps);
+          if (
+            JSON.stringify(mergedStamps) !== JSON.stringify(baseStamps)
+          ) {
+            updates.tombstoneStamps = mergedStamps;
+          }
+        }
       }
       // S1/S2 post-pass: apply the server tombstone layer to the
       // slices the recompute actually produced (some of its branches
@@ -3795,7 +3926,14 @@ class SupabaseSyncEngine {
           if (removed.length > 0) {
             stamps = { ...stamps };
             for (const tomb of removed) {
-              if (tomb.deletedAt) stamps[tombstoneStampKey(collection, tomb.id)] = tomb.deletedAt;
+              if (!tomb.deletedAt) continue;
+              // REL-15: keep the newest stamp for the key — a merged
+              // cross-device stamp may be newer than the server row.
+              const key = tombstoneStampKey(collection, tomb.id);
+              const existing = stamps[key];
+              if (!existing || Date.parse(tomb.deletedAt) > Date.parse(existing)) {
+                stamps[key] = tomb.deletedAt;
+              }
             }
           }
           updates.tombstoneStamps = stamps;
@@ -3953,9 +4091,11 @@ class SupabaseSyncEngine {
   /**
    * S1: record deletions in the server tombstone layer so other
    * devices learn of them (best-effort; false = not recorded, the
-   * caller keeps its local tombstones and retries next push). A
-   * legacy tombstone with no stamp is recorded with `now` — the
-   * moment it reaches the server is the only honest stamp it has.
+   * caller keeps its local tombstones and retries next push).
+   * FUNC-85: deleted_at is OMITTED so the DB default now() stamps
+   * it server-side — the device clock (skewed clocks included)
+   * never orders deletions against edits. On conflict-update the
+   * original server stamp stands.
    */
   private async recordSyncTombstones(
     userId: string,
@@ -3971,7 +4111,6 @@ class SupabaseSyncEngine {
         user_id: userId,
         collection,
         record_id: t.id,
-        deleted_at: t.deletedAt ?? new Date().toISOString(),
       }));
       // FUNC-9: bounded statements, same chunk discipline as pushes.
       for (let i = 0; i < rows.length; i += PUSH_CHUNK_SIZE) {
@@ -4885,13 +5024,30 @@ class SupabaseSyncEngine {
           } else if (
             (!existingUs ||
               canonicalStringify(existingUs.payload) !==
-                canonicalStringify(userStatePayloadFromState(stateRecord))) &&
+                canonicalStringify(
+                  userStatePayloadFromState({
+                    ...stateRecord,
+                    // REL-15: compare/write the MERGED stamps so a
+                    // push can never clobber a newer delete stamp
+                    // another device already synced.
+                    tombstoneStamps: mergeTombstoneStamps(
+                      stateRecord.tombstoneStamps,
+                      tombstoneStampsFromPayload(existingUs?.payload),
+                    ),
+                  }),
+                )) &&
             !this.isSingletonQuarantined(userId, 'user_state', localSig)
           ) {
             const usRow = {
               id: userId,
               user_id: userId,
-              payload: userStatePayloadFromState(stateRecord),
+              payload: userStatePayloadFromState({
+                ...stateRecord,
+                tombstoneStamps: mergeTombstoneStamps(
+                  stateRecord.tombstoneStamps,
+                  tombstoneStampsFromPayload(existingUs?.payload),
+                ),
+              }),
               updated_at: new Date().toISOString(),
             };
             if (this.isStaleGeneration(gen)) return;

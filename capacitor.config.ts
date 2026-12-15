@@ -21,6 +21,14 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
     cleartext: false,
   },
+  plugins: {
+    // AND-14: branded notification small icon (white silhouette in
+    // res/drawable/ic_stat_ascend.xml) instead of the plugin's
+    // android.R.drawable.ic_dialog_info fallback.
+    LocalNotifications: {
+      smallIcon: 'ic_stat_ascend',
+    },
+  },
   android: {
     allowMixedContent: false,
     captureInput: true,

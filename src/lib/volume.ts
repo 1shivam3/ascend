@@ -29,10 +29,12 @@ function setLoadKg(
   set: WorkoutExercise['sets'][number],
   bodyweightKg: number | undefined
 ): number {
-  const recorded = Math.max(0, Number(set.weight) || 0);
+  // FUNC-91: Infinity weight/bodyweight must not yield Infinity volume.
+  const rawWeight = Number(set.weight);
+  const recorded = Number.isFinite(rawWeight) ? Math.max(0, rawWeight) : 0;
   const recordedKg = set.unit === 'lbs' ? recorded * LBS_TO_KG : recorded;
   if (isBodyweightExercise(exerciseName)) {
-    const bw = bodyweightKg && bodyweightKg > 0 ? bodyweightKg : 0;
+    const bw = bodyweightKg && Number.isFinite(bodyweightKg) && bodyweightKg > 0 ? bodyweightKg : 0;
     return bw + recordedKg;
   }
   return recordedKg;
@@ -46,7 +48,8 @@ export function calculateExerciseVolumeKg(
   let total = 0;
   for (const set of exercise.sets || []) {
     if (!isSetCompleted(set)) continue;
-    const reps = Math.max(0, Number(set.reps) || 0);
+    const rawReps = Number(set.reps);
+    const reps = Number.isFinite(rawReps) ? Math.max(0, rawReps) : 0;
     if (reps <= 0) continue;
     total += reps * setLoadKg(exercise.name, set, bodyweightKg);
   }

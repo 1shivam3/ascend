@@ -158,69 +158,69 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | UX-7 | MEDIUM | 11 | FIXED-VERIFIED | Train history empty states i18n en+hi |
 | UX-8 |MEDIUM|11| FIXED-VERIFIED | Content-vs-meta audit: 524+83+15+9 sites promoted 11px->12px text-xs; ~464 kept 11px meta/badges/eyebrows/dense; 9px sites floored to 11px; zero arbitrary sub-12px sizes in src. Visual density sweep 320-390px owed. |
 | UX-9 | MEDIUM | 11 | FIXED-VERIFIED | heatmap cells min-h-44, future-day opacity /60, month arrows 44px |
-| AND-14 | LOW | 12 | OPEN | |
-| AND-15 | LOW | 12 | OPEN | |
-| AND-16 | LOW | 12 | OPEN | |
-| AND-17 | LOW | 12 | OPEN | |
-| AND-18 | LOW | 12 | OPEN | |
-| AND-19 | LOW | 12 | OPEN | |
-| AND-20 | LOW | 12 | OPEN | |
-| FUNC-100 | LOW | 12 | OPEN | |
-| FUNC-101 | LOW | 12 | OPEN | |
-| FUNC-102 | LOW | 12 | OPEN | |
+| AND-14 | LOW | 12 | FIXED-NEEDS-DEVICE | Batch 12b: res/drawable/ic_stat_ascend.xml white-silhouette vector + capacitor.config plugins.LocalNotifications.smallIcon. Status-bar render verify on device. tests/batch12b-low.test.ts |
+| AND-15 | LOW | 12 | FIXED-NEEDS-DEVICE | Batch 12b: versionName derived from repo-root VERSION in build.gradle; package.json aligned 2.0.0->1.6.0 (=VERSION); build-aab.sh/.ps1 auto-bump versionCode before bundleRelease (SKIP_VERSION_BUMP=1 to rebuild same artifact). Gradle evaluation UNVERIFIED (no JDK21/Gradle here) — owner first AAB build confirms. tests/batch12b |
+| AND-16 | LOW | 12 | FIXED-NEEDS-DEVICE | Batch 12b: dead template drawables deleted (drawable/ic_launcher_background.xml, drawable-v24/ic_launcher_foreground.xml; adaptive icon uses @color + mipmap foreground); <monochrome> layer added to both adaptive-icon XMLs (foreground PNG has alpha). Themed-icon render verify on Android 13+ device. tests/batch12b |
+| AND-17 | LOW | 12 | FIXED-VERIFIED | Batch 12b: MODIFY_AUDIO_SETTINGS declared (normal permission) so Capacitor WebChromeClient audio-capture requests are not denied wholesale. tests/batch12b |
+| AND-18 | LOW | 12 | FIXED-NEEDS-DEVICE | Batch 12b: auth-callback deep link already landed (AND-5). Added App Link intent-filter (autoVerify, https ascendtonext.vercel.app, root path only so /privacy+/terms+deletion links stay in browser) + appUrlOpen hash forwarding (parseAppLinkHash/registerAppLinkListener, guests included via ClientApp) into existing #plan= import. OWNER STEP: replace placeholder in public/.well-known/assetlinks.json with Play signing SHA-256 fingerprint after first upload, else Android falls back to browser/chooser. Device verify owed. tests/batch12b |
+| AND-19 | LOW | 12 | FIXED-NEEDS-DEVICE | Batch 12b: AppTheme.NoActionBarLaunch sets windowSplashScreenBackground=@color/ic_launcher_background + windowSplashScreenAnimatedIcon=@mipmap/ic_launcher_foreground (Android 12+ system splash, no white/black flash). Visual verify on device. tests/batch12b |
+| AND-20 | LOW | 12 | FIXED-NEEDS-DEVICE | Batch 12b: file_paths.xml narrowed to cache-path exports/ only (external-path root + whole-cache removed); export-file.ts writes Directory.Cache/exports/<file> (recursive). Native share-sheet verify on device. tests/batch12b |
+| FUNC-100 | LOW | 12 | FIXED-VERIFIED | Batch 12a: invalid start date falls back to local today (getLocalTodayStr), not UTC. tests/batch12a |
+| FUNC-101 | LOW | 12 | FIXED-VERIFIED | Batch 12a: meal history window compares local-day strings vs local cutoff. Source-pinned batch12a. |
+| FUNC-102 | LOW | 12 | FIXED-VERIFIED | Batch 12a: duplicate signature includes coach note/description, goalTag, intensityMode, exercise notes; import folds coach note into stored description instead of dropping it. tests/batch12a |
 | FUNC-103 | LOW | 12 | FIXED-VERIFIED | Batch 6 (early): letter payloads ignored (no digit-strip lookup), UPC-A/EAN-13 variants hit custom cache, single AudioContext closed on unmount. tests/batch6 variants. |
-| FUNC-104 | LOW | 12 | OPEN | |
-| FUNC-105 | LOW | 12 | OPEN | |
-| FUNC-106 | LOW | 12 | OPEN | |
-| FUNC-107 | LOW | 12 | OPEN | |
-| FUNC-82 | LOW | 12 | OPEN | |
-| FUNC-83 | LOW | 12 | OPEN | |
-| FUNC-84 | LOW | 12 | OPEN | |
-| FUNC-85 | LOW | 12 | OPEN | |
-| FUNC-86 | LOW | 12 | OPEN | |
-| FUNC-87 | LOW | 12 | OPEN | |
-| FUNC-88 | LOW | 12 | OPEN | |
-| FUNC-89 | LOW | 12 | OPEN | |
-| FUNC-90 | LOW | 12 | OPEN | |
-| FUNC-91 | LOW | 12 | OPEN | |
-| FUNC-92 | LOW | 12 | OPEN | |
-| FUNC-93 | LOW | 12 | OPEN | |
-| FUNC-94 | LOW | 12 | OPEN | |
+| FUNC-104 | LOW | 12 | FIXED-VERIFIED | Batch 12a: suggestLoad divisor 1 when effective reps <=1 (100,1,10 -> 100). tests/batch12a |
+| FUNC-105 | LOW | 12 | FIXED-VERIFIED | Batch 12a: levelsToNextRank boundary+1-current (28->3, 15->1, 95->1, 96+->0; wrong pin in strength-standards.test.ts fixed with reason), isMaxLevel at >=100 (no below-performance requirement, UI shows max), bodyweight requirement labelled added weight in user unit en+hi. tests/batch12a |
+| FUNC-106 | LOW | 12 | FIXED-VERIFIED | Batch 12a: Big-3 canonical-name matching only (decline/trap-bar/safety-bar/zercher/overhead excluded, sumo kept), maxima+total consistent 1dp. tests/batch12a |
+| FUNC-107 | LOW | 12 | FIXED-VERIFIED | Batch 12a: finite/negative guards DOTS, 1RM (reps=0 -> 0, wrong pin fixed with reason), suggestLoad, maintenance, scaleMacroGoals (NaN target returns current), plates (invalid bar unit default, below-bar negative remainder), XP progress/awards; streak duplicate dates already deduped via Set (incidental, now regression-pinned + malformed filtered). tests/batch12a |
+| FUNC-82 | LOW | 12 | DEFERRED | Batch 12a: prune migration supabase/migrations/2026111301_sync_tombstone_ttl.sql already written (90-day prune fn + weekly pg_cron when available) but NOT applied live — applying is owner-only (Supabase SQL editor; never auto-apply prod). Owner step: run it, then verify pg_cron job prune-sync-tombstones-weekly exists. Client already tolerates pruned tombstones. |
+| FUNC-83 | LOW | 12 | DEFERRED | Batch 12a: O(history) stamp/tombstone reads per debounced push + six full-table pulls. Fix is an incremental/delta sync redesign (server change feed or updated_at watermarks per table + migration + live cross-device verification) — too large/risky to bolt onto a LOW batch without breaking convergence. Perf-only, no correctness loss. Owner decision: schedule as its own sync project with live-device verification. |
+| FUNC-84 | LOW | 12 | FIXED-VERIFIED | Batch 12a: conflict log scoped per account ({userId:records}, legacy global array unattributable/dropped; caller passes user.id; coach meta already per-user from FUNC-41). lastSyncedAt stored ISO, Settings renders date+time (en+hi). tests/batch12a-func-low.test.ts |
+| FUNC-85 | LOW | 12 | FIXED-NEEDS-DEPLOY | Batch 12a: tombstone upsert omits deleted_at so DB default now() server-stamps (schema default verified in 2026110501); device clock no longer orders deletions. Live table shape verify after deploy. Source-pinned in batch12a tests. |
+| FUNC-86 | LOW | 12 | FIXED-VERIFIED | Batch 12a: resolveSessionUser inspects res.error — only AuthSessionMissingError reads signed-out, other errors are checkFailed. Unit-tested both shapes; live supabase-js network shape still UNVERIFIED. |
+| FUNC-87 | LOW | 12 | FIXED-VERIFIED | Batch 12a: exact DP change-making (23kg loads 3x0.5/side, conventional 25+15 preserved), below-bar remainder negative + warning en+hi, NaN finite, summary surfaces remainder, warm-up % labels from actual clamped weight. tests/batch12a |
+| FUNC-88 | LOW | 12 | FIXED-VERIFIED | Batch 12a: unit-aware defaults (PRsPage/Plate modal 100kg/225lbs, Active 60kg/135lbs); Active bar+target convert on profile-unit change. Source-pinned batch12a. |
+| FUNC-89 | LOW | 12 | FIXED-VERIFIED | Batch 12a: PersonalRecord.workoutId stamped at finish/LogPast/derived mint sites (sync extras carry it), summary carries session id, detectSessionPRs exact-attribution when id known. tests/batch12a |
+| FUNC-90 | LOW | 12 | FIXED-VERIFIED | Batch 12a: effective-load cap incl bodyweight added load + finite checks (computeSessionBest + LogPast), gating on unrounded e1RM, baseline flag/note reconciled on kept derived records (plan.update applied in store), derived ids hash exact name+session (slug collisions distinct), same-day/future manual PR no longer gates session. tests/batch12a |
+| FUNC-91 | LOW | 12 | FIXED-VERIFIED | Batch 12a: finite guards volume/percent-1rm (Infinity volume, NaN target blocking suggestion, Infinity set count). tests/batch12a |
+| FUNC-92 | LOW | 12 | FIXED-VERIFIED | Batch 12a: removed dead openBlankLogger/closeLogger/handleSaveWorkout (WorkoutPage, ~290 lines) + addMultiplePRs (store) + now-unused imports; grep zero definitions/callers. |
+| FUNC-93 | LOW | 12 | FIXED-VERIFIED | Batch 12a: e1RMTrend insufficient_data below 3 sessions (never fabricated rising); bestProgressionStepKg converts 5lb step to 2.3kg. tests/batch12a |
+| FUNC-94 | LOW | 12 | FIXED-VERIFIED | Batch 12a: natural-log date captured at save (online + offline paths), explicit 20s apiFetch timeout so hung request reaches offline fallback (30s default from Batch 8 already bounded it). Source-pinned batch12a. |
 | FUNC-95 | LOW | 12 | FIXED-VERIFIED | Batch 6 (early): missing quantity with g/ml defaults to 100 (per-100g basis) instead of 1 g with serving calories. |
-| FUNC-96 | LOW | 12 | OPEN | |
-| FUNC-97 | LOW | 12 | OPEN | |
-| FUNC-98 | LOW | 12 | OPEN | |
-| FUNC-99 | LOW | 12 | OPEN | |
+| FUNC-96 | LOW | 12 | FIXED-VERIFIED | Batch 12a: pinned save sanitizes negative/non-finite quantity+macros; store add/update/toggle favorite boundaries sanitize too. tests/batch12a |
+| FUNC-97 | LOW | 12 | FIXED-VERIFIED | Batch 12a: substring tier flagged approximate (apple pie != Exact chip), single-char suggestions return []. tests/batch12a |
+| FUNC-98 | LOW | 12 | FIXED-NEEDS-DEVICE | Batch 12a: share cancel (AbortError) no fallback/unhandled rejection, other failures WhatsApp fallback, window.open noopener + blocked-popup toast en+hi, filename local date, Big-3 best canonical via getBigThreeStats. WebView transient-activation verify on device owed. |
+| FUNC-99 | LOW | 12 | FIXED-VERIFIED | Batch 12a: src/lib/site-origin.ts CANONICAL_SITE_ORIGIN (NEXT_PUBLIC_SITE_URL https override else production); ShareProgramModal no longer uses page origin (bundled-shell localhost dead links). tests/batch12a |
 | LEG-15 | LOW | 12 | FIXED-VERIFIED (early) | README PAR-Q/tables/OAuth/appId corrected. |
 | LEG-16 | LOW | 12 | FIXED-VERIFIED (early) | Compliance guest-ID/QStash/voice/meal-photo/closed-testing corrected. |
 | LEG-17 | LOW | 12 | FIXED-VERIFIED (early) | DOB disclosed: guest on-device, syncs in Cloud Mode (Batch 4). |
 | LEG-18 | LOW | 12 | FIXED-VERIFIED (early) | Share-link/challenge-code sentence in privacy §1. |
-| LEG-19 | LOW | 12 | OPEN | |
-| LEG-20 | LOW | 12 | OPEN | (b) CCPA claim dropped, (c) deletion-record retention disclosed — done early. (a) splash image license UNVERIFIED, owner to confirm source. |
+| LEG-19 | LOW | 12 | FIXED-VERIFIED | Batch 12b: Hindi summary box (LegalHindiSummary, machine Hindi) atop /privacy, /terms, /disclaimer, stating in Hindi that it is a summary and the English text is authoritative. Full Hindi legal translation remains deprioritized per owner. tests/batch12b |
+| LEG-20 | LOW | 12 | DEFERRED | Batch 12b: (b) CCPA claim dropped + (c) deletion-record retention disclosed (done early). (a) splash-athlete.jpg/.webp provenance still UNVERIFIED — recorded in docs/exercise-media.md. OWNER STEP before Play submission: confirm source/license (own/AI/stock-commercial) and record it there, or replace the asset. Not code-fixable. |
 | LEG-21 | LOW | 12 | FIXED-VERIFIED (early) | QStash wording corrected privacy §1. |
-| PERF-13 | LOW | 12 | OPEN | |
-| PERF-14 | LOW | 12 | OPEN | |
+| PERF-13 | LOW | 12 | FIXED-VERIFIED | Batch 12b: Barlow Condensed preload:false -> preload:true (display face above the fold; two latin weights). Real-device CLS UNVERIFIED — Lighthouse measure before further tuning. tests/batch12b |
+| PERF-14 | LOW | 12 | DEFERRED | Batch 12b: deferred per audit recommendation. Full en dictionary (~208KB source) in initial bundle; Hindi already lazy. Splitting by screen is high-effort/low-yield until Lighthouse TBT is measured after PERF-2/4/7. OWNER/DEV STEP: run Lighthouse on a mid-range Android profile; revisit only if TBT still fails. |
 | PERF-15 | LOW | 12 | FIXED-VERIFIED | /_next/static cache-first, no SWR revalidation of hashed assets. Early from batch 12. |
 | REL-13 | LOW | 12 | FIXED-VERIFIED | .env.example completed (AI_DAILY_GLOBAL_CAP, GOOGLE_API_KEY, QSTASH_URL, NEXT_PUBLIC_APP_URL, NEXT_PUBLIC_SENTRY_SCRIPT_URL, SENTRY_DSN, NEXT_PUBLIC_API_BASE_URL). Early from batch 12. |
 | REL-14 | LOW | 12 | FIXED-VERIFIED | AbortSignal.timeout(8000) on both Resend fetches. Early from batch 12. |
-| REL-15 | LOW | 12 | OPEN | |
+| REL-15 | LOW | 12 | FIXED-NEEDS-MIGRATION | Batch 12b: tombstoneStamps now sync cross-device inside the Batch 4 user_state jsonb payload (no new migration; rides the same 2026121501 user_state table, feature-tolerant pre-migration). Deliberately NOT a slice: merge-only max-stamp-per-key union (mergeTombstoneStamps) applied on every pull regardless of slice-gate decision and merged into every push payload, so a newer delete stamp is never lost and adoption never wholesale-replaces stamps; stamps alone delete nothing (consumers look up only tombstoned ids) so an undo-cleared stamp returning via merge is inert — no resurrection. Cross-account base is empty (no leak). Sanitized + capped 5000. Backup half (tombstoneStamps+draft fields, version gate) already landed Batch 5/11a. Live cross-device verify after migration applied. tests/batch12b |
 | REL-16 | LOW | 12 | FIXED-VERIFIED | Shared 6s OFF budget v2+v0; degraded:true on upstream failure; client maps degraded to error status. Early from batch 12. |
 | SEC-10 | LOW | 12 | FIXED-VERIFIED (early) | Cap 0/negative falls back to default; disable only via AI_DAILY_CAP_DISABLED=1; test-pinned. |
-| SEC-11 | LOW | 12 | OPEN | |
+| SEC-11 | LOW | 12 | FIXED-VERIFIED | Batch 12b: receiver.verify now pins url claim via src/lib/qstash-verify-url.ts (canonical dispatch URL; NEXT_PUBLIC_SITE_URL/APP_URL https-origin override, invalid override falls back to canonical). NOTE: if a custom domain is adopted, recreate the QStash schedule destination to match or verification fails closed. tests/batch12b |
 | SEC-12 | LOW | 12 | FIXED-VERIFIED (early) | SECURITY.md rewritten: real provider list, support email, no custom-key fiction. |
 | SEC-13 | LOW | 12 | FIXED-VERIFIED (early) | .env.example: deletion secret REQUIRED, no fallback, 503 when unset. Live Vercel value UNVERIFIED (owner). |
-| SEC-14 | LOW | 12 | OPEN | |
+| SEC-14 | LOW | 12 | FIXED-VERIFIED | Batch 12b: plaintext-export warning copy (vault.plaintextWarning en+hi) rendered in DataVaultModal + BackupNudge before download; Settings export hint states not-encrypted (en+hi). Passphrase encryption remains a future option, not built. tests/batch12b |
 | SEC-15 | LOW | 12 | FIXED-VERIFIED (early) | rel="noopener noreferrer" already present on all target=_blank (verified Batch 7). |
-| SEC-16 | LOW | 12 | OPEN | |
-| SEC-17 | LOW | 12 | OPEN | |
-| SEC-18 | LOW | 12 | OPEN | |
+| SEC-16 | LOW | 12 | FIXED-VERIFIED | Batch 12b: failClosed:true on delete-account limiter (audit minimum; the deletion-link email-bombing vector) with RateLimitUnavailableError -> 503. Subscribe/preferences/barcode deliberately keep in-memory fallback: failClosed there 503s all requests when service key absent (local dev) for minor 30-60/min cap-multiplication risk — verified by 26 test failures when tried. tests/batch12b |
+| SEC-17 | LOW | 12 | FIXED-VERIFIED | Batch 12b: lucide-react 0.451.0 -> ^1.91.0 (tsc clean, full gate green; icon visual changes UNVERIFIED — owner visual pass). @mediapipe/tasks-vision stays pinned 0.10.21: 1.x is a major bump needing wasm asset re-copy + Form Coach device verification; DEFERRED half — owner step post-launch: upgrade in its own change with on-device Form Coach test. |
+| SEC-18 | LOW | 12 | FIXED-VERIFIED | Batch 12b: SW fetch handler returns immediately for cross-origin requests, before static/hashed/MediaPipe/API caching branches (previously only the default branch was same-origin-gated). tests/batch12b |
 | SEC-7 | LOW | 12 | FIXED-VERIFIED (early) | Clarity hosts removed from CSP; loader comment documents re-adoption path. |
 | SEC-8 | LOW | 12 | FIXED-VERIFIED (early) | userNotes delimited + breakout-stripped in scan-meal prompt. |
 | SEC-9 | LOW | 12 | FIXED-VERIFIED (early) | MalformedJsonBodyError typed 400 in all readJsonBodyWithLimit routes; test-pinned. |
-| UX-12 | LOW | 12 | OPEN | |
-| UX-13 | LOW | 12 | OPEN | |
+| UX-12 | LOW | 12 | FIXED-VERIFIED | Batch 12b: all hardcoded English aria-label/title routed through i18n (~35 sites, 25 new keys en+hi; Report AI sites use existing common.reportAiContent; Skip-for-now text also i18n). Sole survivors: bilingual LanguagePicker label + pre-hydration AppShell status (server-rendered, language unknown). Source-scan pin tests/batch12b |
+| UX-13 | LOW | 12 | FIXED-VERIFIED | Batch 12b: 44px targets — tap-44 on BackupNudge/Telemetry/FuelPrefs dismiss, Toast close, ProgressPage delete-photo, MealsPage report flag; real min-44 on ScanMeal camera buttons (x3) + WorkoutHeatmap view toggle; EditProfile camera badge 28->44px. Heatmap month arrows already 44 (UX-9). Visual density check on device owed. tests/batch12b (pins via UX-18/source) |
 | UX-14 | LOW | 12 | FIXED-NEEDS-DEVICE | .page padding-top consumes safe-area-inset-top (early, Batch 10) |
-| UX-15 | LOW | 12 | OPEN | |
-| UX-16 | LOW | 12 | OPEN | |
-| UX-17 | LOW | 12 | OPEN | |
-| UX-18 | LOW | 12 | OPEN | |
+| UX-15 | LOW | 12 | FIXED-VERIFIED | Batch 12b: convention recorded in en.ts header (logged unit = "workout"; "session" = live in-progress/planned/coach only; Train/Fuel nav-only). Swept logged-history/count strings en+hi (history empty/no-match, logout msgs, week compare, WORKOUT SAVED, recap words, history-fork counts, chart empties, evidence, log-past title/subtitle, quick-log, deletion body; ~28 keys each language). Live/planned/coach "session" intentionally kept. tests/batch12b |
+| UX-16 | LOW | 12 | FIXED-NEEDS-DEVICE | Batch 12b: portrait lock (android:screenOrientation="portrait") per audit cheaper/safer call. Rotate-mid-workout device check owed; revisit only with a landscape layout pass. tests/batch12b |
+| UX-17 | LOW | 12 | FIXED-NEEDS-DEVICE | Batch 12b: MainActivity mirrors system fontScale into WebView textZoom clamped [85,200] (was fixed 100, ignoring Android font-size setting); in-app text-size setting still multiplies on top. Verify: Android font size Largest + cold start. tests/batch12b |
+| UX-18 | LOW | 12 | FIXED-VERIFIED | Batch 12b: Home Quick Log + onboarding Skip-for-now get min-h-[44px] inline-flex items-center. tests/batch12b |

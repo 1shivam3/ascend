@@ -200,7 +200,7 @@ export default function WorkoutHeatmap({
             <button
               type="button"
               onClick={() => setViewMode('calendar')}
-              className={`p-1 rounded-md transition-colors ${
+              className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-md transition-colors ${
                 viewMode === 'calendar' ? 'bg-bg-card text-accent shadow-xs' : 'text-text-muted hover:text-text-primary'
               }`}
               title={t('heat.calendarGrid')}
@@ -210,7 +210,7 @@ export default function WorkoutHeatmap({
             <button
               type="button"
               onClick={() => setViewMode('matrix')}
-              className={`p-1 rounded-md transition-colors ${
+              className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-md transition-colors ${
                 viewMode === 'matrix' ? 'bg-bg-card text-accent shadow-xs' : 'text-text-muted hover:text-text-primary'
               }`}
               title={t('heat.multiHabit')}

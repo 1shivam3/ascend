@@ -16,12 +16,16 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- UX-16: portrait-locked (fitness logger; landscape leaves
+             ~180px of scroll viewport between the workout header and
+             action bar). Revisit only with a landscape layout pass. -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
+            android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize"
             android:exported="true">
 
@@ -39,6 +43,23 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="com.ascend.training" android:host="auth-callback" />
+            </intent-filter>
+
+            <!-- AND-18: App Link for share links (https://ascendtonext
+                 .vercel.app/#plan=...). Root path only, so /privacy,
+                 /terms and deletion links still open in the browser.
+                 autoVerify checks public/.well-known/assetlinks.json —
+                 the owner must replace its placeholder with the Play
+                 signing SHA-256 fingerprint after the first upload,
+                 or Android falls back to the browser/chooser. The
+                 hash is forwarded to the web app in native-auth.ts. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https"
+                    android:host="ascendtonext.vercel.app"
+                    android:path="/" />
             </intent-filter>
 
         </activity>
@@ -62,6 +83,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Runtime permission for native speech recognition (voice workout logging) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- AND-17: Capacitor's WebChromeClient requests this together
+         with RECORD_AUDIO for any WebView audio capture and denies
+         the whole request if it is undeclared. Normal (install-time)
+         permission, no runtime prompt, no Play declaration. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Required for navigator.vibrate haptics inside the WebView -->
     <uses-permission android:name="android.permission.VIBRATE" />
 

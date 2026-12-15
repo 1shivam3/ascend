@@ -487,9 +487,11 @@ export default function LogPastWorkoutModal({
         if (r <= 0) continue;
         if (!isBW && w <= 0) continue;
         const wKg = userUnit === 'lbs' ? lbsToKg(w) : w;
-        // SIM-P1-06: above-cap loads never mint PRs (typo guard).
-        if (wKg > MAX_WORKOUT_WEIGHT_KG) continue;
-        const e1rm = calculateOneRepMax(getEffectiveExerciseLoad(name, wKg, userBW), r);
+        // SIM-P1-06 + FUNC-90: above-cap EFFECTIVE loads (incl.
+        // bodyweight + absurd added load) never mint PRs.
+        const effectiveKg = getEffectiveExerciseLoad(name, wKg, userBW);
+        if (!Number.isFinite(effectiveKg) || effectiveKg > MAX_WORKOUT_WEIGHT_KG) continue;
+        const e1rm = calculateOneRepMax(effectiveKg, r);
         if (!best || e1rm > best.e1rm) best = { w, wKg, r, e1rm, rpe: s.rpe };
       }
       if (best && best.e1rm > existingBest && best.e1rm > 0) {
@@ -502,6 +504,7 @@ export default function LogPastWorkoutModal({
           reps: best.r,
           oneRepMax: Math.round(best.e1rm * 10) / 10,
           date: entry.date,
+          workoutId,
           notes: `Logged past workout: ${workoutName}${best.rpe ? ` @${best.rpe}` : ''}`,
         });
       }

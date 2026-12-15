@@ -82,7 +82,7 @@ export default function FitnessGoalsScreen({
         </div>
 
         {/* 5 Multi-Select Cards in exact order */}
-        <div className="space-y-3" role="group" aria-label="Fitness goals">
+        <div className="space-y-3" role="group" aria-label={t('onboarding.fitnessGoalsGroup')}>
           {GOAL_OPTIONS.map((item) => {
             const isSelected = selectedGoals.includes(item.id);
             const Icon = item.icon;
@@ -151,9 +151,9 @@ export default function FitnessGoalsScreen({
           <button
             type="button"
             onClick={onSkip}
-            className="text-xs text-text-muted hover:text-text-primary transition-colors cursor-pointer py-1"
+            className="text-xs text-text-muted hover:text-text-primary transition-colors cursor-pointer min-h-[44px] inline-flex items-center px-2"
           >
-            Skip for now
+            {t('common.skipForNow')}
           </button>
         </div>
       </div>

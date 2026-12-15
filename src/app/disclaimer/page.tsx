@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import LegalLangSync from '@/components/LegalLangSync';
+import LegalHindiSummary from '@/components/LegalHindiSummary';
 import { LEGAL_LAST_UPDATED, LEGAL_VERSION } from '@/lib/legal';
 import {
   Dumbbell,
@@ -61,6 +62,8 @@ export default function DisclaimerPage() {
           Last Updated: {LEGAL_LAST_UPDATED} • Version {LEGAL_VERSION}
         </p>
       </div>
+
+      <LegalHindiSummary summary="ASCEND चिकित्सा सलाह, निदान या उपचार नहीं देता। भारी व्यायाम शुरू करने से पहले, विशेषकर यदि आपको कोई बीमारी या चोट है, तो डॉक्टर से सलाह लें। दर्द, चक्कर या सांस फूलने पर तुरंत रुकें।" />
 
       {/* Primary Alert Banner */}
       <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-900 dark:border-amber-500/20 dark:text-amber-200/90 text-xs font-mono space-y-2">

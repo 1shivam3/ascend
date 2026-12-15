@@ -829,11 +829,15 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
       toast.error(t('toast.foodNameRequired'), t('toast.titleMissingName'));
       return;
     }
-    const qty = pinnedQuantity ? parseFloat(pinnedQuantity) : undefined;
-    const cal = parseFloat(pinnedCalories) || 0;
-    const prot = parseFloat(pinnedProtein) || 0;
-    const carb = parseFloat(pinnedCarbs) || 0;
-    const fat = parseFloat(pinnedFat) || 0;
+    // FUNC-96: sanitize at write — negative quantity/macros used
+    // to be stored verbatim (totals only clamped at read).
+    const nonNeg = (v: number) => (Number.isFinite(v) && v > 0 ? v : 0);
+    const qtyRaw = pinnedQuantity ? parseFloat(pinnedQuantity) : undefined;
+    const qty = qtyRaw !== undefined && Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : undefined;
+    const cal = nonNeg(parseFloat(pinnedCalories));
+    const prot = nonNeg(parseFloat(pinnedProtein));
+    const carb = nonNeg(parseFloat(pinnedCarbs));
+    const fat = nonNeg(parseFloat(pinnedFat));
 
     if (editingPinnedFood && !isNewPinned) {
       updateFavoriteFood(editingPinnedFood.id, {
@@ -1283,10 +1287,14 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
     };
 
     setIsNaturalParsing(true);
-    const today = getLocalTodayStr();
+    // FUNC-94: the meal date is captured at SAVE time below, not
+    // before the fetch — a midnight crossing during the AI call
+    // used to date the meal yesterday. Explicit timeout so a hung
+    // request reaches the offline fallback instead of spinning.
     try {
       const res = await apiFetch('/api/ai/parse-meal', {
         method: 'POST',
+        timeoutMs: 20_000,
         headers: {
           'Content-Type': 'application/json',
           // F-02 (audit): send the session token when signed in so the
@@ -1332,7 +1340,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
         }
         const newMeal: MealEntry = {
           id: safeRandomId('meal'),
-          date: today,
+          date: getLocalTodayStr(),
           name: data.mealName || 'Quick Meal',
           foods: data.foods,
         };
@@ -1391,7 +1399,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
           const totals = calculateMealMacros(offlineFoods);
           const newMeal: MealEntry = {
             id: safeRandomId('meal'),
-            date: today,
+            date: getLocalTodayStr(),
             name: 'Quick Meal (Offline)',
             foods: offlineFoods,
           };
@@ -1609,12 +1617,16 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
 
   const groupedMeals = useMemo(() => {
     const groups: Record<string, MealEntry[]> = {};
-    const weekAgo = new Date();
-    weekAgo.setDate(weekAgo.getDate() - 14);
+    // FUNC-101: local-day string comparison — parsing meal.date as
+    // UTC midnight against a local weekAgo dropped/kept the 14th
+    // day depending on timezone and hour.
+    const cutoffDate = new Date();
+    cutoffDate.setDate(cutoffDate.getDate() - 14);
+    const cutoff = getLocalTodayStr(cutoffDate);
 
     meals.forEach((meal) => {
-      const mealDate = new Date(meal.date);
-      if (mealDate >= weekAgo) {
+      const mealDay = (meal.date || '').split('T')[0];
+      if (mealDay >= cutoff) {
         if (!groups[meal.date]) groups[meal.date] = [];
         groups[meal.date].push(meal);
       }
@@ -2185,7 +2197,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                 aria-label={t('common.reportAiContent')}
                 title={t('common.reportAiContent')}
                 data-testid="report-ai-meal-parse"
-                className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors shrink-0"
+                className="tap-44 p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors shrink-0"
               >
                 <Flag className="w-3.5 h-3.5" />
               </button>

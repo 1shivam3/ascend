@@ -44,6 +44,9 @@ export interface SessionTopSet {
   weightKg: number;
   reps: number;
   e1RMKg: number;
+  /** FUNC-90: unrounded e1RM for gating (rounding first could
+   *  mint/deny a PR on a 0.05 kg rounding edge). */
+  e1RMRawKg?: number;
 }
 
 export interface SessionRepPR {
@@ -107,14 +110,22 @@ export function computeSessionBest(
     if (s.isWarmup || !isSetCompleted(s)) continue;
     const sWeight = parseFloat(String(s.weight)) || 0;
     const sReps = parseInt(String(s.reps), 10) || 0;
-    if (!(sReps > 0 && (sWeight > 0 || isBW))) continue;
+    // FUNC-90: finite checks — Infinity weight/reps never mint.
+    if (!Number.isFinite(sWeight) || !Number.isFinite(sReps)) continue;
+    if (!(sReps > 0 && sReps <= 1000 && (sWeight > 0 || isBW))) continue;
+    if (sWeight < 0) continue;
     const wKg = s.unit === 'lbs' ? lbsToKg(sWeight) : sWeight;
     // SIM-P1-06: an above-cap load never feeds PR detection.
-    if (!isBW && wKg > MAX_WORKOUT_WEIGHT_KG) continue;
-    const e1rm = calculateOneRepMax(getEffectiveExerciseLoad(exerciseName, wKg, userBW), sReps);
+    // FUNC-90: the cap applies to the EFFECTIVE load too — an absurd
+    // added load on a bodyweight lift (bodyweight + 900 kg) used to
+    // skip the cap entirely and mint a PR.
+    const effectiveKg = getEffectiveExerciseLoad(exerciseName, wKg, userBW);
+    if (!Number.isFinite(effectiveKg) || effectiveKg > MAX_WORKOUT_WEIGHT_KG) continue;
+    const e1rm = calculateOneRepMax(effectiveKg, sReps);
+    if (!Number.isFinite(e1rm)) continue;
 
-    if (!topSet || e1rm > topSet.e1RMKg) {
-      topSet = { weightKg: round1(wKg), reps: sReps, e1RMKg: round1(e1rm) };
+    if (!topSet || e1rm > (topSet.e1RMRawKg ?? topSet.e1RMKg)) {
+      topSet = { weightKg: round1(wKg), reps: sReps, e1RMKg: round1(e1rm), e1RMRawKg: e1rm };
     }
 
     let maxPrevRepsAtWeight = 0;
@@ -125,6 +136,7 @@ export function computeSessionBest(
           if (pastSet.isWarmup || !isSetCompleted(pastSet)) continue;
           const pw = parseFloat(String(pastSet.weight)) || 0;
           const pr = parseInt(String(pastSet.reps), 10) || 0;
+          if (!Number.isFinite(pw) || !Number.isFinite(pr)) continue;
           const pwKg = pastSet.unit === 'lbs' ? lbsToKg(pw) : pw;
           if (Math.abs(pwKg - wKg) < 1.0 && pr > maxPrevRepsAtWeight) {
             maxPrevRepsAtWeight = pr;
@@ -155,7 +167,10 @@ export function computeSessionBest(
  * otherwise a rep PR when one was found, otherwise nothing.
  */
 export function gateSessionOutcome(best: SessionBest, priorBest1RMKg: number): SessionPROutcome | null {
-  if (best.topSet && best.topSet.e1RMKg > priorBest1RMKg && best.topSet.e1RMKg > 0) {
+  // FUNC-90: gate on the unrounded e1RM; finite prior only.
+  const prior = Number.isFinite(priorBest1RMKg) ? priorBest1RMKg : 0;
+  const topRaw = best.topSet ? (best.topSet.e1RMRawKg ?? best.topSet.e1RMKg) : 0;
+  if (best.topSet && Number.isFinite(topRaw) && topRaw > prior && topRaw > 0) {
     return {
       kind: '1rm',
       weightKg: best.topSet.weightKg,
@@ -292,11 +307,29 @@ export function planPRChangesAfterSetEdit(args: {
   const otherRecords = (prs || []).filter(
     (pr) => pr.exercise.trim().toLowerCase() === exerciseName.trim().toLowerCase() && pr.id !== attributable?.id,
   );
-  const priorBest1RMKg = otherRecords.reduce((m, p) => (Number.isFinite(p.oneRepMax) ? Math.max(m, p.oneRepMax) : m), 0);
+  // FUNC-90: only records strictly BEFORE the session gate it. A
+  // manual PR entered later the same day (or a future-dated record)
+  // must not retroactively block this session's PR, and baseline
+  // means no prior record at all.
+  const workoutDay = normalizeDateToLocalDay(workoutDate);
+  const priorRecords = otherRecords.filter(
+    (pr) => normalizeDateToLocalDay(pr.date) < workoutDay,
+  );
+  const priorBest1RMKg = priorRecords.reduce((m, p) => (Number.isFinite(p.oneRepMax) ? Math.max(m, p.oneRepMax) : m), 0);
 
   const newBest = computeSessionBest(exerciseName, newSets, history, bodyweightKg, workoutDate);
-  const newOutcome = gateSessionOutcome(newBest, priorBest1RMKg);
-  const isFirstExposure = otherRecords.length === 0;
+  let newOutcome = gateSessionOutcome(newBest, priorBest1RMKg);
+  const isFirstExposure = priorRecords.length === 0;
+  // FUNC-90 boundary: a same-day manual record does not block a
+  // session that beats the strictly-prior best, but it does stop a
+  // duplicate BASELINE being minted underneath it when there is no
+  // prior record at all (manual record stays untouched either way).
+  if (newOutcome && isFirstExposure) {
+    const sameDayBest = otherRecords
+      .filter((pr) => normalizeDateToLocalDay(pr.date) === workoutDay)
+      .reduce((m, p) => (Number.isFinite(p.oneRepMax) ? Math.max(m, p.oneRepMax) : m), 0);
+    if (sameDayBest >= newOutcome.oneRepMax) newOutcome = null;
+  }
 
   if (attributable && newOutcome) {
     if (outcomeMatchesRecord(newOutcome, attributable)) return {};
@@ -312,6 +345,8 @@ export function planPRChangesAfterSetEdit(args: {
           notes: outcomeNote(newOutcome, isFirstExposure, userUnit),
           // §23: the baseline fact is the field, kept in step with the note.
           isBaseline: isFirstExposure,
+          // FUNC-89: attribute the record to its session.
+          workoutId: editedWorkoutId,
         },
       },
     };
@@ -331,6 +366,7 @@ export function planPRChangesAfterSetEdit(args: {
         notes: outcomeNote(newOutcome, isFirstExposure, userUnit),
         prType: newOutcome.kind,
         isBaseline: isFirstExposure ? true : undefined,
+        workoutId: editedWorkoutId,
       },
     };
   }
@@ -391,16 +427,34 @@ function derivedRecordMatchesOutcome(
   return notes === BASELINE_NOTE || notes === ALL_TIME_NOTE || notes === AUTO_DETECTED_NOTE;
 }
 
-export function derivedPRId(exerciseName: string, date: string, outcome: SessionPROutcome): string {
+export function derivedPRId(
+  exerciseName: string,
+  date: string,
+  outcome: SessionPROutcome,
+  workoutId?: string,
+): string {
   const slug =
     exerciseName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') ||
     'exercise';
-  return `pr-auto-${slug}-${date}-${outcome.kind}-${outcome.weightKg}-${outcome.reps}`;
+  // FUNC-90: slug collisions ("Bench Press!" vs "Bench Press?")
+  // and two same-day sessions with identical outcomes used to mint
+  // the same id. A short hash of the exact name + session id keeps
+  // ids deterministic (delete/undo converges) yet distinct.
+  let hash = 0x811c9dc5;
+  const seed = `${exerciseName.trim().toLowerCase()}|${workoutId || ''}`;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `pr-auto-${slug}-${date}-${outcome.kind}-${outcome.weightKg}-${outcome.reps}-${hash.toString(16).padStart(8, '0')}`;
 }
 
 export interface DerivedPRSyncPlan {
   create: PersonalRecord[];
   deleteIds: string[];
+  /** FUNC-90/89: matched records whose baseline flag / note /
+   *  session attribution went stale after a history change. */
+  update: Array<{ id: string; fields: Partial<PersonalRecord> }>;
 }
 
 /**
@@ -419,6 +473,7 @@ export function planDerivedPRsAfterHistoryChange(args: {
   const { prs, allWorkouts, bodyweightKg, userUnit } = args;
   const create: PersonalRecord[] = [];
   const deleteIds: string[] = [];
+  const update: DerivedPRSyncPlan['update'] = [];
 
   const exerciseKeys = new Map<string, string>();
   for (const name of args.exerciseNames || []) {
@@ -445,10 +500,33 @@ export function planDerivedPRsAfterHistoryChange(args: {
         derivedRecordMatchesOutcome(pr, exp.date, exp.outcome),
       );
       if (matchIdx >= 0) {
-        unmatched.splice(matchIdx, 1);
+        const [matched] = unmatched.splice(matchIdx, 1);
+        // FUNC-90: reconcile the baseline flag/note (history changes
+        // can make a record the first exposure, or stop being one)
+        // and FUNC-89 session attribution on the kept record.
+        const wantBaseline = exp.isFirstExposure ? true : undefined;
+        const wantNote = outcomeNote(exp.outcome, exp.isFirstExposure, userUnit);
+        const noteStale =
+          exp.outcome.kind === '1rm' &&
+          matched.notes !== AUTO_DETECTED_NOTE &&
+          matched.notes !== wantNote;
+        if (
+          matched.isBaseline !== wantBaseline ||
+          noteStale ||
+          matched.workoutId !== exp.workoutId
+        ) {
+          update.push({
+            id: matched.id,
+            fields: {
+              isBaseline: wantBaseline,
+              ...(noteStale ? { notes: wantNote } : {}),
+              workoutId: exp.workoutId,
+            },
+          });
+        }
       } else {
         create.push({
-          id: derivedPRId(displayName, exp.date, exp.outcome),
+          id: derivedPRId(displayName, exp.date, exp.outcome, exp.workoutId),
           exercise: displayName,
           weightKg: exp.outcome.weightKg,
           weightLbs: exp.outcome.weightLbs,
@@ -459,13 +537,14 @@ export function planDerivedPRsAfterHistoryChange(args: {
           prType: exp.outcome.kind,
           // §23: the baseline fact is the field, not only the note.
           isBaseline: exp.isFirstExposure ? true : undefined,
+          workoutId: exp.workoutId,
         });
       }
     }
     for (const stale of unmatched) deleteIds.push(stale.id);
   }
 
-  return { create, deleteIds };
+  return { create, deleteIds, update };
 }
 
 export interface ReplayOutcome {
@@ -510,10 +589,13 @@ export function replayExerciseOutcomes(args: {
 
   const outcomes: ReplayOutcome[] = [];
   let runningBestKg = 0;
+  let baselineSuppressedByManual = false;
   for (let sessionIdx = 0; sessionIdx < sessions.length; sessionIdx++) {
     const { w } = sessions[sessionIdx];
+    // FUNC-90: strictly-before, matching planPRChangesAfterSetEdit —
+    // a same-day manual record must not block the session's PR.
     const ownedBestByThen = owned
-      .filter((pr) => pr.date <= w.date)
+      .filter((pr) => normalizeDateToLocalDay(pr.date) < normalizeDateToLocalDay(w.date))
       .reduce((m, pr) => (Number.isFinite(pr.oneRepMax) ? Math.max(m, pr.oneRepMax) : m), 0);
     const gateBestKg = Math.max(runningBestKg, ownedBestByThen);
     const sets = (w.exercises || [])
@@ -526,12 +608,29 @@ export function replayExerciseOutcomes(args: {
     const best = computeSessionBest(exerciseName, sets, history, bodyweightKg);
     const outcome = gateSessionOutcome(best, gateBestKg);
     if (outcome) {
+      // Same FUNC-90 boundary as the set-edit planner: no duplicate
+      // baseline underneath a same-day manual record.
+      const noPrior =
+        outcomes.length === 0 && ownedBestByThen === 0 && runningBestKg === 0;
+      const sameDayOwnedBest = owned
+        .filter(
+          (pr) => normalizeDateToLocalDay(pr.date) === normalizeDateToLocalDay(w.date),
+        )
+        .reduce((m, pr) => (Number.isFinite(pr.oneRepMax) ? Math.max(m, pr.oneRepMax) : m), 0);
+      if (noPrior && sameDayOwnedBest >= outcome.oneRepMax) {
+        baselineSuppressedByManual = true;
+        continue;
+      }
       outcomes.push({
         workoutId: w.id,
         date: w.date,
         outcome,
         isFirstExposure:
-          outcomes.length === 0 && !owned.some((pr) => pr.date <= w.date),
+          outcomes.length === 0 &&
+          !baselineSuppressedByManual &&
+          !owned.some(
+            (pr) => normalizeDateToLocalDay(pr.date) < normalizeDateToLocalDay(w.date),
+          ),
       });
       runningBestKg = Math.max(runningBestKg, outcome.oneRepMax);
     }

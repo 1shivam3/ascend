@@ -35,10 +35,13 @@ export interface ExportDeps {
 
 async function defaultWriteCacheFile(filename: string, base64: string): Promise<string> {
   const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  // AND-20: exports live in their own cache subdir — the only path
+  // the FileProvider exposes (res/xml/file_paths.xml).
   const res = await Filesystem.writeFile({
-    path: filename,
+    path: `exports/${filename}`,
     data: base64,
     directory: Directory.Cache,
+    recursive: true,
   });
   return res.uri;
 }

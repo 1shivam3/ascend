@@ -11,6 +11,7 @@ import {
 } from '@/lib/program-sharing';
 import { X, Copy, Check, QrCode, Share2, MessageCircle, ExternalLink } from 'lucide-react';
 import { useToast } from './ui/Toast';
+import { CANONICAL_SITE_ORIGIN } from '@/lib/site-origin';
 import { useTranslation } from '@/lib/i18n';
 
 interface ShareProgramModalProps {
@@ -77,8 +78,9 @@ export default function ShareProgramModal({ plan, isOpen, onClose }: ShareProgra
         notes.trim() || undefined,
         { includeDescription: !notesTouched }
       );
-      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://ascendtonext.vercel.app';
-      const fullUrl = `${origin}/#plan=${hash}`;
+      // FUNC-99: canonical origin — the page origin is
+      // https://localhost in the bundled shell (dead link).
+      const fullUrl = `${CANONICAL_SITE_ORIGIN}/#plan=${hash}`;
       setShareUrl(fullUrl);
 
       // QR capacity is ~2-3 KB; an oversized program link still

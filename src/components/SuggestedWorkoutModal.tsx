@@ -678,7 +678,7 @@ export default function SuggestedWorkoutModal({
             type="button"
             onClick={onClose}
             className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors cursor-pointer"
-            aria-label="Close workout generator"
+            aria-label={t('suggested.closeGenerator')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -1059,7 +1059,7 @@ export default function SuggestedWorkoutModal({
                       type="button"
                       onClick={() => handleRemoveExercise(idx)}
                       className="w-8 h-8 tap-40 -mt-1.5 flex items-center justify-center rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors shrink-0"
-                      title="Remove exercise"
+                      title={t('suggested.removeExercise')}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1073,7 +1073,7 @@ export default function SuggestedWorkoutModal({
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetSets', Math.max(1, ex.targetSets - 1))}
                         className="w-7 h-7 tap-40 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
-                        aria-label="Decrease sets"
+                        aria-label={t('suggested.decreaseSets')}
                       >
                         −
                       </button>
@@ -1082,7 +1082,7 @@ export default function SuggestedWorkoutModal({
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetSets', ex.targetSets + 1)}
                         className="w-7 h-7 tap-40 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
-                        aria-label="Increase sets"
+                        aria-label={t('suggested.increaseSets')}
                       >
                         +
                       </button>
@@ -1094,7 +1094,7 @@ export default function SuggestedWorkoutModal({
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetReps', Math.max(1, ex.targetReps - 1))}
                         className="w-7 h-7 tap-40 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
-                        aria-label="Decrease reps"
+                        aria-label={t('workout.decreaseReps')}
                       >
                         −
                       </button>
@@ -1103,7 +1103,7 @@ export default function SuggestedWorkoutModal({
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetReps', ex.targetReps + 1)}
                         className="w-7 h-7 tap-40 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
-                        aria-label="Increase reps"
+                        aria-label={t('workout.increaseReps')}
                       >
                         +
                       </button>

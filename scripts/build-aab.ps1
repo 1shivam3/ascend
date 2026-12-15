@@ -36,6 +36,20 @@ Write-Host "==> Syncing Capacitor (copies web assets + plugins into android\)"
 npx cap sync android
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# AND-15: bump versionCode for every Play upload (see build-aab.sh).
+if ($env:SKIP_VERSION_BUMP -ne "1") {
+    $gradlePath = "android\app\build.gradle"
+    $gradle = Get-Content $gradlePath -Raw
+    if ($gradle -match 'versionCode (\d+)') {
+        $next = [int]$Matches[1] + 1
+        $gradle = $gradle -replace 'versionCode \d+', "versionCode $next"
+        Set-Content $gradlePath $gradle -NoNewline
+        Write-Host "==> Bumped versionCode: $next"
+    } else {
+        Write-Error "versionCode not found in $gradlePath"; exit 1
+    }
+}
+
 Write-Host "==> Building release AAB"
 Push-Location android
 try {

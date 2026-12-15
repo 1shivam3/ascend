@@ -12,7 +12,7 @@ import { validatePlanExercises } from '@/lib/plan-validation';
 import { useToday } from '@/lib/use-today';
 import { getScheduledPlanEntries, resolvePlannedDay } from '@/lib/scheduled-days';
 import { ensureDeleteWillPersist } from '@/lib/delete-persist-guard';
-import { getExerciseList, calculateOneRepMax, isMainCompoundLift, isBodyweightExercise, getEffectiveExerciseLoad, suggestLoad } from '@/lib/strength-standards';
+import { getExerciseList, isMainCompoundLift, isBodyweightExercise, suggestLoad } from '@/lib/strength-standards';
 import { generateTrainingDecision, calculateSetEffortDrift } from '@/lib/lifter-twin';
 import TrainingDecisionCard from '@/components/TrainingDecisionCard';
 import PolicyDecisionCard from '@/components/PolicyDecisionCard';
@@ -60,8 +60,6 @@ import {
   getProgressionRecommendation,
   getTodaySessionState,
   isSetCompleted,
-  finalizeWorkoutExercises,
-  getExecutedExercises,
   createWorkoutExercisesFromPlan,
   getExercisePrescription,
   getInjuryBannedFamilies,
@@ -70,7 +68,6 @@ import {
   isExerciseJointBanned,
   estimatePlanDurationMin,
 } from '@/lib/workout-engine';
-import { compareSetAdherence } from '@/lib/workout-adherence';
 import {
   buildPercentSuggestions,
   estimateE1rmKg,
@@ -490,7 +487,7 @@ function PlanModal({
                         className="flex-1 bg-bg-elevated border border-border rounded-lg p-1.5 text-text-primary text-sm outline-none focus:border-accent"
                       />
                       <select
-                        aria-label="Weight unit"
+                        aria-label={t('workout.weightUnit')}
                         value={ex.targetUnit ?? userUnit}
                         onChange={e => updateExercise(i, 'targetUnit', e.target.value)}
                         className="bg-bg-elevated border border-border rounded-lg p-1.5 text-text-primary text-xs outline-none focus:border-accent"
@@ -878,7 +875,7 @@ function HistorySetChip({
         {isSkipped && (
           <span
             className="text-2xs font-mono px-1 py-0.5 rounded bg-warning/20 text-warning font-bold"
-            title="Skipped Set"
+            title={t('workout.skippedSetTitle')}
           >
             SKIPPED
           </span>
@@ -886,7 +883,7 @@ function HistorySetChip({
         {isNotAttempted && (
           <span
             className="text-2xs font-mono px-1 py-0.5 rounded bg-bg-secondary text-text-muted border border-border/60 font-bold"
-            title="Not Attempted"
+            title={t('workout.notAttempted')}
           >
             NOT ATTEMPTED
           </span>
@@ -902,7 +899,7 @@ function HistorySetChip({
         {isDone && exercise && prMarks && (prFlaggedSets ? prFlaggedSets.has(set) : isPRSet(prMarks, workout.id, exercise.name, set)) && (
           <span
             className="text-2xs font-mono px-1 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold"
-            title="Personal Record Set"
+            title={t('workout.personalRecordSet')}
           >
             PR
           </span>
@@ -1133,7 +1130,6 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
   }, [prMarks, workouts]);
   const addWorkout = useStore((state) => state.addWorkout);
   const deleteWorkout = useStore((state) => state.deleteWorkout);
-  const addPR = useStore((state) => state.addPR);
   const plannedWorkouts = useStore((state) => state.plannedWorkouts);
   const addPlannedWorkout = useStore((state) => state.addPlannedWorkout);
   const updatePlannedWorkout = useStore((state) => state.updatePlannedWorkout);
@@ -1329,6 +1325,8 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
   // ── Exercise Library & AI State ───────────────────────────────────────────
   const [isExerciseLibraryOpen, setIsExerciseLibraryOpen] = useState(false);
   const [postWorkoutSummary, setPostWorkoutSummary] = useState<{
+    id?: string;
+    date?: string;
     name: string;
     // Optional (FE-04): a past-workout log may genuinely have no
     // duration — the take modal renders '--' rather than a fake 45.
@@ -1762,37 +1760,6 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
     );
   };
 
-  // ─── Open logger (blank) ─────────────────────────────────────────────────
-
-  const openBlankLogger = () => {
-    setStartedFromPlan(null);
-    setStartedFromPlanId(null);
-    setSessionStartTime(Date.now());
-    if (exercises.length === 0 || exercises.every(e => !e.name.trim())) {
-      const defaultW = userUnit === 'kg' ? 60 : 135;
-      setExercises([
-        {
-          name: 'Bench Press',
-          sets: [
-            {
-              reps: 8,
-              weight: defaultW,
-              unit: userUnit,
-              completed: false,
-              status: 'pending' as const,
-              rpe: 8,
-              prescribedWeight: defaultW,
-              prescribedReps: 8,
-              prescribedRpe: 8,
-              prescribedUnit: userUnit,
-            },
-          ],
-        },
-      ]);
-    }
-    setIsModalOpen(true);
-  };
-
   // ─── Start plan → pre-fill logger ────────────────────────────────────────
 
   const handleStartPlan = (plan: PlannedWorkout) => {
@@ -1847,13 +1814,6 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startPlanOnMount]);
-
-  // ─── Close logger ─────────────────────────────────────────────────────────
-
-  const closeLogger = () => {
-    setIsModalOpen(false);
-    setStartedFromPlan(null);
-  };
 
   // ─── Audio Beep ─────────────────────────────────────────────────────────
 
@@ -1921,141 +1881,6 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
     const mins = Math.floor(secs / 60);
     const remainder = secs % 60;
     return `${String(mins).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
-  };
-
-  // ─── Save Workout ─────────────────────────────────────────────────────────
-
-  const handleSaveWorkout = () => {
-    const { validExercises, hasCompletedSets, hasMeaningfulData } = finalizeWorkoutExercises(exercises);
-
-    if (!hasMeaningfulData) {
-      toast.error(t('toast.emptyWorkout'), t('toast.titleEmptyWorkout'));
-      return;
-    }
-
-    const workoutId = typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `w_${Date.now()}`;
-
-    // Record only what was actually performed or explicitly skipped.
-    // Never fall back to the full plan: an interrupted session with zero
-    // completed sets is saved with zero sets, not phantom planned ones.
-    const exercisesToSave = getExecutedExercises(validExercises);
-
-    // Honest denominator for adherence: count prescribed sets in the FULL
-    // session (before filtering to executed), so finishing 1 of 18 sets
-    // reports 1/18 — not a re-baselined 1/1 = 100%.
-    let plannedTotalSets: number | undefined;
-    {
-      let prescribed = 0;
-      for (const ex of validExercises) {
-        for (let idx = 0; idx < (ex.sets || []).length; idx++) {
-          try {
-            if (!ex.sets[idx].isWarmup && compareSetAdherence(ex.sets[idx], ex.name || '', idx).isPrescribed) prescribed++;
-          } catch { /* treat unparseable sets as unprescribed */ }
-        }
-      }
-      if (prescribed > 0) plannedTotalSets = prescribed;
-    }
-
-    // J2.3: same duration source as the Active screen's finish path
-    // (lib/workout-elapsed, from the persisted start timestamp).
-    const { durationSeconds: sessionDurationSeconds, durationMinutes: durationMin } =
-      getSessionDuration(sessionStartTime, Date.now());
-
-    const newWorkout: WorkoutEntry = {
-      id: workoutId,
-      date,
-      name: startedFromPlan || undefined,
-      planId: startedFromPlanId || undefined,
-      plannedTotalSets,
-      durationMinutes: durationMin,
-      durationSeconds: sessionDurationSeconds,
-      exercises: exercisesToSave,
-    };
-    addWorkout(newWorkout);
-
-    // Auto-PR Detection (only evaluates completed sets)
-    let newPRCount = 0;
-    if (hasCompletedSets) {
-      const userBW = profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG;
-      for (const ex of exercisesToSave) {
-        const exName = ex.name.trim();
-        const isBW = isBodyweightExercise(exName);
-        const existingPRs = prs.filter(p => p.exercise.toLowerCase() === exName.toLowerCase());
-        const currentBest1RMKg = existingPRs.length > 0 ? Math.max(...existingPRs.map(p => p.oneRepMax)) : 0;
-
-        let topSet = { weightKg: 0, weightLbs: 0, reps: 0, e1RMKg: 0, rawWeight: 0, unit: userUnit as 'kg' | 'lbs' };
-
-        for (const s of ex.sets) {
-          if (s.isWarmup || !isSetCompleted(s)) continue;
-          const wNum = typeof s.weight === 'number' && !isNaN(s.weight) ? s.weight : 0;
-          const rNum = s.reps;
-          if (rNum > 0 && (wNum > 0 || isBW)) {
-            const wKg = s.unit === 'lbs' ? lbsToKg(wNum) : wNum;
-            const wLbs = s.unit === 'lbs' ? wNum : kgToLbs(wNum);
-            const effectiveLoadKg = getEffectiveExerciseLoad(exName, wKg, userBW);
-            const e1RM = calculateOneRepMax(effectiveLoadKg, rNum);
-            if (e1RM > topSet.e1RMKg) {
-              topSet = {
-                weightKg: Math.round(wKg * 10) / 10,
-                weightLbs: Math.round(wLbs * 10) / 10,
-                reps: rNum,
-                e1RMKg: Math.round(e1RM * 10) / 10,
-                rawWeight: wNum,
-                unit: s.unit,
-              };
-            }
-          }
-        }
-
-        if (topSet.e1RMKg > currentBest1RMKg && topSet.e1RMKg > 0) {
-          const isFirstExposure = existingPRs.length === 0;
-          const prId = typeof crypto !== 'undefined' && crypto.randomUUID
-            ? crypto.randomUUID()
-            : `pr_${Date.now()}_${Math.random()}`;
-          addPR({
-            id: prId,
-            exercise: exName,
-            weightKg: topSet.weightKg,
-            weightLbs: topSet.weightLbs,
-            reps: topSet.reps,
-            oneRepMax: topSet.e1RMKg,
-            date,
-            notes: isFirstExposure ? 'Baseline established from first session' : 'Auto-detected from workout session',
-            // §23 (Phase 3.1): the baseline fact is the field.
-            isBaseline: isFirstExposure ? true : undefined,
-          });
-          // Only celebrate as a "New PR" when there's a baseline to beat.
-          // First-exposure sets establish the baseline silently.
-          if (!isFirstExposure) {
-            newPRCount++;
-          }
-        }
-      }
-    }
-
-    if (newPRCount > 0) {
-      toast.success(newPRCount === 1 ? t('toast.newPRsOne') : t('toast.newPRsMany', { count: newPRCount }), t('toast.titleNewPR'));
-    } else if (hasCompletedSets) {
-      toast.success(exercisesToSave.length === 1 ? t('toast.workoutLoggedOne') : t('toast.workoutLoggedMany', { count: exercisesToSave.length }), t('toast.titleWorkoutSaved'));
-    } else {
-      toast.info(exercisesToSave.length === 1 ? t('toast.interruptedSavedOne') : t('toast.interruptedSavedMany', { count: exercisesToSave.length }), t('toast.titleInterruptedSaved'));
-    }
-
-    setPostWorkoutSummary({
-      name: startedFromPlan || 'Workout Session',
-      durationMinutes: durationMin,
-      durationSeconds: sessionDurationSeconds,
-      exercises: exercisesToSave,
-    });
-
-    clearWorkoutDraft();
-    setIsModalOpen(false);
-    setStartedFromPlan(null);
-    setStartedFromPlanId(null);
-    setDate(getLocalTodayStr());
-    setExercises([]);
   };
 
   // ─── Plan CRUD handlers ───────────────────────────────────────────────────
@@ -2569,7 +2394,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
       </header>
 
       {/* ── Segmented Control: Plans + Coach + History ── */}
-      <div role="tablist" aria-label="Train navigation" className="segmented-control" onKeyDown={tabListKeyDown((i) => enterTrainSubTab((['plans', 'coach', 'history'] as const)[i]))}>
+      <div role="tablist" aria-label={t('workout.trainNavigation')} className="segmented-control" onKeyDown={tabListKeyDown((i) => enterTrainSubTab((['plans', 'coach', 'history'] as const)[i]))}>
         <button
           type="button"
           role="tab"
@@ -2704,7 +2529,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               <p className="text-xs font-bold text-text-primary flex items-center gap-1.5">
                 {t('weeklyReview.cardTitle')}
                 {!weeklyReviews[weeklyReviews.length - 1].seen && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-label="New" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-label={t('common.new')} />
                 )}
               </p>
               <p className="text-xs text-text-muted line-clamp-2">
@@ -2736,7 +2561,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
             type="button"
             onClick={openCreatePlan}
             className="text-text-secondary hover:text-text-primary text-xs font-semibold flex items-center gap-1 hover:underline cursor-pointer"
-            title="Create new workout plan"
+            title={t('workout.createPlanTitle')}
           >
             <Plus className="w-3.5 h-3.5 text-accent" />
             <span>New Plan</span>
@@ -2953,7 +2778,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
 
       {/* ── ASCEND AUDITABLE PRESCRIPTION: DECISION LEDGER (Advanced mode) ── */}
       {workoutMode === 'advanced' && (activePolicyDecision || (activeTrainingDecision && activeTrainingDecision.evidenceCount >= 1)) && (
-        <section className="space-y-2" aria-label="Progression Policy Recommendation">
+        <section className="space-y-2" aria-label={t('workout.policyRecommendation')}>
           <div
             className="flex items-center justify-between cursor-pointer p-3 rounded-xl bg-bg-card border border-border/70 hover:border-accent/40 transition-colors shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-accent"
             onClick={() => setIsDecisionExpanded((prev) => !prev)}
@@ -2966,7 +2791,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
               }
             }}
             aria-expanded={isDecisionExpanded}
-            aria-label="Toggle progression policy recommendation"
+            aria-label={t('workout.togglePolicyRecommendation')}
           >
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-accent" />
@@ -3369,6 +3194,8 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
             const durationMin = workoutEntry.durationMinutes ?? fallbackDuration.durationMinutes;
             const durationSec = workoutEntry.durationSeconds ?? fallbackDuration.durationSeconds;
             setPostWorkoutSummary({
+              id: workoutEntry.id,
+              date: workoutEntry.date,
               name: startedFromPlan || 'Workout Session',
               durationMinutes: durationMin,
               durationSeconds: durationSec,
@@ -3489,6 +3316,8 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
         onClose={() => setIsLogPastModalOpen(false)}
         onSaved={(entry) => {
           setPostWorkoutSummary({
+            id: entry.id,
+            date: entry.date,
             // FE-04 (audit-3): show the workout the user actually
             // logged — its real name and duration. This handler used
             // to substitute the literal 'Completed Workout' and a

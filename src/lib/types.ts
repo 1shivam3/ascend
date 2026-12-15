@@ -255,6 +255,10 @@ export interface PersonalRecord {
   notes?: string;
   isBaseline?: boolean;
   prType?: '1rm' | 'reps';
+  /** FUNC-89: the workout session that minted this record, so the
+   *  post-workout banner never re-announces an earlier same-day
+   *  session's PR. Absent on manual/legacy records. */
+  workoutId?: string;
   /** Local last-edit stamp (ISO) for R1/DI-08 newest-wins sync — see BodyMetricEntry.updatedAt. */
   updatedAt?: string;
 }
@@ -1076,7 +1080,9 @@ export interface LifterExerciseProfile {
   bestProgressionStepKg: number; // e.g. 2.5
   observedRecoveryIntervalDays: { min: number; max: number }; // e.g. 3-5 days
   recoveryDaysNeeded?: number; // legacy compatibility
-  e1RMTrend: 'rising' | 'stable' | 'fatigued' | 'plateau';
+  // FUNC-93: 'insufficient_data' below 3 sessions — a trend is
+  // never fabricated from 1–2 exposures.
+  e1RMTrend: 'rising' | 'stable' | 'fatigued' | 'plateau' | 'insufficient_data';
   averagePredictionError?: number; // e.g. ±0.4 RPE
   observations: string[]; // transparent empirical evidence statements
 }

@@ -524,6 +524,10 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
                 className="hidden"
               />
 
+              {/* SEC-14: plaintext-export warning at the export site. */}
+              <p className="text-xs text-amber-500/90 leading-relaxed pt-1">
+                {t('vault.plaintextWarning')}
+              </p>
               <p className="text-xs text-text-muted text-center pt-1 font-mono">
                 {t('vault.counts', { prs: prs.length, workouts: workouts.length, metrics: bodyMetrics.length })}
               </p>

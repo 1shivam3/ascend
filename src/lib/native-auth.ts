@@ -90,6 +90,50 @@ export async function signInWithOAuthNative(
   return null;
 }
 
+/**
+ * AND-18: share links are https://ascendtonext.vercel.app/#plan=...
+ * The manifest App Link (root path only) delivers them as
+ * appUrlOpen; extract the hash so the web app's existing #plan=
+ * listener (ClientApp) can import it. Returns null for anything
+ * that is not our root share link — /privacy etc. never reach the
+ * app (the intent-filter is path="/"), and a bare root link needs
+ * no forwarding.
+ */
+export function parseAppLinkHash(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  if (parsed.hostname !== 'ascendtonext.vercel.app') return null;
+  if (parsed.pathname !== '/') return null;
+  const hash = parsed.hash;
+  if (!hash.includes('plan=') && !hash.startsWith('#v1_')) return null;
+  return hash;
+}
+
+let appLinkListenerRegistered = false;
+
+/**
+ * Register the share-link appUrlOpen handler once. Separate from
+ * the auth listener: guests never load the sync engine, but a
+ * shared plan link must still import for them. No-op on web.
+ */
+export async function registerAppLinkListener(): Promise<void> {
+  if (appLinkListenerRegistered || !isNativePlatform()) return;
+  appLinkListenerRegistered = true;
+  const { App } = await import('@capacitor/app');
+  await App.addListener('appUrlOpen', ({ url }) => {
+    const hash = parseAppLinkHash(url);
+    if (!hash) return;
+    // Setting location.hash fires ClientApp's hashchange listener,
+    // which decodes, strips and opens the import modal (FUNC-67).
+    window.location.hash = hash;
+  });
+}
+
 let listenerRegistered = false;
 
 /** Register the appUrlOpen handler once. No-op on web. */

@@ -106,11 +106,13 @@ interface ActiveWorkoutScreenProps {
 
 function getPlateSummary(targetWeight: number, unit: 'kg' | 'lbs' = 'kg'): string | null {
   const barWeight = unit === 'lbs' ? 45 : 20;
-  if (!targetWeight || targetWeight <= barWeight) return null;
+  if (!targetWeight || !Number.isFinite(targetWeight) || targetWeight <= barWeight) return null;
   const res = calculatePlates(targetWeight, barWeight, unit);
   if (!res.plates || res.plates.length === 0) return null;
   const parts = res.plates.map((p) => (p.count > 1 ? `${p.count}×${p.weight}` : `${p.weight}`));
-  return `${parts.join(' + ')} /side`;
+  // FUNC-87: surface the unloadable remainder instead of hiding it.
+  const remainderNote = res.remainder > 0 ? ` (${res.remainder} ${unit} short)` : '';
+  return `${parts.join(' + ')} /side${remainderNote}`;
 }
 
 /**
@@ -374,7 +376,10 @@ export default function ActiveWorkoutScreen({
   // Modals & Panels
   const [isPlateModalOpen, setIsPlateModalOpen] = useState(false);
   const plateModalRef = useRef<HTMLDivElement>(null); const { dialogProps: plateDialogProps } = useModalA11y(plateModalRef, isPlateModalOpen, () => setIsPlateModalOpen(false));
-  const [plateTargetWeight, setPlateTargetWeight] = useState<number>(60);
+  // FUNC-88: unit-aware default (60 kg / 135 lbs).
+  const [plateTargetWeight, setPlateTargetWeight] = useState<number>(() =>
+    userUnit === 'lbs' ? 135 : 60,
+  );
   const [isFinishModalOpen, setIsFinishModalOpen] = useState(false);
   const finishModalRef = useRef<HTMLDivElement>(null); const { dialogProps: finishDialogProps } = useModalA11y(finishModalRef, isFinishModalOpen, () => setIsFinishModalOpen(false));
   // QA4-028: double-submit guard for workout finish — the workout id is
@@ -1882,6 +1887,28 @@ export default function ActiveWorkoutScreen({
 
   const [plateBarWeight, setPlateBarWeight] = useState<number>(() => (userUnit === 'lbs' ? 45 : 20));
 
+  // FUNC-88: bar/target follow a profile-unit change (convert the
+  // selected preset to the new unit instead of stranding a kg bar
+  // weight in an lbs calculator).
+  const prevPlateUnitRef = useRef(userUnit);
+  useEffect(() => {
+    if (prevPlateUnitRef.current === userUnit) return;
+    const prevUnit = prevPlateUnitRef.current;
+    prevPlateUnitRef.current = userUnit;
+    setPlateBarWeight((bar) => {
+      const preset = BARBELL_PRESETS.find(
+        (p) => (prevUnit === 'kg' ? p.weightKg : p.weightLbs) === bar,
+      );
+      if (preset) return userUnit === 'kg' ? preset.weightKg : preset.weightLbs;
+      return userUnit === 'lbs' ? 45 : 20;
+    });
+    setPlateTargetWeight((w) =>
+      w > 0
+        ? Math.round((userUnit === 'lbs' ? kgToLbs(w) : lbsToKg(w)) * 10) / 10
+        : w,
+    );
+  }, [userUnit]);
+
   // Live Plate Calculator trigger
   const openPlateCalculatorForWeight = (weight: number) => {
     setPlateTargetWeight(weight);
@@ -1996,6 +2023,8 @@ export default function ActiveWorkoutScreen({
       // into a single evaluation instead of minting against stale
       // props twice.
       const pendingPRs: PersonalRecord[] = [];
+      // FUNC-89: session id minted up front so PRs carry it.
+      const workoutId = safeRandomId('wk');
       let newPRsCount = 0;
       if (hasCompletedSets) {
         const userBW = profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG;
@@ -2034,6 +2063,7 @@ export default function ActiveWorkoutScreen({
               reps: outcome.reps,
               oneRepMax: outcome.oneRepMax,
               date: today,
+              workoutId,
               notes: outcomeNote(outcome, isFirstExposure, userUnit),
               prType: outcome.kind,
               // §23: the baseline fact is the field, not only the note.
@@ -2073,7 +2103,7 @@ export default function ActiveWorkoutScreen({
       // last interval tick of local elapsed state.
       const finishDuration = getSessionDuration(sessionStartTime, Date.now());
       const workoutEntry: WorkoutEntry = {
-        id: safeRandomId('wk'),
+        id: workoutId,
         date: today,
         name: workoutName,
         planId,
@@ -2924,7 +2954,7 @@ export default function ActiveWorkoutScreen({
                           </span>
                         )}
                         {isCurrentDumbbell && (
-                          <span className="text-xs font-mono font-medium text-amber-500/90 mt-0.5" title="Weight per dumbbell">
+                          <span className="text-xs font-mono font-medium text-amber-500/90 mt-0.5" title={t('active.weightPerDumbbell')}>
                             {t('workout.perDumbbell')}
                           </span>
                         )}
@@ -3019,7 +3049,7 @@ export default function ActiveWorkoutScreen({
                     type="button"
                     onClick={() => setActiveRpePickerSetIdx(activeSetIdx)}
                     className="inline-flex flex-wrap justify-center max-w-full items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl bg-bg-secondary hover:bg-bg-tertiary border border-border/70 hover:border-accent/40 text-xs font-mono font-bold text-text-secondary hover:text-text-primary active:scale-95 transition-all cursor-pointer"
-                    title="Tap to select target effort / RPE"
+                    title={t('active.targetEffortTitle')}
                   >
                     <span className="text-accent-text font-black text-xs sm:text-sm">{currentExercise.sets[activeSetIdx]?.rpe ? `@${currentExercise.sets[activeSetIdx].rpe}` : 'RPE'}</span>
                     <span className="text-text-muted text-xs font-sans whitespace-normal text-center leading-snug">
@@ -3120,7 +3150,7 @@ export default function ActiveWorkoutScreen({
                         <span className="text-2xs sm:text-2xs text-text-muted font-medium ml-0.5 shrink-0">{userUnit}</span>
                       </div>
                       {isCurrentDumbbell && (
-                        <span className="text-xs font-mono text-amber-500/90 mt-0.5 truncate max-w-[80px] sm:max-w-[100px] text-center" title="Weight per dumbbell">
+                        <span className="text-xs font-mono text-amber-500/90 mt-0.5 truncate max-w-[80px] sm:max-w-[100px] text-center" title={t('active.weightPerDumbbell')}>
                           / db
                         </span>
                       )}
@@ -3358,7 +3388,7 @@ export default function ActiveWorkoutScreen({
               type="button"
               onClick={() => adjustTimer(-30)}
               className="px-2 py-2 min-h-[44px] rounded-lg bg-bg-secondary text-text-muted hover:text-text-primary text-xs font-mono font-bold active:scale-95 transition-all cursor-pointer"
-              title="Subtract 30 seconds"
+              title={t('active.subtract30')}
             >
               -30s
             </button>
@@ -3366,7 +3396,7 @@ export default function ActiveWorkoutScreen({
               type="button"
               onClick={() => adjustTimer(30)}
               className="px-2 py-2 min-h-[44px] rounded-lg bg-bg-secondary text-accent-text hover:bg-accent/15 text-xs font-mono font-bold active:scale-95 transition-all cursor-pointer"
-              title="Add 30 seconds"
+              title={t('active.add30')}
             >
               +30s
             </button>
@@ -3767,6 +3797,16 @@ export default function ActiveWorkoutScreen({
                   {plateResult.barWeight} {userUnit} {t('workout.barWord')} +{' '}
                   <strong className="text-text-primary">{t('workout.perSide', { weight: plateResult.weightPerSide, unit: userUnit })}</strong>
                 </span>
+                {plateResult.remainder > 0 && (
+                  <span className="text-xs font-mono text-amber-500 block">
+                    {t('plates.remainder', { amount: plateResult.remainder, unit: userUnit })}
+                  </span>
+                )}
+                {plateResult.remainder < 0 && (
+                  <span className="text-xs font-mono text-amber-500 block">
+                    {t('plates.belowBar', { weight: plateResult.barWeight, unit: userUnit })}
+                  </span>
+                )}
               </div>
 
               {/* Barbell Type Selection */}

@@ -892,7 +892,11 @@ type MatchTier = 'exact' | 'substring' | 'overlap' | 'none';
 function exactFoodKey(normalizedName: string): string {
   if (FOOD_DB[normalizedName]) return normalizedName;
   const aliasKey = resolveFoodAlias(normalizedName);
-  return aliasKey && FOOD_DB[aliasKey] ? aliasKey : '';
+  if (aliasKey && FOOD_DB[aliasKey]) return aliasKey;
+  // "Toor Dal (Pigeon Pea)" — parenthetical alias gloss, same food.
+  const base = normalizedName.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  if (base && base !== normalizedName) return exactFoodKey(base);
+  return '';
 }
 
 /** Units the estimator can convert to grams honestly (FUNC-69). */
@@ -917,6 +921,14 @@ function findBestMatch(normalizedName: string): { key: string; tier: MatchTier }
   // 'yellow dal').
   const aliasKey = resolveFoodAlias(normalizedName);
   if (aliasKey && FOOD_DB[aliasKey]) return { key: aliasKey, tier: 'exact' };
+
+  // 1c) Parenthetical alias gloss ("toor dal (pigeon pea)") is the
+  // same food, not a substring approximation (FUNC-97 boundary).
+  const baseName = normalizedName.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  if (baseName && baseName !== normalizedName) {
+    const baseKey = exactFoodKey(baseName);
+    if (baseKey) return { key: baseKey, tier: 'exact' };
+  }
 
   // 2) Check if user input contains a known DB key
   let bestKey = '';
@@ -1074,7 +1086,10 @@ export function estimateMacros(foodName: string, quantity?: number, unit: string
   // ("paneer 2 packets" used to log 2 g).
   const unitGrams = gramsForUnit(cleanFoodName, matchedKey, effectiveUnit);
   const unknownUnit = unitGrams === null;
-  const isApproximateMatch = !isUnmatched && (matchTier === 'overlap' || unknownUnit);
+  // FUNC-97: substring matches are approximate too — "apple pie"
+  // priced as apple must not earn the Exact chip.
+  const isApproximateMatch =
+    !isUnmatched && (matchTier === 'overlap' || matchTier === 'substring' || unknownUnit);
   const matchedEntry = isApproximateMatch ? matchedKey : undefined;
   const baseMacros = !isUnmatched ? FOOD_DB[matchedKey] : EMPTY_MACROS;
 
@@ -1372,7 +1387,9 @@ export function calculateMealMacros(foods: FoodItem[]): MacroTotals {
 
 /** Returns food names from DB for autocomplete */
 export function getFoodSuggestions(query: string): string[] {
-  if (!query || query.length < 1) return [];
+  // FUNC-97: a single character matched an arbitrary first-6 of the
+  // DB — no honest suggestion exists below 2 characters.
+  if (!query || query.trim().length < 2) return [];
   // QA4-029: Devanagari queries (दाल, चावल, रोटी) are expanded to their
   // Latin equivalents first — the DB is Latin-keyed, so matching the raw
   // script against it always returned [] and looked like "food missing".
@@ -1633,7 +1650,12 @@ export function calculateMaintenanceCalories(
   ageYears?: number,
   activityLevel: ActivityLevel = DEFAULT_ACTIVITY_LEVEL
 ): number {
-  const bw = Math.max(35, Math.min(250, bodyweightKg));
+  // FUNC-107: NaN bodyweight must not yield NaN maintenance; a
+  // missing/non-finite weight falls back to the 35 kg floor value
+  // the clamp already used for tiny inputs, staying finite.
+  const bw = Number.isFinite(bodyweightKg)
+    ? Math.max(35, Math.min(250, bodyweightKg))
+    : 35;
   const defaultHeight = gender === 'male' ? 175 : gender === 'female' ? 162 : 168.5;
   const height = heightCm && heightCm >= 100 && heightCm <= 250 ? heightCm : defaultHeight;
   // FUNC-81: clamp age to the admitted 13–120 band; default 25 ONLY
@@ -1662,7 +1684,9 @@ export function calculateRecommendedMacroGoals(
   ageYears?: number,
   activityLevel: ActivityLevel = DEFAULT_ACTIVITY_LEVEL
 ): MacroGoals {
-  const bw = Math.max(35, Math.min(250, bodyweightKg));
+  const bw = Number.isFinite(bodyweightKg)
+    ? Math.max(35, Math.min(250, bodyweightKg))
+    : 35;
   const maintenance = calculateMaintenanceCalories(bodyweightKg, gender, heightCm, ageYears, activityLevel);
 
   let targetCalories = maintenance;
@@ -1778,9 +1802,13 @@ export function calculateRecommendedMacroGoals(
  * explanation line print arithmetic that didn't add up).
  */
 export function scaleMacroGoalsToCalories(current: MacroGoals, newCalories: number): MacroGoals {
+  // FUNC-107: a NaN target returns the current goals untouched
+  // instead of NaN goals.
+  if (!Number.isFinite(newCalories)) return { ...current };
   const target = Math.max(0, Math.round(newCalories));
-  const maintenance = current.maintenanceCalories ?? current.calories;
-  const proteinG = Math.max(0, Math.round(current.proteinG || 0));
+  const maintenanceRaw = current.maintenanceCalories ?? current.calories;
+  const maintenance = Number.isFinite(maintenanceRaw) ? maintenanceRaw : target;
+  const proteinG = Math.max(0, Math.round(Number.isFinite(current.proteinG) ? current.proteinG : 0));
   const proteinCalories = proteinG * 4;
 
   let fatG: number;

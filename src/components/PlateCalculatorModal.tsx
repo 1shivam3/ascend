@@ -19,7 +19,7 @@ interface PlateCalculatorModalProps {
 export default function PlateCalculatorModal({
   isOpen,
   onClose,
-  initialWeight = 100,
+  initialWeight,
   initialUnit = 'kg',
   exerciseName,
   bestSetWeight,
@@ -29,7 +29,10 @@ export default function PlateCalculatorModal({
   const { dialogProps } = useModalA11y(modalRef, isOpen, onClose);
   const [unit, setUnit] = useState<'kg' | 'lbs'>(initialUnit);
   const [barWeight, setBarWeight] = useState<number>(initialUnit === 'kg' ? 20 : 45);
-  const [targetWeight, setTargetWeight] = useState<number>(initialWeight || 100);
+  // FUNC-88: unit-aware default (100 kg / 225 lbs), never 100 lbs.
+  const [targetWeight, setTargetWeight] = useState<number>(
+    initialWeight || (initialUnit === 'kg' ? 100 : 225),
+  );
   const { t } = useTranslation();
   const [showWarmupRamp, setShowWarmupRamp] = useState<boolean>(true);
 
@@ -50,11 +53,18 @@ export default function PlateCalculatorModal({
     if (targetWeight <= barWeight) return [];
     const step = unit === 'kg' ? 2.5 : 5;
     const roundToStep = (wt: number) => Math.max(barWeight, Math.round(wt / step) * step);
+    // FUNC-87: % labels read the ACTUAL clamped weight — a 30 kg
+    // target's "50%" set clamps to the 20 kg bar, which is 67%.
+    const rampSet = (n: number, frac: number, repsKey: 'plates.reps5' | 'plates.reps3' | 'plates.reps12') => {
+      const weight = roundToStep(targetWeight * frac);
+      const pct = Math.round((weight / targetWeight) * 100);
+      return { label: t('plates.setPct', { n, pct }), weight, reps: t(repsKey), pct: `${pct}%` };
+    };
     return [
       { label: t('plates.setEmpty'), weight: barWeight, reps: t('plates.reps10'), pct: t('plates.warmupPct') },
-      { label: t('plates.setPct', { n: 2, pct: 50 }), weight: roundToStep(targetWeight * 0.5), reps: t('plates.reps5'), pct: '50%' },
-      { label: t('plates.setPct', { n: 3, pct: 70 }), weight: roundToStep(targetWeight * 0.7), reps: t('plates.reps3'), pct: '70%' },
-      { label: t('plates.setPct', { n: 4, pct: 85 }), weight: roundToStep(targetWeight * 0.85), reps: t('plates.reps12'), pct: '85%' },
+      rampSet(2, 0.5, 'plates.reps5'),
+      rampSet(3, 0.7, 'plates.reps3'),
+      rampSet(4, 0.85, 'plates.reps12'),
       { label: t('plates.workSet'), weight: targetWeight, reps: t('plates.repsWork'), pct: '100%' },
     ];
   }, [targetWeight, barWeight, unit, t]);
@@ -294,6 +304,12 @@ export default function PlateCalculatorModal({
             <p className="text-xs font-mono text-amber-500 text-center flex items-center justify-center gap-1">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span>{t('plates.remainder', { amount: calculation.remainder, unit })}</span>
+            </p>
+          )}
+          {calculation.remainder < 0 && (
+            <p className="text-xs font-mono text-amber-500 text-center flex items-center justify-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('plates.belowBar', { weight: barWeight, unit })}</span>
             </p>
           )}
         </div>

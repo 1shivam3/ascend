@@ -411,7 +411,7 @@ export default function VoiceWorkoutLoggerModal({
               type="button"
               onClick={onClose}
               className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary transition-colors"
-              aria-label="Close voice logger"
+              aria-label={t('voice.closeLogger')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -523,7 +523,7 @@ export default function VoiceWorkoutLoggerModal({
                     type="button"
                     onClick={() => setShowReportAI(true)}
                     aria-label={t('common.reportAiContent')}
-                    title="Report AI content"
+                    title={t('common.reportAiContent')}
                     data-testid="report-ai-voice-parse"
                     className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
                   >
@@ -590,7 +590,7 @@ export default function VoiceWorkoutLoggerModal({
                         type="button"
                         onClick={() => adjustReps(-1)}
                         className="w-10 h-10 min-w-[44px] min-h-[44px] rounded-lg bg-bg-secondary hover:bg-border text-text-primary flex items-center justify-center active:scale-90"
-                        title="Decrease 1 rep"
+                        title={t('voice.decreaseRep')}
                       >
                         <Minus className="w-3 h-3" />
                       </button>
@@ -598,7 +598,7 @@ export default function VoiceWorkoutLoggerModal({
                         type="button"
                         onClick={() => adjustReps(1)}
                         className="w-10 h-10 min-w-[44px] min-h-[44px] rounded-lg bg-bg-secondary hover:bg-border text-text-primary flex items-center justify-center active:scale-90"
-                        title="Increase 1 rep"
+                        title={t('voice.increaseRep')}
                       >
                         <Plus className="w-3 h-3" />
                       </button>

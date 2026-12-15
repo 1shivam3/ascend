@@ -136,7 +136,7 @@ export default function BackupNudge() {
                   type="button"
                   onClick={dismiss}
                   aria-label={t('common.close')}
-                  className="p-1 -m-1 text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+                  className="tap-44 p-1 -m-1 text-text-muted hover:text-text-primary transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -147,6 +147,10 @@ export default function BackupNudge() {
                     ? 'backupNudge.bodyFirst'
                     : 'backupNudge.bodyEstablished'
                 )}
+              </p>
+              {/* SEC-14: plaintext-export warning before download. */}
+              <p className="text-xs text-amber-500/90 leading-relaxed mt-2">
+                {t('vault.plaintextWarning')}
               </p>
               <div className="flex flex-wrap gap-2 mt-3">
                 <button

@@ -43,7 +43,7 @@ export default function CoachWeeklyReviewCard() {
             <p className="text-xs font-bold text-text-primary flex items-center gap-1.5">
               {t('weeklyReview.cardTitle')}
               {!review.seen && (
-                <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-label="New" />
+                <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-label={t('common.new')} />
               )}
             </p>
             <p className="text-xs text-text-muted line-clamp-2">{renderLocalizedSentence(t, language, review.focus.headlineI18n, review.focus.headline)}</p>

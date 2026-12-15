@@ -162,6 +162,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (!url.protocol.startsWith('http')) return;
 
+  // SEC-18: cross-origin requests are never intercepted or cached.
+  // Previously the static-asset/hashed/MediaPipe/API branches ran
+  // before the same-origin check at the bottom, so any cross-origin
+  // GET ending in .png/.js/.css (or under /api/) was cached —
+  // a minor cache-pollution surface. Same-origin only, up front.
+  if (url.origin !== self.location.origin) return;
+
   const isLocalhost = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
   const isHashedStatic = url.pathname.startsWith('/_next/static/');
   const isMediaPipe = url.pathname.startsWith('/mediapipe/');

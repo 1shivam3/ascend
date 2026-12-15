@@ -199,7 +199,7 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
             type="button"
             onClick={onCancel}
             className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary cursor-pointer"
-            aria-label="Close run"
+            aria-label={t('run.closeRun')}
           >
             <X className="w-5 h-5" />
           </button>

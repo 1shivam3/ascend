@@ -563,8 +563,9 @@ export function generateLifterTwinProfile(
     const minWeeklyFreq = Math.max(1, Math.floor(7 / Math.max(3, maxRecoveryDays)));
     const maxWeeklyFreq = Math.max(minWeeklyFreq, Math.min(3, Math.ceil(7 / Math.max(2, minRecoveryDays))));
 
-    // 5. e1RM Trend
-    let e1RMTrend: 'rising' | 'stable' | 'fatigued' = 'stable';
+    // 5. e1RM Trend (FUNC-93: <3 sessions = insufficient data,
+    // never a fabricated "rising")
+    let e1RMTrend: 'rising' | 'stable' | 'fatigued' | 'insufficient_data' = 'insufficient_data';
     if (history.length >= 3) {
       const recent = history.slice(-3);
       const recentAvg = recent.reduce((sum, s) => sum + s.bestE1RM, 0) / 3;
@@ -576,8 +577,6 @@ export function generateLifterTwinProfile(
       } else {
         e1RMTrend = 'stable';
       }
-    } else {
-      e1RMTrend = 'rising';
     }
 
     // 6. Grounded Empirical Observations
@@ -615,7 +614,8 @@ export function generateLifterTwinProfile(
       rpeDriftPerSet: cleanDrift,
       observedWeeklyFrequencyRange: { min: minWeeklyFreq, max: maxWeeklyFreq },
       recommendedWeeklyFrequency: maxWeeklyFreq,
-      bestProgressionStepKg: userUnit === 'lbs' ? 5 : 2.5,
+      // FUNC-93: the field is Kg — a 5 lb step is 2.3 kg, not 5.
+      bestProgressionStepKg: userUnit === 'lbs' ? Math.round(lbsToKg(5) * 10) / 10 : 2.5,
       observedRecoveryIntervalDays: { min: minRecoveryDays, max: maxRecoveryDays },
       recoveryDaysNeeded: avgDaysBetween,
       e1RMTrend,

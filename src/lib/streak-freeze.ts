@@ -85,7 +85,13 @@ export interface StreakResult {
  */
 export function calculateStreak(input: StreakCalcInput): StreakResult {
   const today = input.todayStr ?? getLocalTodayStr();
-  const active = new Set(input.dailyActivity);
+  // FUNC-107: duplicates dedupe via Set (a repeated date used to
+  // break the longest run); malformed entries never count.
+  const active = new Set(
+    (input.dailyActivity || []).filter(
+      (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d),
+    ),
+  );
   // FUNC-60: NaN freezes propagated (Math.max(0, NaN) is NaN, and
   // NaN > 0 is false so the freeze silently never applied while the
   // persisted count stayed NaN). Non-finite means none available.

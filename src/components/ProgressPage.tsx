@@ -1794,7 +1794,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                             type="button"
                             aria-label={`Delete photo from ${photo.date}`}
                             onClick={() => setPhotoPendingDelete(photo)}
-                            className="p-1 rounded hover:bg-white/20 cursor-pointer"
+                            className="tap-44 p-1 rounded hover:bg-white/20 cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>

@@ -70,3 +70,19 @@ Every entry records:
 
 Exercises with no manifest entry simply show no demo affordance — the UI
 never renders a placeholder or "coming soon" text.
+
+
+## Bundled photographic asset — splash athlete (LEG-20a, UNVERIFIED)
+
+`public/images/splash-athlete.jpg` (+ `splash-athlete.webp`, PERF-12) is
+the app's only photographic asset, shown on the splash screen and in
+WorkoutDetailsView. **Its source and license are not recorded anywhere
+in this repo — provenance UNVERIFIED** (pre-Play audit 2026-12-14,
+LEG-20a). Before Play submission the owner must either:
+
+1. confirm the source (own photo / AI-generated / stock with a
+   commercial license) and record it here with the license terms, or
+2. replace it with an asset whose rights are documented.
+
+Shipping a commercial app with an unlicensed hero photo is a takedown
+and Play-policy risk; do not treat silence as clearance.

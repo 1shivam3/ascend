@@ -37,6 +37,23 @@ npm run build:native
 echo "==> Syncing Capacitor (copies web assets + plugins into android/)"
 npx cap sync android
 
+# AND-15: every Play upload needs a fresh versionCode. Bump it in
+# build.gradle (and leave the change in the working tree to commit
+# with the release) so a forgotten manual bump can never make Play
+# reject the upload. Skipped only with SKIP_VERSION_BUMP=1 (rebuild
+# of the exact same release artifact).
+if [ "${SKIP_VERSION_BUMP:-}" != "1" ]; then
+  python3 - <<'PYEOF'
+import pathlib, re
+p = pathlib.Path('android/app/build.gradle')
+s = p.read_text()
+s2, n = re.subn(r'versionCode (\d+)', lambda m: f"versionCode {int(m.group(1)) + 1}", s, count=1)
+assert n == 1, 'versionCode not found in android/app/build.gradle'
+p.write_text(s2)
+print('==> Bumped versionCode:', re.search(r'versionCode (\d+)', s2).group(1))
+PYEOF
+fi
+
 echo "==> Building release AAB"
 (cd android && ./gradlew bundleRelease)
 

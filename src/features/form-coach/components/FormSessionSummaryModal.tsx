@@ -146,7 +146,7 @@ export default function FormSessionSummaryModal({
             type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-full bg-surface-elevated flex items-center justify-center text-text-muted hover:text-text-primary"
-            aria-label="Close summary"
+            aria-label={t('formCoach.closeSummary')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -188,7 +188,7 @@ export default function FormSessionSummaryModal({
                 <button
                   type="button"
                   onClick={() => setIsEditingReps(true)}
-                  aria-label="Edit rep count"
+                  aria-label={t('formCoach.editRepCount')}
                   className="text-text-muted hover:text-accent p-0.5"
                 >
                   <Edit2 className="w-3.5 h-3.5" />

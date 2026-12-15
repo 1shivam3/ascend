@@ -6,6 +6,7 @@ import webpush from 'web-push';
 import { Receiver } from '@upstash/qstash';
 import { createClient } from '@supabase/supabase-js';
 import { redactSecrets, readTextBodyWithLimit } from '@/lib/server-security';
+import { dispatchUrlForQStashVerify } from '@/lib/qstash-verify-url';
 import { NotificationPreferences } from '@/lib/types';
 import {
   getZonedTime,
@@ -88,6 +89,8 @@ export async function POST(req: Request) {
       const isValid = await receiver.verify({
         signature: upstashSignature,
         body: rawBody,
+        // SEC-11: pin the url claim to this endpoint.
+        url: dispatchUrlForQStashVerify(),
       });
       if (isValid) {
         isAuthorized = true;

@@ -96,47 +96,88 @@ export function calculatePlates(
 ): PlateCalculationResult {
   let effectiveBar = typeof barWeight === 'number' ? barWeight : (typeof unit === 'number' ? unit : 20);
   let effectiveUnit: 'kg' | 'lbs' = typeof unit === 'string' && (unit === 'kg' || unit === 'lbs') ? unit : (typeof barWeight === 'string' && (barWeight === 'kg' || barWeight === 'lbs') ? barWeight : 'kg');
-  if (isNaN(effectiveBar) || effectiveBar <= 0) effectiveBar = 20;
+  // FUNC-107: an invalid bar defaults to the UNIT's standard bar
+  // (45 lbs), not always 20.
+  if (!Number.isFinite(effectiveBar) || effectiveBar <= 0) {
+    effectiveBar = effectiveUnit === 'lbs' ? 45 : 20;
+  }
+  // FUNC-87/107: a non-finite/negative target is 0, never NaN out.
+  const safeTarget =
+    typeof targetWeight === 'number' && Number.isFinite(targetWeight) && targetWeight > 0
+      ? targetWeight
+      : 0;
 
   const platesConfig = effectiveUnit === 'kg' ? METRIC_PLATES : IMPERIAL_PLATES;
 
-  if (targetWeight <= effectiveBar) {
+  if (safeTarget <= effectiveBar) {
     return {
-      targetWeight,
+      targetWeight: safeTarget,
       barWeight: effectiveBar,
       weightPerSide: 0,
       totalLoadedWeight: effectiveBar,
       plates: [],
-      remainder: 0,
+      // FUNC-87: below-bar overshoot is reported (negative), not 0.
+      remainder: Number((safeTarget - effectiveBar).toFixed(2)),
       unit: effectiveUnit,
     };
   }
 
-  let sideWeightRemaining = (targetWeight - effectiveBar) / 2;
-  const resultPlates: PlateInfo[] = [];
-
-  for (const plate of platesConfig) {
-    if (sideWeightRemaining >= plate.weight) {
-      const count = Math.floor(sideWeightRemaining / plate.weight);
-      if (count > 0) {
-        resultPlates.push({
-          weight: plate.weight,
-          count,
-          color: plate.color,
-          textColor: plate.textColor,
-          heightRatio: plate.heightRatio,
-        });
-        sideWeightRemaining = Number((sideWeightRemaining - count * plate.weight).toFixed(2));
+  // FUNC-87: exact change-making, not greedy. Greedy left a
+  // 0.25 kg/side remainder on exactly-loadable targets (23 kg on a
+  // 20 kg bar = 1.5/side loaded 1.25; exact is 3×0.5). Work in
+  // integer smallest-plate units (kg: 0.25 steps ×4; lbs: 0.5 ×2),
+  // DP for the fewest plates achieving each load, prefer the
+  // largest achievable load ≤ target, reconstruct largest-first so
+  // conventional loadings (25+15, not 20+20) are preserved.
+  const scale = effectiveUnit === 'kg' ? 4 : 2;
+  // Cap the DP table: absurd typed targets (1e9) must not allocate
+  // a multi-GB array. 20k units = 5000 kg/side, far beyond any bar.
+  const sideUnits = Math.min(
+    Math.floor(((safeTarget - effectiveBar) / 2) * scale + 1e-9),
+    20000,
+  );
+  const plateUnits = platesConfig.map((p) => Math.round(p.weight * scale));
+  const minPlates = new Array<number>(sideUnits + 1).fill(Infinity);
+  minPlates[0] = 0;
+  for (let u = 1; u <= sideUnits; u++) {
+    for (const pu of plateUnits) {
+      if (pu <= u && minPlates[u - pu] + 1 < minPlates[u]) {
+        minPlates[u] = minPlates[u - pu] + 1;
       }
     }
   }
+  let achievable = sideUnits;
+  while (achievable > 0 && !Number.isFinite(minPlates[achievable])) achievable--;
+
+  const resultPlates: PlateInfo[] = [];
+  let remainingUnits = achievable;
+  platesConfig.forEach((plate, i) => {
+    const pu = plateUnits[i];
+    let count = 0;
+    while (
+      remainingUnits >= pu &&
+      minPlates[remainingUnits - pu] === minPlates[remainingUnits] - 1
+    ) {
+      count++;
+      remainingUnits -= pu;
+    }
+    if (count > 0) {
+      resultPlates.push({
+        weight: plate.weight,
+        count,
+        color: plate.color,
+        textColor: plate.textColor,
+        heightRatio: plate.heightRatio,
+      });
+    }
+  });
 
   const loadedPerSide = resultPlates.reduce((acc, p) => acc + p.weight * p.count, 0);
   const totalLoaded = Number((effectiveBar + loadedPerSide * 2).toFixed(2));
-  const remainder = Number((targetWeight - totalLoaded).toFixed(2));
+  const remainder = Number((safeTarget - totalLoaded).toFixed(2));
 
   return {
-    targetWeight,
+    targetWeight: safeTarget,
     barWeight: effectiveBar,
     weightPerSide: loadedPerSide,
     totalLoadedWeight: totalLoaded,

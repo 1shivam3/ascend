@@ -13,25 +13,69 @@ export interface DecodedProgram {
 }
 
 /**
+ * FUNC-102: the coach note + description as ONE stored text. Import
+ * folds both into plan.description (the note used to be displayed
+ * then dropped), so duplicate detection compares the same combined
+ * text on both sides.
+ */
+export function programMetaText(
+  notes?: string,
+  description?: string,
+): string | undefined {
+  const parts = [notes, description]
+    .map((s) => (s || '').trim())
+    .filter((s, i, arr) => s.length > 0 && arr.indexOf(s) === i);
+  return parts.length > 0 ? parts.join('\n') : undefined;
+}
+
+export interface ProgramSignatureMeta {
+  description?: string;
+  goalTag?: string;
+  intensityMode?: 'rpe' | 'percent';
+}
+
+/**
  * Content signature for duplicate detection: re-importing the same
  * shared link must not mint another copy of the same plan every time.
+ * FUNC-102: notes/goal/intensity are part of the content — a
+ * re-import carrying a new coach note is NOT "already exists".
  */
-export function programContentSignature(name: string, exercises: PlannedExercise[]): string {
+export function programContentSignature(
+  name: string,
+  exercises: PlannedExercise[],
+  meta?: ProgramSignatureMeta,
+): string {
   const exSig = (exercises || [])
     .map(
       (e) =>
-        `${(e.name || '').trim().toLowerCase()}|${e.targetSets ?? ''}|${e.targetReps ?? ''}|${e.targetWeight ?? ''}|${e.targetUnit || 'kg'}|${e.targetRpe ?? ''}`
+        `${(e.name || '').trim().toLowerCase()}|${e.targetSets ?? ''}|${e.targetReps ?? ''}|${e.targetWeight ?? ''}|${e.targetUnit || 'kg'}|${e.targetRpe ?? ''}|${(e.notes || '').trim().toLowerCase()}`
     )
     .join(';;');
-  return `${(name || '').trim().toLowerCase()}::${exSig}`;
+  const metaSig = [
+    (meta?.description || '').trim().toLowerCase(),
+    (meta?.goalTag || '').trim().toLowerCase(),
+    meta?.intensityMode || 'rpe',
+  ].join('|');
+  return `${(name || '').trim().toLowerCase()}::${metaSig}::${exSig}`;
 }
 
 export function findDuplicateProgram(
   plans: PlannedWorkout[],
   program: DecodedProgram
 ): PlannedWorkout | undefined {
-  const sig = programContentSignature(program.name, program.exercises);
-  return (plans || []).find((p) => programContentSignature(p.name, p.exercises) === sig);
+  const sig = programContentSignature(program.name, program.exercises, {
+    description: programMetaText(program.notes, program.description),
+    goalTag: program.goalTag,
+    intensityMode: program.intensityMode,
+  });
+  return (plans || []).find(
+    (p) =>
+      programContentSignature(p.name, p.exercises, {
+        description: p.description,
+        goalTag: p.goalTag,
+        intensityMode: p.intensityMode,
+      }) === sig,
+  );
 }
 
 /**

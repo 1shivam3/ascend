@@ -16,12 +16,18 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'opt
 // font stack, so Latin text is untouched and only Devanagari glyphs use it.
 // preload: false — English-mode users never download it.
 const notoDevanagari = Noto_Sans_Devanagari({ subsets: ['devanagari'], variable: '--font-devanagari', display: 'swap', preload: false });
+// PERF-13: Barlow Condensed is the display face for above-the-fold
+// branding/headings. It was preload:false + display:swap, so first
+// paint swapped it in late (FOUT, possible CLS on headings). Preload
+// it (two latin weights, small woff2) so the swap lands before or
+// with first paint. Real-device CLS remains UNVERIFIED — measure in
+// Lighthouse before tuning further.
 const barlowCondensed = Barlow_Condensed({
   subsets: ['latin'],
   weight: ['600', '700'],
   variable: '--font-display',
   display: 'swap',
-  preload: false,
+  preload: true,
 });
 
 export const metadata: Metadata = {

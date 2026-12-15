@@ -32,7 +32,7 @@ import {
 import { exportFullBackupJSON, restoreBackupSideData, summarizeBackupForRestore, MAX_BACKUP_IMPORT_BYTES, backupExceedsImportCap, type BackupRestoreSummary } from '@/lib/storage';
 import { recordBackupExported } from '@/lib/backup-nudge';
 import { buildCombinedCsvExport } from '@/lib/csv-export';
-import { getLocalTodayStr } from '@/lib/formatters';
+import { getLocalTodayStr, formatDateTime } from '@/lib/formatters';
 import { useSupabaseSync } from '@/lib/supabase/useSupabaseSync';
 import { selectSyncLabel } from '@/lib/supabase/sync-state';
 import type { SyncQuarantineCollection } from '@/lib/supabase/sync';
@@ -704,6 +704,12 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                 />
                 <span className="text-2xs font-mono text-text-muted">
                   {user ? t(syncLabel.key) : t('settings.localOnly')}
+                  {/* FUNC-84: ISO stamp rendered with its date. */}
+                  {user && lastSyncedAt && !Number.isNaN(Date.parse(lastSyncedAt)) && (
+                    <> · {t('settings.lastSyncedAt', {
+                      when: formatDateTime(Date.parse(lastSyncedAt)),
+                    })}</>
+                  )}
                 </span>
               </div>
             </div>

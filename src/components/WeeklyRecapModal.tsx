@@ -4,7 +4,7 @@ import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
 import { useStore } from '@/lib/store';
 import { isSetCompleted } from '@/lib/types';
-import { calculateDOTS, getDOTSClassification } from '@/lib/dots';
+import { calculateDOTS, getDOTSClassification, getBigThreeStats } from '@/lib/dots';
 import { X, Share2, Download, MessageCircle, Trophy, Flame, Dumbbell, Sparkles } from 'lucide-react';
 import { useToast } from './ui/Toast';
 import { getWeekRange, parseLocalDate, formatNumber, formatDateShort, getLocalTodayStr } from '@/lib/formatters';
@@ -77,11 +77,14 @@ export default function WeeklyRecapModal({ isOpen, onClose }: WeeklyRecapModalPr
       weekEndStr
     );
 
-    // Big 3 lifts for DOTS
-    const squatPR = prs.find((p) => p.exercise.toLowerCase().includes('squat'))?.weightKg || 0;
-    const benchPR = prs.find((p) => p.exercise.toLowerCase().includes('bench'))?.weightKg || 0;
-    const deadliftPR = prs.find((p) => p.exercise.toLowerCase().includes('deadlift'))?.weightKg || 0;
-    const totalBig3 = squatPR + benchPR + deadliftPR;
+    // Big 3 lifts for DOTS (FUNC-98: BEST canonical record per lift
+    // via getBigThreeStats — first substring match understated DOTS
+    // and counted variants).
+    const big3 = getBigThreeStats(prs);
+    const squatPR = big3.squatMax;
+    const benchPR = big3.benchMax;
+    const deadliftPR = big3.deadliftMax;
+    const totalBig3 = big3.totalKg;
 
     // SIM-P1-07: DOTS is defined only for a full S/B/D total — a
     // partial total must not produce a DOTS number.
@@ -344,7 +347,8 @@ export default function WeeklyRecapModal({ isOpen, onClose }: WeeklyRecapModalPr
     );
     if (!blob) return;
     const res = await exportFile({
-      filename: `ASCEND_Weekly_Recap_${new Date().toISOString().split('T')[0]}.png`,
+      // FUNC-98: local date in the filename, not UTC.
+      filename: `ASCEND_Weekly_Recap_${getLocalTodayStr()}.png`,
       data: blob,
       mimeType: 'image/png',
     });
@@ -363,33 +367,45 @@ export default function WeeklyRecapModal({ isOpen, onClose }: WeeklyRecapModalPr
       (weeklyStats.dotsScore > 0 ? `• *${t('recap.shareDots')}*: ${weeklyStats.dotsScore} (${weeklyStats.tier})\n` : '') +
       `\n${t('recap.shareTracked')}\nhttps://ascendtonext.vercel.app/`;
 
-    // Try Web Share API with image file if supported
+    // FUNC-98: share cancel is a user choice (no fallback, no
+    // unhandled rejection); other failures fall back to WhatsApp;
+    // window.open carries noopener and a blocked popup is surfaced.
+    const openWhatsApp = () => {
+      const opened = window.open(
+        `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`,
+        '_blank',
+        'noopener,noreferrer',
+      );
+      if (!opened) toast.error(t('recap.shareFailed'), t('toast.titleError'));
+    };
+
     if (typeof navigator !== 'undefined' && (navigator as any).share && canvasRef.current) {
       try {
-        canvasRef.current.toBlob(async (blob) => {
-          if (blob && (navigator as any).canShare) {
-            const file = new File([blob], 'ascend-weekly-recap.png', { type: 'image/png' });
-            if ((navigator as any).canShare({ files: [file] })) {
-              await (navigator as any).share({
-                title: t('recap.shareTitle'),
-                text,
-                files: [file],
-              });
-              toast.success(t('recap.sharedMsg'), t('recap.sharedTitle'));
-              return;
-            }
+        const blob = await new Promise<Blob | null>((resolve) =>
+          canvasRef.current?.toBlob(resolve, 'image/png'),
+        );
+        if (blob && (navigator as any).canShare) {
+          const file = new File([blob], 'ascend-weekly-recap.png', { type: 'image/png' });
+          if ((navigator as any).canShare({ files: [file] })) {
+            await (navigator as any).share({
+              title: t('recap.shareTitle'),
+              text,
+              files: [file],
+            });
+            toast.success(t('recap.sharedMsg'), t('recap.sharedTitle'));
+            return;
           }
-          // Fallback if files cannot be shared
-          window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
-        }, 'image/png');
+        }
+        openWhatsApp();
         return;
-      } catch {
-        // Fallback below
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return; // user cancelled
+        openWhatsApp();
+        return;
       }
     }
 
-    // Direct WhatsApp Web/App fallback
-    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
+    openWhatsApp();
   };
 
   if (!isOpen) return null;
