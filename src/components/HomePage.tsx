@@ -26,6 +26,7 @@ import {
 import dynamic from 'next/dynamic';
 import SheetSkeleton from '@/components/SheetSkeleton';
 import { useStore, homeStartDraftAction } from '@/lib/store';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 import { useShallow } from 'zustand/react/shallow';
 import ConfirmationModal from '@/components/ConfirmationModal';
 import { useToday } from '@/lib/use-today';
@@ -118,7 +119,8 @@ import { CollapsibleDetails } from '@/components/ui/CollapsibleDetails';
 import { PlannedWorkout, PlannedExercise, DayOfWeek, FoodItem, MealEntry } from '@/lib/types';
 import { CalorieAdjustmentRecord } from '@/lib/coach-engine';
 import { getDailyQuote } from '@/lib/quotes';
-import { getProteinGapSuggestion, isHintDismissed } from '@/lib/nutrition-coach';
+import { getProteinGapSuggestion, isHintDismissed, resolveDietForSuggestions } from '@/lib/nutrition-coach';
+import { calorieTargetWriteBlocked } from '@/lib/minor-targets';
 import { getTodaySessionState, createWorkoutDraftFromPlan, estimateSessionMinutes } from '@/lib/workout-engine';
 import { getScheduledWorkoutForDay, getTodayDayOfWeek, getWorkoutBodyParts } from '@/lib/workout-schedule';
 import ReminderCenterModal from '@/components/ReminderCenterModal';
@@ -404,6 +406,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     };
     addMeal(newMeal);
     toast.success(t('toast.scannedLoggedShort', { name: scannedItem.name, kcal: scannedItem.calories }), t('toast.titleScannedLogged'));
+    warnIfSaveNotPersisted(toast, t); // P3-C4
     return true;
   };
 
@@ -649,7 +652,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   const homeProteinHint =
     uiPreferences.coachEnabled && !isHintDismissed(todayStr, 'protein') && fuelStats.targetProtein !== null
       ? getProteinGapSuggestion({
-          diet: profile?.dietPreference || 'non_vegetarian',
+          diet: resolveDietForSuggestions(profile),
           proteinLoggedG: fuelStats.proteinExact,
           proteinTargetG: fuelStats.targetProtein,
           hour: new Date().getHours(),
@@ -916,6 +919,13 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                   type="button"
                   onClick={() => {
                     const current = useStore.getState().macroGoals;
+                    // P3-K1: minor / unknown-age + placeholder stats —
+                    // the store would refuse this calorie write; say
+                    // so honestly and record nothing as applied.
+                    if (calorieTargetWriteBlocked(profile)) {
+                      toast.error(t('goals.blockedNeedsBodyStats'), t('toast.titleUnsafeTarget'));
+                      return;
+                    }
                     const record: CalorieAdjustmentRecord = {
                       appliedAt: todayStr,
                       appliedTargetKcal: nutritionSuggestion.newCalories,

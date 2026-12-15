@@ -662,6 +662,15 @@ type SpeechRecognizerCallbacks = {
  * Native (Capacitor) recognizer backed by @capacitor-community/speech-recognition.
  * Exposes the same { start, stop, abort } surface as the Web Speech object.
  *
+ * P3-G1 (Batch 15): the plugin (v7) exposes NO offline/on-device
+ * option — UtteranceOptions is language/maxResults/prompt/popup/
+ * partialResults only, and its Android side uses the standard
+ * SpeechRecognizer.createSpeechRecognizer (usually Google's speech
+ * service, server-side unless an offline pack is installed), never
+ * createOnDeviceSpeechRecognizer / EXTRA_PREFER_OFFLINE. Copy must
+ * therefore say audio MAY go to the speech service; do not restore
+ * an on-device claim without a plugin fork that forces it.
+ *
  * Plugin quirks handled here (verified against the v7 Android source):
  * - start() rejects unless RECORD_AUDIO is already granted, so permissions
  *   are checked/requested first.

@@ -90,20 +90,104 @@ export function getTelemetryConsent(): TelemetryConsent {
 }
 
 /**
+ * P3-M1 (Batch 15): true once loaded telemetry has been stopped in
+ * this page session. Re-accepting afterwards cannot reliably
+ * resurrect a closed Sentry client / removed loaders without a
+ * reload, so Settings uses this to give honest toast copy.
+ */
+let telemetryStoppedThisSession = false;
+export function wasTelemetryStoppedThisSession(): boolean {
+  return telemetryStoppedThisSession;
+}
+
+/**
+ * Stop ALREADY-LOADED telemetry immediately, not at next reload.
+ * Unmounting the <Script> tags (TelemetryProvider) does not remove
+ * executed loaders, so revocation must also:
+ *  - GA4: set the official `ga-disable-<ID>` opt-out flag (checked
+ *    by gtag.js before every hit) + consent-mode update to denied.
+ *  - Sentry: close the client (getClient().close(), falling back to
+ *    Sentry.close()) so queued/future events are dropped. Our own
+ *    reportClientError already re-checks consent per event; this
+ *    also stops Sentry's automatic instrumentation.
+ *  - Clarity: consent=false + stop, when present (not configured in
+ *    production, SEC-7 — guarded no-op there).
+ *  - Vercel Analytics: no supported runtime kill switch; unmounting
+ *    <Analytics/> stops its route-change pageviews, and the toast
+ *    copy honestly says a restart fully clears loaded tools.
+ * Every step is guarded: a missing/foreign global must never break
+ * the consent write itself. Returns which tools were stopped.
+ */
+export function stopLoadedTelemetry(): string[] {
+  const stopped: string[] = [];
+  if (typeof window === 'undefined') return stopped;
+  const w = window as any;
+  try {
+    const gaId = getGaMeasurementId();
+    if (gaId) {
+      w[`ga-disable-${gaId}`] = true;
+      stopped.push('ga');
+    }
+    if (typeof w.gtag === 'function') {
+      w.gtag('consent', 'update', {
+        analytics_storage: 'denied',
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+      });
+      if (!stopped.includes('ga')) stopped.push('ga');
+    }
+  } catch {}
+  try {
+    const sentry = w.Sentry;
+    if (sentry) {
+      const client =
+        typeof sentry.getClient === 'function' ? sentry.getClient() : null;
+      if (client && typeof client.close === 'function') {
+        void client.close(0);
+        stopped.push('sentry');
+      } else if (typeof sentry.close === 'function') {
+        void sentry.close(0);
+        stopped.push('sentry');
+      }
+    }
+  } catch {}
+  try {
+    if (typeof w.clarity === 'function') {
+      w.clarity('consent', false);
+      w.clarity('stop');
+      stopped.push('clarity');
+    }
+  } catch {}
+  if (stopped.length > 0) telemetryStoppedThisSession = true;
+  return stopped;
+}
+
+/**
  * Persists the athlete's consent choice and broadcasts a change event.
+ * Declining stops already-loaded tools immediately (P3-M1);
+ * accepting clears the GA opt-out flag and re-grants consent mode
+ * (a Sentry client closed earlier this session needs a reload —
+ * wasTelemetryStoppedThisSession lets the UI say so).
  */
 export function setTelemetryConsent(consent: 'accepted' | 'declined') {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(TELEMETRY_CONSENT_KEY, consent);
-    window.dispatchEvent(new CustomEvent(TELEMETRY_CONSENT_EVENT, { detail: { consent } }));
-
-    if (consent === 'declined' && typeof (window as any).gtag === 'function') {
-      (window as any).gtag('consent', 'update', {
-        analytics_storage: 'denied',
-        ad_storage: 'denied',
-      });
+    if (consent === 'declined') {
+      stopLoadedTelemetry();
+    } else {
+      const w = window as any;
+      const gaId = getGaMeasurementId();
+      if (gaId) w[`ga-disable-${gaId}`] = false;
+      if (typeof w.gtag === 'function') {
+        w.gtag('consent', 'update', {
+          analytics_storage: 'granted',
+          ad_storage: 'denied',
+        });
+      }
     }
+    window.dispatchEvent(new CustomEvent(TELEMETRY_CONSENT_EVENT, { detail: { consent } }));
   } catch {}
 }
 

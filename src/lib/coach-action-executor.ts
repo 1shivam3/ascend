@@ -21,6 +21,7 @@ import type { AthleteGoal, MacroGoals } from './types';
 import type { EquipmentAccess } from './workout-engine';
 import { calculateRecommendedMacroGoals } from './macros';
 import {
+  calorieTargetWriteBlocked,
   isMinorAge,
   minorMaintenanceFor,
   MINOR_MAINTENANCE_TOLERANCE_KCAL,
@@ -90,7 +91,9 @@ export type ApplyMacroGoalsResult =
   | { ok: false; stale: true }
   /** Task 1.1: no stored goals and placeholder body stats — completing
    * the goal set would require deriving numbers from stats the user
-   * never entered. Nothing is written. */
+   * never entered. Nothing is written. P3-K1: also a calorie-changing
+   * action for a minor / unknown-age placeholder-stat profile, where
+   * no honest maintenance band exists to clamp against. */
   | { ok: false; stale: false; blocked: 'needs-body-stats' }
   /** Phase 3 (Task 3.1): the user is 13–17 and the action's calories
    * would move their target off maintenance. Minors are
@@ -114,6 +117,20 @@ export function applyMacroGoalsAction(
   if (!macroGoalsBaseMatches(baseSnapshot)) return { ok: false, stale: true };
 
   const previous = state.macroGoals ? { ...state.macroGoals } : null;
+
+  // P3-K1 (Batch 15): minor / unknown-age profile with placeholder
+  // body stats — no honest maintenance band exists to judge a new
+  // calorie target against, so a calorie-changing action is blocked
+  // as needs-body-stats (the card already renders that state)
+  // instead of applying unclamped. Gram-only actions and actions
+  // that keep the stored calorie target still apply.
+  if (
+    action.calories !== undefined &&
+    calorieTargetWriteBlocked(state.profile) &&
+    (!previous || action.calories !== previous.calories)
+  ) {
+    return { ok: false, stale: false, blocked: 'needs-body-stats' };
+  }
 
   // Phase 3 (Task 3.1): minor maintenance guard. Only the action's
   // CALORIES are judged — gram-only actions keep the stored calorie
@@ -179,6 +196,19 @@ export type UndoMacroGoalsResult = { ok: true } | { ok: false; stale: true };
 export function undoMacroGoals(receipt: MacroGoalsReceipt): UndoMacroGoalsResult {
   const state = useStore.getState();
   if (!macroFieldsEqual(state.macroGoals, receipt.applied)) {
+    return { ok: false, stale: true };
+  }
+  // P3-K1: undo is itself a calorie-target write — restoring a
+  // different calorie target for a minor / unknown-age
+  // placeholder-stat profile would reinstate exactly the unclamped
+  // target the block exists to prevent (the store setter would
+  // refuse it and the card would claim success). Refuse as stale.
+  // Clearing to null stays allowed.
+  if (
+    receipt.previous &&
+    calorieTargetWriteBlocked(state.profile) &&
+    receipt.previous.calories !== state.macroGoals?.calories
+  ) {
     return { ok: false, stale: true };
   }
   // Undo restores the previous target WITH its original provenance.

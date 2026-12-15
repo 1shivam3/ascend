@@ -653,7 +653,9 @@ function LiftCard({
                       {(p.prType === '1rm' || (!p.prType && p.reps === 1)) && (
                         <span className="text-2xs font-sans font-bold text-accent-text bg-accent/10 px-1.5 py-0.5 rounded border border-accent/25 flex items-center gap-1">
                           <Award className="w-2.5 h-2.5 text-accent" />
-                          <span>{t('prs.oneRmPr')}</span>
+                          {/* P3-A2: multi-rep 1RM records are estimates
+                              and say so; only a single is tested. */}
+                          <span>{t(p.reps > 1 ? 'prs.estimatedOneRmPr' : 'prs.oneRmPr')}</span>
                         </span>
                       )}
                       {!!p.isBaseline && (

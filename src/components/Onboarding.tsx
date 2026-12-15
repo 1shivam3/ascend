@@ -560,8 +560,10 @@ export default function Onboarding() {
         : weight;
 
     const finalGoals = [...selectedGoals];
-    // Diet is deferred to the first Fuel visit; the state default
-    // (non_vegetarian) applies until the user answers there.
+    // Diet is deferred to the first Fuel visit (FuelPrefsPrompt asks
+    // it there). P3-P1: the seeded default is provenance 'default' —
+    // unanswered — so suggestions use the safe pool until the user
+    // picks, never chicken-by-default.
     const chosenDiet = dietPreference;
     const profileData = {
       id: authUser?.id || getOrCreateGuestId(),
@@ -578,6 +580,7 @@ export default function Onboarding() {
       dateOfBirth: details.dateOfBirth,
       unit: effUnit,
       dietPreference: chosenDiet,
+      dietPreferenceSource: 'default' as const,
       createdAt: new Date().toISOString(),
       goals: finalGoals,
       userMode: experienceLevel,

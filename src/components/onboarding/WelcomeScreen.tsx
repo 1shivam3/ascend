@@ -55,17 +55,17 @@ export default function WelcomeScreen({
             </div>
             <div className="flex-1">
               <p className="text-xs font-semibold text-text-primary">
-                Previous training history found on this device
+                {t('onboarding.restoreTitle')}
               </p>
               <p className="text-xs text-text-muted mt-0.5">
-                Restore your previous logs, split, and strength PRs instantly.
+                {t('onboarding.restoreBody')}
               </p>
               <button
                 type="button"
                 onClick={onRestoreBackup}
                 className="mt-2 text-xs font-semibold text-accent-text hover:underline min-h-[44px] inline-flex items-center cursor-pointer"
               >
-                Restore Saved Data &rarr;
+                {t('onboarding.restoreAction')} &rarr;
               </button>
             </div>
           </div>

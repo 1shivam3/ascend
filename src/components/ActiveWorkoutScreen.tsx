@@ -32,7 +32,7 @@ import {
 import { useStore, shouldAutosaveDraft, draftExercisesHaveMeaningfulContent } from '@/lib/store';
 import { useShallow } from 'zustand/react/shallow';
 import { useRestTimer, useRestTimerSnapshot, type RestTimer } from '@/lib/use-rest-timer';
-import { computeSessionBest, gateSessionOutcome, outcomeNote } from '@/lib/pr-reevaluation';
+import { computeSessionBest, gateSessionOutcome, outcomeNote, priorPRBests } from '@/lib/pr-reevaluation';
 import { getDemoForExercise } from '@/lib/exercise-media';
 import FormCuesSheet from '@/components/FormCuesSheet';
 import dynamic from 'next/dynamic';
@@ -1855,9 +1855,9 @@ export default function ActiveWorkoutScreen({
           ? { ...s, weight: completedW, completed: true, status: 'completed' as const }
           : s,
       );
-      const storedBestKg = prs
-        .filter((p) => p.exercise.toLowerCase() === currentExercise.name.toLowerCase())
-        .reduce((m, p) => (Number.isFinite(p.oneRepMax) ? Math.max(m, p.oneRepMax) : m), 0);
+      const storedBests = priorPRBests(
+        prs.filter((p) => p.exercise.toLowerCase() === currentExercise.name.toLowerCase()),
+      );
       const liveOutcome = gateSessionOutcome(
         computeSessionBest(
           currentExercise.name,
@@ -1866,7 +1866,8 @@ export default function ActiveWorkoutScreen({
           profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG,
           getLocalDateOfTimestamp(sessionStartTime),
         ),
-        storedBestKg,
+        storedBests.comparisonKg,
+        storedBests.testedKg,
       );
       const completedWKg = targetSet.unit === 'lbs' ? lbsToKg(completedW) : completedW;
       const liveIsPR =
@@ -2254,10 +2255,7 @@ export default function ActiveWorkoutScreen({
         }
         for (const { name, sets } of byExercise.values()) {
           const existingPRs = prs.filter((p) => p.exercise.toLowerCase() === name.toLowerCase());
-          const currentBest1RMKg = existingPRs.reduce(
-            (m, p) => (Number.isFinite(p.oneRepMax) ? Math.max(m, p.oneRepMax) : m),
-            0,
-          );
+          const currentBests = priorPRBests(existingPRs);
 
           // §23 (Phase 3.1): finish detection IS the shared session
           // computation — computeSessionBest + gateSessionOutcome are
@@ -2269,7 +2267,7 @@ export default function ActiveWorkoutScreen({
           // either kind is a baseline and is not counted as a new PR
           // (the old copy counted first-exposure rep PRs).
           const best = computeSessionBest(name, sets, workouts, userBW, today);
-          const outcome = gateSessionOutcome(best, currentBest1RMKg);
+          const outcome = gateSessionOutcome(best, currentBests.comparisonKg, currentBests.testedKg);
           if (outcome) {
             const isFirstExposure = existingPRs.length === 0;
             pendingPRs.push({

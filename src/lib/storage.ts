@@ -21,6 +21,17 @@ export const CURRENT_PERSIST_VERSION = 4;
 /** Mirrors PROGRESS_PHOTOS_KEY in store.ts (duplicated to avoid an import cycle). */
 const PROGRESS_PHOTOS_STORAGE_KEY = 'ascend_progress_photos_v1';
 
+/**
+ * P3-M2 (Batch 15): mirrors COACH_CHAT_STORAGE_KEY
+ * (coach-chat-store.ts) and FORM_SESSIONS_STORAGE_KEY
+ * (features/form-coach/repositories/form-session-storage.ts),
+ * duplicated to avoid import cycles; a test pins all three equal.
+ * Export used to omit both, contradicting privacy §8 "export all
+ * of your local data".
+ */
+export const COACH_CHAT_EXPORT_KEY = 'ascend_coach_chat_v1';
+export const FORM_SESSIONS_EXPORT_KEY = 'ascend_form_coach_sessions';
+
 const PREFIX = 'ascend_';
 
 /**
@@ -230,6 +241,10 @@ export interface FullAppBackup {
   meals?: MealEntry[];
   customBarcodes?: Record<string, CustomBarcodeItem>;
   progressPhotos?: ProgressPhoto[];
+  /** P3-M2: coach-chat thread (sanitized messages only). */
+  coachChat?: { messages: Record<string, any>[] };
+  /** P3-M2: Form Coach session summaries (never video). */
+  formCoachSessions?: Record<string, any>[];
   [key: string]: any;
 }
 
@@ -322,6 +337,8 @@ const RECOGNIZED_BACKUP_KEYS: ReadonlySet<string> = new Set<string>([
   ...BACKUP_STATE_FIELDS,
   'customBarcodes',
   'progressPhotos',
+  'coachChat',
+  'formCoachSessions',
   'hiddenBuiltinRoutineIds',
   'activeWorkoutDraft',
   'lastActiveTab',
@@ -340,11 +357,90 @@ export function isRecognizedBackupData(data: unknown): boolean {
   return Object.keys(data as Record<string, unknown>).some((k) => RECOGNIZED_BACKUP_KEYS.has(k));
 }
 
+/**
+ * P3-M2: sanitize a coach-chat payload for export/import. Only
+ * well-shaped messages survive (role + string content, capped like
+ * the store's own persist cap); action receipts ride along through
+ * the deep sensitive-key strip. The daily-left counter is NOT
+ * exported — it is a server-reported allowance, not user data, and
+ * restoring a stale count would misstate today's quota.
+ */
+export function sanitizeCoachChatForBackup(
+  raw: unknown,
+): { messages: Record<string, any>[] } | undefined {
+  const obj =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : null;
+  if (!obj || !Array.isArray(obj.messages)) return undefined;
+  const messages = obj.messages
+    .filter(
+      (m): m is Record<string, any> =>
+        Boolean(m) &&
+        typeof m === 'object' &&
+        !Array.isArray(m) &&
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.content === 'string',
+    )
+    .slice(-100)
+    .map((m) => {
+      const clean = sanitizeImportObject(m);
+      clean.content = String(m.content).slice(0, 8000);
+      return clean;
+    });
+  return { messages };
+}
+
+/**
+ * P3-M2: sanitize Form Coach session summaries for export/import
+ * (plain objects only, store's own 50-session cap, sensitive keys
+ * stripped deep). Summaries only — video never leaves the device
+ * and is not part of a session record.
+ */
+export function sanitizeFormSessionsForBackup(
+  raw: unknown,
+): Record<string, any>[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .filter(
+      (s): s is Record<string, any> =>
+        Boolean(s) && typeof s === 'object' && !Array.isArray(s),
+    )
+    .slice(0, 50)
+    .map((s) => sanitizeImportObject(s));
+}
+
+function readCoachChatFromDisk(): { messages: Record<string, any>[] } | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.localStorage.getItem(COACH_CHAT_EXPORT_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw);
+    // Zustand persist shape: { state: { messages, ... }, version }
+    return sanitizeCoachChatForBackup(parsed?.state ?? parsed);
+  } catch {
+    return undefined;
+  }
+}
+
+function readFormSessionsFromDisk(): Record<string, any>[] | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.localStorage.getItem(FORM_SESSIONS_EXPORT_KEY);
+    if (!raw) return undefined;
+    return sanitizeFormSessionsForBackup(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+}
+
 export function buildFullBackup(
   state: Record<string, any>,
   extras?: {
     customBarcodes?: Record<string, CustomBarcodeItem>;
     progressPhotos?: ProgressPhoto[];
+    coachChat?: { messages: Record<string, any>[] };
+    formCoachSessions?: Record<string, any>[];
   }
 ): FullAppBackup {
   const backup: Record<string, any> = {
@@ -358,6 +454,22 @@ export function buildFullBackup(
   for (const key of SENSITIVE_BACKUP_KEYS) delete backup[key];
   if (extras?.customBarcodes !== undefined) backup.customBarcodes = extras.customBarcodes;
   if (extras?.progressPhotos !== undefined) backup.progressPhotos = extras.progressPhotos;
+  // P3-M2: coach-chat + Form Coach local data are part of "all of
+  // your local data" (privacy §8). Default to the on-disk copies so
+  // EVERY exporter (Data Vault, Settings, archive) includes them;
+  // callers may pass explicit values (tests, live store).
+  const coachChat =
+    extras?.coachChat !== undefined
+      ? sanitizeCoachChatForBackup(extras.coachChat)
+      : readCoachChatFromDisk();
+  if (coachChat && coachChat.messages.length > 0) backup.coachChat = coachChat;
+  const formCoachSessions =
+    extras?.formCoachSessions !== undefined
+      ? sanitizeFormSessionsForBackup(extras.formCoachSessions)
+      : readFormSessionsFromDisk();
+  if (formCoachSessions && formCoachSessions.length > 0) {
+    backup.formCoachSessions = formCoachSessions;
+  }
   return backup as FullAppBackup;
 }
 
@@ -415,7 +527,10 @@ export function isEmptyBackup(backup: Record<string, any>): boolean {
     !backup.profile &&
     !hasRows(backup.workouts) &&
     !hasRows(backup.meals) &&
-    !hasRows(backup.prs)
+    !hasRows(backup.prs) &&
+    // P3-M2: a chat/form-only backup is still user data.
+    !hasRows(backup.coachChat?.messages) &&
+    !hasRows(backup.formCoachSessions)
   );
 }
 
@@ -588,6 +703,46 @@ export function restoreBackupSideData(data: Record<string, any>): boolean {
     }
     delete data.progressPhotos;
   }
+
+  // P3-M2: restore coach-chat thread to its own persist key
+  // (zustand shape; counter reset — server re-reports on next send).
+  if (data.coachChat !== undefined) {
+    const coachChat = sanitizeCoachChatForBackup(data.coachChat);
+    if (coachChat) {
+      try {
+        window.localStorage.setItem(
+          COACH_CHAT_EXPORT_KEY,
+          JSON.stringify({
+            state: {
+              messages: coachChat.messages,
+              dailyLeft: null,
+              dailyLeftDate: null,
+            },
+            version: 1,
+          }),
+        );
+      } catch {
+        ok = false;
+      }
+    }
+    delete data.coachChat;
+  }
+
+  // P3-M2: restore Form Coach session summaries to their key.
+  if (data.formCoachSessions !== undefined) {
+    const sessions = sanitizeFormSessionsForBackup(data.formCoachSessions);
+    if (sessions) {
+      try {
+        window.localStorage.setItem(
+          FORM_SESSIONS_EXPORT_KEY,
+          JSON.stringify(sessions),
+        );
+      } catch {
+        ok = false;
+      }
+    }
+    delete data.formCoachSessions;
+  }
   return ok;
 }
 
@@ -645,6 +800,9 @@ export function importFullBackupJSON(jsonString: string): boolean {
       ascend_store: window.localStorage.getItem('ascend_store'),
       [PREFIX + 'custom_barcodes']: window.localStorage.getItem(PREFIX + 'custom_barcodes'),
       [PROGRESS_PHOTOS_STORAGE_KEY]: window.localStorage.getItem(PROGRESS_PHOTOS_STORAGE_KEY),
+      // P3-M2: side keys restored below roll back with the rest.
+      [COACH_CHAT_EXPORT_KEY]: window.localStorage.getItem(COACH_CHAT_EXPORT_KEY),
+      [FORM_SESSIONS_EXPORT_KEY]: window.localStorage.getItem(FORM_SESSIONS_EXPORT_KEY),
     };
     const rollback = () => {
       // Two-phase: clear first so the (previously fitting) snapshot
@@ -705,6 +863,9 @@ export function importFullBackupJSON(jsonString: string): boolean {
     }
     delete nextState.customBarcodes;
     delete nextState.progressPhotos;
+    // P3-M2: side data lives in its own keys, never the store blob.
+    delete nextState.coachChat;
+    delete nextState.formCoachSessions;
     delete nextState.version;
     delete nextState.exportedAt;
     delete nextState.source;

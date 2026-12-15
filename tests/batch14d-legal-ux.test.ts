@@ -59,8 +59,8 @@ describe('P2-L4: legal copy matches shipped surfaces/providers', () => {
     expect(terms).toContain('Free-Tier Models &amp; Your Data');
   });
 
-  it('no new LEGAL_VERSION bump: 2.15 (Batch 13, same unreleased cycle) absorbs the correction', () => {
-    expect(LEGAL_VERSION).toBe('2.15');
+  it('LEGAL_VERSION 2.16 (Batch 15 P3-G1 voice correction superseded the 2.15 pin)', () => {
+    expect(LEGAL_VERSION).toBe('2.16');
   });
 });
 

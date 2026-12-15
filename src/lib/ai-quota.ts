@@ -15,8 +15,10 @@
  *     distributed backing store as the per-minute limiter
  *     (api_rate_limits via checkRateLimitForKey), so the caps hold
  *     across serverless instances.
- *  3. Shared 500/day global cap — unchanged, enforced inside the
- *     provider layer (assertAiDailyBudget) as the fleet backstop.
+ *  3. Shared 500/day global cap — enforced inside the provider
+ *     layer (assertAiDailyBudget) as the fleet backstop, counted
+ *     once per REQUEST since Batch 15 P3-H3 (per-attempt counting
+ *     let failure-engineered requests burn 5–7 slots each).
  *
  * Actor identity — the anti-spoofing rule, read this before touching
  * this file: the actor NEVER comes from the request body, query string,

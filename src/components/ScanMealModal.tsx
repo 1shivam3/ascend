@@ -23,6 +23,7 @@ import { estimateMacros } from '@/lib/macros';
 import { tildeForFoods } from '@/lib/meal-display';
 import { getLocalTodayStr, round1, formatCalories } from '@/lib/formatters';
 import { useToast } from '@/components/ui/Toast';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 import TextInput from '@/components/ui/TextInput';
 import ReportAIModal from '@/components/ReportAIModal';
 import AiNoticeBanner from '@/components/AiNoticeBanner';
@@ -842,6 +843,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
       }),
       t('scan.mealLoggedTitle')
     );
+    warnIfSaveNotPersisted(toast, t); // P3-C4
 
     if (onMealSaved) {
       onMealSaved(newMeal);
@@ -1272,7 +1274,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                       className="inline-flex items-center gap-1 text-xs font-semibold text-text-muted hover:text-danger transition-colors"
                     >
                       <Flag className="w-3 h-3" />
-                      <span>Report this AI result</span>
+                      <span>{t('common.reportAiResult')}</span>
                     </button>
                   </div>
 

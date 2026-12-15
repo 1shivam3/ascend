@@ -157,6 +157,30 @@ Add a preview wildcard (e.g. `https://*-<vercel-scope>.vercel.app`)
 only if you actually test OAuth/magic-link on preview deployments —
 each wildcard widens where session tokens can be delivered.
 
+**PKCE (Batch 15, P3-H1 — FIXED-NEEDS-DEVICE).** The client now sets
+`flowType: 'pkce'` and `detectSessionInUrl: false`
+(`src/lib/supabase/client.ts`). Callbacks carry a one-time `?code=`
+instead of tokens; the app exchanges it only while a fresh sign-in
+intent (recorded when the flow started on that device, 60-minute
+window) exists, and implicit `#access_token=…` links are stripped
+and refused. Dashboard consequences:
+
+- The Redirect URLs above are unchanged — PKCE uses the same
+  allowlist. No new Supabase setting is required; confirm the two
+  exact entries are present and **Site URL** is the production
+  origin, as above.
+- Email links (magic link, signup confirmation, password recovery)
+  now complete only in the **same browser/app that requested them**
+  and within the intent window — that is the PKCE verifier binding,
+  by design. A link opened on another device, or after an hour,
+  will not sign in; the user requests a fresh link or signs in with
+  password/OTP code instead. Old implicit-flow links already sitting
+  in inboxes stop working.
+- Verify on a real phone before release: native Google sign-in
+  round trip (Custom Tab → `com.ascend.training://auth-callback` →
+  signed in), web Google sign-in, magic-link sign-in, and that a
+  hand-fired callback URL with no sign-in in progress does nothing.
+
 ### Canonical domain (old Vercel alias)
 
 `ascend-ten-lovat.vercel.app` must redirect to

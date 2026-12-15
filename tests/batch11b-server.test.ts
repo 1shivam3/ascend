@@ -1,6 +1,6 @@
 /**
  * Batch 11b — server/API/lib security + reliability remainder.
- * SEC-2 sink scan, SEC-3 per-attempt AI budget counting + cap alert,
+ * SEC-2 sink scan, SEC-3 AI budget counting (P3-H3: per request, superseding per-attempt) + cap alert,
  * SEC-5 feedback global cap / fail-closed, SEC-6 generic client
  * error messages, REL-11 backup summary + photo-persist failure flag.
  */
@@ -54,7 +54,7 @@ describe('SEC-2: zero XSS sinks in src (CI pin)', () => {
   });
 });
 
-describe('SEC-3: daily AI cap counts provider attempts, not requests', () => {
+describe('SEC-3/P3-H3: daily AI cap counts requests, not provider attempts', () => {
   const savedEnv = { ...process.env };
 
   beforeEach(() => {
@@ -88,40 +88,45 @@ describe('SEC-3: daily AI cap counts provider attempts, not requests', () => {
     resetRateLimitStoreForTests();
   });
 
-  it('cap tripping mid-chain surfaces as cap error and bills no further stage', async () => {
-    // Cap 1: Groq attempt counts 1 and fails (500 breaks the stage);
-    // the OpenRouter attempt must trip the cap BEFORE any fetch.
+  it('cap counts once per request; the chain still tries every provider', async () => {
+    // P3-H3 supersedes SEC-3 per-attempt counting (failure-engineered
+    // requests burned 5-7 global slots each). Cap 1: the request
+    // consumes the single unit, both providers are attempted, and the
+    // NEXT request trips the cap before any fetch.
     process.env.AI_DAILY_GLOBAL_CAP = '1';
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response('provider down', { status: 500 }));
 
+    await expect(executeMultiProviderText({ prompt: 'hi' })).rejects.not.toBeInstanceOf(
+      AiGlobalCapExceededError,
+    );
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
     await expect(executeMultiProviderText({ prompt: 'hi' })).rejects.toBeInstanceOf(
       AiGlobalCapExceededError,
     );
-    // Only the Groq call was made — OpenRouter was never contacted.
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(String(fetchSpy.mock.calls[0][0])).toContain('groq.com');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
-  it('two attempts in one request consume two cap units', async () => {
+  it('two requests consume two cap units regardless of attempts', async () => {
     process.env.AI_DAILY_GLOBAL_CAP = '2';
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response('provider down', { status: 500 }));
 
-    // Groq (1) + OpenRouter (2) both attempted; chain exhausts with
-    // the generic all-providers error, not the cap error.
     await expect(executeMultiProviderText({ prompt: 'hi' })).rejects.not.toBeInstanceOf(
       AiGlobalCapExceededError,
     );
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    await expect(executeMultiProviderText({ prompt: 'hi' })).rejects.not.toBeInstanceOf(
+      AiGlobalCapExceededError,
+    );
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
 
-    // Next request trips on its FIRST attempt, before any fetch.
+    // Third request trips before any fetch.
     await expect(executeMultiProviderText({ prompt: 'hi' })).rejects.toBeInstanceOf(
       AiGlobalCapExceededError,
     );
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
   });
 
   it('cap exhaustion alerts via structured log, throttled to once', async () => {
@@ -131,6 +136,10 @@ describe('SEC-3: daily AI cap counts provider attempts, not requests', () => {
     );
     const errorSpy = vi.spyOn(console, 'error');
 
+    // First request consumes the cap unit; next two trip it.
+    await expect(executeMultiProviderText({ prompt: 'hi' })).rejects.not.toBeInstanceOf(
+      AiGlobalCapExceededError,
+    );
     await expect(executeMultiProviderText({ prompt: 'hi' })).rejects.toBeInstanceOf(
       AiGlobalCapExceededError,
     );

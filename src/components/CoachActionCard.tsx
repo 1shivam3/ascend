@@ -19,6 +19,7 @@ import {
 import { buildIntakePrefill } from '@/lib/block-intake';
 import { hasRealBodyStats } from '@/lib/body-stats';
 import {
+  calorieTargetWriteBlocked,
   isMinorAge,
   minorMaintenanceFor,
   MINOR_MAINTENANCE_TOLERANCE_KCAL,
@@ -423,9 +424,15 @@ export default function CoachActionCard({
     // both required fields itself. Show the honest blocked state
     // (mirrors the program-refusal pattern: no Apply offered).
     const applyBlocked =
-      !liveGoals &&
-      !hasRealBodyStats(profile) &&
-      (action.calories === undefined || action.proteinG === undefined);
+      (!liveGoals &&
+        !hasRealBodyStats(profile) &&
+        (action.calories === undefined || action.proteinG === undefined)) ||
+      // P3-K1: a calorie-changing action for a minor / unknown-age
+      // placeholder-stat profile can never apply (executor blocks
+      // needs-body-stats) — say why up front, offer no Apply.
+      (action.calories !== undefined &&
+        calorieTargetWriteBlocked(profile) &&
+        (!liveGoals || action.calories !== liveGoals.calories));
     return (
       <div className="rounded-xl border border-border bg-bg-secondary/60 p-3 space-y-2">
         <p className="text-xs font-bold text-text-primary">{t('coachChat.actionMacroTitle')}</p>

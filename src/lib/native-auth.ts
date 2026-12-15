@@ -13,9 +13,17 @@
  *      to MainActivity (intent-filter in AndroidManifest.xml) and
  *      Capacitor surfaces it as appUrlOpen.
  *   4. We close the Custom Tab and complete the session:
- *      PKCE ?code= -> exchangeCodeForSession, implicit
- *      #access_token/#refresh_token -> setSession. The existing
+ *      PKCE ?code= -> exchangeCodeForSession. The existing
  *      onAuthStateChange handler then drives sync/merge routing.
+ *
+ * P3-H1 (Batch 15): the implicit #access_token/#refresh_token ->
+ * setSession branch is DELETED. The custom scheme is hijackable (any
+ * app can register it), so token-bearing callbacks are refused
+ * outright, and a ?code= is exchanged only while a fresh sign-in
+ * intent (recorded when this device started the flow) exists —
+ * see auth-callback.ts. PKCE additionally binds the code to the
+ * verifier stored in this WebView, so an intercepted/injected code
+ * cannot exchange.
  *
  * Owner step (docs/RELEASE.md): add the exact redirect URL below to
  * Supabase Auth -> URL Configuration -> Redirect URLs.
@@ -26,12 +34,12 @@
 
 import { Capacitor } from '@capacitor/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { hasFreshSignInIntent, writeSignInIntent } from './auth-callback';
 
 export const NATIVE_AUTH_REDIRECT = 'com.ascend.training://auth-callback';
 
 export type AuthCallback =
   | { kind: 'code'; code: string }
-  | { kind: 'tokens'; accessToken: string; refreshToken: string }
   | { kind: 'error'; error: string };
 
 /** Parse a deep-link URL; returns null for non-auth URLs. */
@@ -49,13 +57,18 @@ export function parseAuthCallbackUrl(url: string): AuthCallback | null {
     query.get('error_description') ?? query.get('error') ??
     fragment.get('error_description') ?? fragment.get('error');
   if (error) return { kind: 'error', error };
+  // P3-H1: implicit tokens are never honoured (see header). A
+  // token-bearing callback did not come from our PKCE flow.
+  if (
+    fragment.has('access_token') ||
+    fragment.has('refresh_token') ||
+    query.has('access_token') ||
+    query.has('refresh_token')
+  ) {
+    return { kind: 'error', error: 'implicit_tokens_rejected' };
+  }
   const code = query.get('code');
   if (code) return { kind: 'code', code };
-  const accessToken = fragment.get('access_token');
-  const refreshToken = fragment.get('refresh_token');
-  if (accessToken && refreshToken) {
-    return { kind: 'tokens', accessToken, refreshToken };
-  }
   return { kind: 'error', error: 'empty_callback' };
 }
 
@@ -76,6 +89,10 @@ export async function signInWithOAuthNative(
   supabase: SupabaseClient,
   provider: 'google' | 'apple',
 ): Promise<string | null> {
+  // P3-H1: record the intent at flow start (the sync engine also
+  // writes it; writing here keeps the native path self-contained).
+  // The callback handler refuses codes without a fresh intent.
+  writeSignInIntent();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider,
     options: {
@@ -154,14 +171,17 @@ export async function registerNativeAuthListener(
     }
     try {
       if (callback.kind === 'code') {
+        // P3-H1: only complete a flow this device started recently.
+        // An unsolicited callback (another app firing our scheme
+        // with its own code) is ignored — PKCE would fail the
+        // exchange anyway, but it must not even reach it. The
+        // intent is left in place for the sync merge gate.
+        if (!hasFreshSignInIntent()) {
+          console.warn('[ascend] Native OAuth callback refused: no fresh sign-in intent');
+          return;
+        }
         const { error } = await supabase.auth.exchangeCodeForSession(callback.code);
         if (error) console.warn('[ascend] Native OAuth code exchange failed:', error.message);
-      } else if (callback.kind === 'tokens') {
-        const { error } = await supabase.auth.setSession({
-          access_token: callback.accessToken,
-          refresh_token: callback.refreshToken,
-        });
-        if (error) console.warn('[ascend] Native OAuth setSession failed:', error.message);
       } else {
         console.warn('[ascend] Native OAuth callback error:', callback.error);
       }

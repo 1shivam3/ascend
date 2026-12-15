@@ -133,9 +133,36 @@ export function clampGoalsToMinorMaintenance(
 }
 
 /**
+ * P3-K1 (Batch 15): may a NEW calorie target be written for this
+ * profile at all? A minor (13–17) or unknown-age profile whose body
+ * stats are placeholders has no honest maintenance figure to clamp
+ * to — minorMaintenanceFor / unknownAgeMaintenanceFor both return
+ * null — so the clamp below passes goals through verbatim and the
+ * skip-stats onboarding path became a bypass: skip weight/height,
+ * then save a 1,500 kcal deficit target unclamped. The fix invents
+ * no numbers: calorie-target writes are BLOCKED until real stats
+ * exist (the store setter, the coach-action executor, and the
+ * manual/coach UI surfaces all consult this one predicate).
+ * Known-age adults are unaffected — a placeholder-stat adult may
+ * still type their own target. A missing profile counts as
+ * unknown-age with no stats: it cannot be shown to be an adult.
+ * Gram-only edits that keep the stored calorie target are not
+ * calorie-target writes and stay allowed (callers compare calories).
+ */
+export function calorieTargetWriteBlocked(
+  profile: MinorTargetProfile | null | undefined,
+): boolean {
+  if (hasRealBodyStats(profile)) return false;
+  return isMinorAge(profile?.age) || !hasKnownAge(profile?.age);
+}
+
+/**
  * The store-facing guard: clamp `goals` iff the profile is a minor
  * with real body stats; otherwise return them verbatim (null stays
- * null — clearing targets is always allowed).
+ * null — clearing targets is always allowed). NOTE (P3-K1): this
+ * clamp alone is NOT the minor guarantee for placeholder-stat
+ * profiles — it has no maintenance figure to clamp to. The write
+ * paths block those writes outright via calorieTargetWriteBlocked.
  */
 export function enforceMinorMacroGoals(
   goals: MacroGoals | null,

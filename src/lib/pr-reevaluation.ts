@@ -42,6 +42,10 @@ import { normalizeDateToLocalDay } from './formatters';
 
 export interface SessionTopSet {
   weightKg: number;
+  /** P3-A1: the set weight in lbs WITHOUT the kg roundtrip — a set
+   * logged as 225 lbs stays 225.0 (deriving from rounded 102.1 kg
+   * read back 225.1). kg-logged sets derive from the unrounded kg. */
+  weightLbs?: number;
   reps: number;
   e1RMKg: number;
   /** FUNC-90: unrounded e1RM for gating (rounding first could
@@ -69,6 +73,9 @@ export interface SessionPROutcome {
   reps: number;
   oneRepMax: number;
   prevReps?: number;
+  /** P3-A2: a '1rm' outcome from reps > 1 is an ESTIMATE, never a
+   * tested single — labeled as such in the record note and UI. */
+  estimated?: boolean;
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -125,7 +132,15 @@ export function computeSessionBest(
     if (!Number.isFinite(e1rm)) continue;
 
     if (!topSet || e1rm > (topSet.e1RMRawKg ?? topSet.e1RMKg)) {
-      topSet = { weightKg: round1(wKg), reps: sReps, e1RMKg: round1(e1rm), e1RMRawKg: e1rm };
+      topSet = {
+        weightKg: round1(wKg),
+        // P3-A1: preserve the logged lbs exactly; never derive lbs
+        // from the rounded kg (225 lbs → 102.1 kg → 225.1 lbs).
+        weightLbs: round1(s.unit === 'lbs' ? sWeight : kgToLbs(wKg)),
+        reps: sReps,
+        e1RMKg: round1(e1rm),
+        e1RMRawKg: e1rm,
+      };
     }
 
     let maxPrevRepsAtWeight = 0;
@@ -149,7 +164,7 @@ export function computeSessionBest(
       if (!bestRepPR || sReps - maxPrevRepsAtWeight > bestRepPR.reps - bestRepPR.prevReps) {
         bestRepPR = {
           weightKg: round1(wKg),
-          weightLbs: round1(kgToLbs(wKg)),
+          weightLbs: round1(s.unit === 'lbs' ? sWeight : kgToLbs(wKg)),
           reps: sReps,
           prevReps: maxPrevRepsAtWeight,
           e1RMKg: round1(e1rm),
@@ -162,21 +177,74 @@ export function computeSessionBest(
 }
 
 /**
- * Applies the finish-time gate to a raw session best: a 1RM PR when
- * the top set's e1RM beats the best previously recorded e1RM,
- * otherwise a rep PR when one was found, otherwise nothing.
+ * P3-A2: the e1RM value PR minting compares — the Epley
+ * discontinuity removed. calculateOneRepMax special-cases reps=1
+ * (×1.0) but reps=2 jumps to ×1.0667, so 190×2 (e1RM 202.7)
+ * dethroned a tested 200×1 on formula shape alone. For COMPARISON
+ * only, multi-rep estimates are rescaled to the smooth multiplier
+ * (1 + (reps−1)/30, dampened past 10 reps exactly as the engine
+ * dampens): 190×2 compares as 196.3 and does not mint over 200×1;
+ * a double that genuinely estimates past the tested single still
+ * mints, labeled estimated. The stored/displayed e1RM is unchanged
+ * everywhere — this only stops minting from crowning the jump.
  */
-export function gateSessionOutcome(best: SessionBest, priorBest1RMKg: number): SessionPROutcome | null {
-  // FUNC-90: gate on the unrounded e1RM; finite prior only.
-  const prior = Number.isFinite(priorBest1RMKg) ? priorBest1RMKg : 0;
+export function prComparisonE1RMKg(e1RMKg: number, reps: number): number {
+  if (!Number.isFinite(e1RMKg) || e1RMKg <= 0) return 0;
+  if (!Number.isFinite(reps) || reps <= 1) return e1RMKg;
+  const rawMultiplier = reps <= 10 ? 1 + reps / 30 : 1 + 10 / 30 + (reps - 10) / 45;
+  const smoothMultiplier =
+    reps <= 10 ? 1 + (reps - 1) / 30 : 1 + 9 / 30 + (reps - 10) / 45;
+  return (e1RMKg * smoothMultiplier) / rawMultiplier;
+}
+
+/**
+ * P3-A2 like-for-like priors from standing records: the best
+ * comparison e1RM (any reps, discontinuity removed) and the best
+ * TESTED single (reps = 1 only). A tested candidate is judged
+ * against tested singles — an old estimated record cannot block a
+ * real single from being the tested PR — while an estimated
+ * candidate must clear the best comparison value, tested included.
+ */
+export function priorPRBests(
+  records: readonly Pick<PersonalRecord, 'oneRepMax' | 'reps'>[],
+): { comparisonKg: number; testedKg: number } {
+  let comparisonKg = 0;
+  let testedKg = 0;
+  for (const pr of records || []) {
+    if (!Number.isFinite(pr.oneRepMax) || pr.oneRepMax <= 0) continue;
+    comparisonKg = Math.max(comparisonKg, prComparisonE1RMKg(pr.oneRepMax, pr.reps));
+    if (pr.reps === 1) testedKg = Math.max(testedKg, pr.oneRepMax);
+  }
+  return { comparisonKg, testedKg };
+}
+
+/**
+ * Applies the finish-time gate to a raw session best: a 1RM PR when
+ * the top set beats the like-for-like prior (P3-A2: tested singles
+ * vs tested singles; estimated sets vs the best comparison e1RM,
+ * discontinuity removed), otherwise a rep PR when one was found,
+ * otherwise nothing. Callers that only know the overall prior pass
+ * it as both values (conservative legacy behavior).
+ */
+export function gateSessionOutcome(
+  best: SessionBest,
+  priorBest1RMKg: number,
+  priorTested1RMKg: number = priorBest1RMKg,
+): SessionPROutcome | null {
+  // FUNC-90: gate on the unrounded e1RM; finite priors only.
+  const priorComparison = Number.isFinite(priorBest1RMKg) ? priorBest1RMKg : 0;
+  const priorTested = Number.isFinite(priorTested1RMKg) ? priorTested1RMKg : 0;
   const topRaw = best.topSet ? (best.topSet.e1RMRawKg ?? best.topSet.e1RMKg) : 0;
-  if (best.topSet && Number.isFinite(topRaw) && topRaw > prior && topRaw > 0) {
+  const comparison = best.topSet ? prComparisonE1RMKg(topRaw, best.topSet.reps) : 0;
+  const threshold = best.topSet && best.topSet.reps === 1 ? priorTested : priorComparison;
+  if (best.topSet && Number.isFinite(comparison) && comparison > threshold && comparison > 0) {
     return {
       kind: '1rm',
       weightKg: best.topSet.weightKg,
-      weightLbs: round1(kgToLbs(best.topSet.weightKg)),
+      weightLbs: best.topSet.weightLbs ?? round1(kgToLbs(best.topSet.weightKg)),
       reps: best.topSet.reps,
       oneRepMax: best.topSet.e1RMKg,
+      estimated: best.topSet.reps > 1,
     };
   }
   if (best.bestRepPR) {
@@ -194,6 +262,8 @@ export function gateSessionOutcome(best: SessionBest, priorBest1RMKg: number): S
 
 const BASELINE_NOTE = 'Baseline established from first session';
 const ALL_TIME_NOTE = 'All-Time 1RM PR';
+/** P3-A2: a multi-rep 1RM PR is estimated, and says so. */
+const ESTIMATED_NOTE = 'Estimated 1RM PR';
 
 /**
  * The note a minted record carries. §23 (Phase 3.1): the note is
@@ -203,7 +273,8 @@ const ALL_TIME_NOTE = 'All-Time 1RM PR';
  */
 export function outcomeNote(outcome: SessionPROutcome, isFirstExposure: boolean, userUnit: Unit): string {
   if (outcome.kind === '1rm') {
-    return isFirstExposure ? BASELINE_NOTE : ALL_TIME_NOTE;
+    if (isFirstExposure) return BASELINE_NOTE;
+    return outcome.estimated || outcome.reps > 1 ? ESTIMATED_NOTE : ALL_TIME_NOTE;
   }
   const shown = userUnit === 'lbs' ? outcome.weightLbs : outcome.weightKg;
   return `Rep PR: +${outcome.reps - (outcome.prevReps || 0)} reps at ${shown} ${userUnit}`;
@@ -212,7 +283,8 @@ export function outcomeNote(outcome: SessionPROutcome, isFirstExposure: boolean,
 function outcomeMatchesRecord(outcome: SessionPROutcome, pr: PersonalRecord): boolean {
   const kindMatches =
     outcome.kind === '1rm'
-      ? pr.prType === '1rm' && (pr.notes === ALL_TIME_NOTE || pr.notes === BASELINE_NOTE)
+      ? pr.prType === '1rm' &&
+        (pr.notes === ALL_TIME_NOTE || pr.notes === ESTIMATED_NOTE || pr.notes === BASELINE_NOTE)
       : pr.prType === 'reps' && typeof pr.notes === 'string' && pr.notes.startsWith('Rep PR:');
   return (
     kindMatches &&
@@ -243,9 +315,10 @@ export function findAttributablePR(
     candidates.push({
       kind: '1rm',
       weightKg: oldBest.topSet.weightKg,
-      weightLbs: round1(kgToLbs(oldBest.topSet.weightKg)),
+      weightLbs: oldBest.topSet.weightLbs ?? round1(kgToLbs(oldBest.topSet.weightKg)),
       reps: oldBest.topSet.reps,
       oneRepMax: oldBest.topSet.e1RMKg,
+      estimated: oldBest.topSet.reps > 1,
     });
   }
   if (oldBest.bestRepPR) {
@@ -315,20 +388,22 @@ export function planPRChangesAfterSetEdit(args: {
   const priorRecords = otherRecords.filter(
     (pr) => normalizeDateToLocalDay(pr.date) < workoutDay,
   );
-  const priorBest1RMKg = priorRecords.reduce((m, p) => (Number.isFinite(p.oneRepMax) ? Math.max(m, p.oneRepMax) : m), 0);
+  const priorBests = priorPRBests(priorRecords);
 
   const newBest = computeSessionBest(exerciseName, newSets, history, bodyweightKg, workoutDate);
-  let newOutcome = gateSessionOutcome(newBest, priorBest1RMKg);
+  let newOutcome = gateSessionOutcome(newBest, priorBests.comparisonKg, priorBests.testedKg);
   const isFirstExposure = priorRecords.length === 0;
   // FUNC-90 boundary: a same-day manual record does not block a
   // session that beats the strictly-prior best, but it does stop a
   // duplicate BASELINE being minted underneath it when there is no
   // prior record at all (manual record stays untouched either way).
   if (newOutcome && isFirstExposure) {
-    const sameDayBest = otherRecords
-      .filter((pr) => normalizeDateToLocalDay(pr.date) === workoutDay)
-      .reduce((m, p) => (Number.isFinite(p.oneRepMax) ? Math.max(m, p.oneRepMax) : m), 0);
-    if (sameDayBest >= newOutcome.oneRepMax) newOutcome = null;
+    const sameDayBest = priorPRBests(
+      otherRecords.filter((pr) => normalizeDateToLocalDay(pr.date) === workoutDay),
+    ).comparisonKg;
+    if (sameDayBest >= prComparisonE1RMKg(newOutcome.oneRepMax, newOutcome.reps)) {
+      newOutcome = null;
+    }
   }
 
   if (attributable && newOutcome) {
@@ -408,6 +483,7 @@ export function isDerivedPR(pr: PersonalRecord): boolean {
   return (
     notes === BASELINE_NOTE ||
     notes === ALL_TIME_NOTE ||
+    notes === ESTIMATED_NOTE ||
     notes === AUTO_DETECTED_NOTE ||
     notes.startsWith('Rep PR:')
   );
@@ -424,7 +500,12 @@ function derivedRecordMatchesOutcome(
   if (Math.abs((pr.oneRepMax || 0) - outcome.oneRepMax) > 0.051) return false;
   const notes = pr.notes || '';
   if (outcome.kind === 'reps') return notes.startsWith('Rep PR:');
-  return notes === BASELINE_NOTE || notes === ALL_TIME_NOTE || notes === AUTO_DETECTED_NOTE;
+  return (
+    notes === BASELINE_NOTE ||
+    notes === ALL_TIME_NOTE ||
+    notes === ESTIMATED_NOTE ||
+    notes === AUTO_DETECTED_NOTE
+  );
 }
 
 export function derivedPRId(
@@ -588,16 +669,21 @@ export function replayExerciseOutcomes(args: {
     );
 
   const outcomes: ReplayOutcome[] = [];
-  let runningBestKg = 0;
+  // P3-A2: running priors split like-for-like (comparison / tested).
+  let runningComparisonKg = 0;
+  let runningTestedKg = 0;
   let baselineSuppressedByManual = false;
   for (let sessionIdx = 0; sessionIdx < sessions.length; sessionIdx++) {
     const { w } = sessions[sessionIdx];
     // FUNC-90: strictly-before, matching planPRChangesAfterSetEdit —
     // a same-day manual record must not block the session's PR.
-    const ownedBestByThen = owned
-      .filter((pr) => normalizeDateToLocalDay(pr.date) < normalizeDateToLocalDay(w.date))
-      .reduce((m, pr) => (Number.isFinite(pr.oneRepMax) ? Math.max(m, pr.oneRepMax) : m), 0);
-    const gateBestKg = Math.max(runningBestKg, ownedBestByThen);
+    const ownedBestsByThen = priorPRBests(
+      owned.filter(
+        (pr) => normalizeDateToLocalDay(pr.date) < normalizeDateToLocalDay(w.date),
+      ),
+    );
+    const gateComparisonKg = Math.max(runningComparisonKg, ownedBestsByThen.comparisonKg);
+    const gateTestedKg = Math.max(runningTestedKg, ownedBestsByThen.testedKg);
     const sets = (w.exercises || [])
       .filter((e) => e.name.trim().toLowerCase() === key)
       .flatMap((e) => e.sets || []);
@@ -606,18 +692,23 @@ export function replayExerciseOutcomes(args: {
     // Same-day tie-break is replay (history) order.
     const history = sessions.slice(0, sessionIdx).map((s) => s.w);
     const best = computeSessionBest(exerciseName, sets, history, bodyweightKg);
-    const outcome = gateSessionOutcome(best, gateBestKg);
+    const outcome = gateSessionOutcome(best, gateComparisonKg, gateTestedKg);
     if (outcome) {
       // Same FUNC-90 boundary as the set-edit planner: no duplicate
       // baseline underneath a same-day manual record.
       const noPrior =
-        outcomes.length === 0 && ownedBestByThen === 0 && runningBestKg === 0;
-      const sameDayOwnedBest = owned
-        .filter(
+        outcomes.length === 0 &&
+        ownedBestsByThen.comparisonKg === 0 &&
+        runningComparisonKg === 0;
+      const sameDayOwnedBest = priorPRBests(
+        owned.filter(
           (pr) => normalizeDateToLocalDay(pr.date) === normalizeDateToLocalDay(w.date),
-        )
-        .reduce((m, pr) => (Number.isFinite(pr.oneRepMax) ? Math.max(m, pr.oneRepMax) : m), 0);
-      if (noPrior && sameDayOwnedBest >= outcome.oneRepMax) {
+        ),
+      ).comparisonKg;
+      if (
+        noPrior &&
+        sameDayOwnedBest >= prComparisonE1RMKg(outcome.oneRepMax, outcome.reps)
+      ) {
         baselineSuppressedByManual = true;
         continue;
       }
@@ -632,7 +723,13 @@ export function replayExerciseOutcomes(args: {
             (pr) => normalizeDateToLocalDay(pr.date) < normalizeDateToLocalDay(w.date),
           ),
       });
-      runningBestKg = Math.max(runningBestKg, outcome.oneRepMax);
+      runningComparisonKg = Math.max(
+        runningComparisonKg,
+        prComparisonE1RMKg(outcome.oneRepMax, outcome.reps),
+      );
+      if (outcome.reps === 1) {
+        runningTestedKg = Math.max(runningTestedKg, outcome.oneRepMax);
+      }
     }
   }
   return outcomes;

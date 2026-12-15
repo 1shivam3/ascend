@@ -13,7 +13,9 @@ import { useTranslation } from '@/lib/i18n';
  * usable in memory, but this tab's persist writes + sync pushes are
  * suppressed so it cannot overwrite the other tab's data. "Use this
  * tab instead" takes over leadership (the other tab then becomes the
- * follower and shows this same banner).
+ * follower and shows this same banner) and rehydrates this tab
+ * from disk first (P3-N2 promotion handler in store.ts), so its
+ * stale in-memory state cannot overwrite the leader's newer data.
  *
  * Single-tab use never renders anything.
  */

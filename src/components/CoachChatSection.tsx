@@ -19,6 +19,7 @@ import {
 import { validateCoachAction } from '@/lib/coach-actions';
 import { weightIsReal } from '@/lib/body-stats';
 import { isMinorAge } from '@/lib/minor-targets';
+import { resolveDietForSuggestions } from '@/lib/nutrition-coach';
 import { settlePendingActions } from '@/lib/coach-action-executor';
 import CoachActionCard from '@/components/CoachActionCard';
 import ReportAIModal from '@/components/ReportAIModal';
@@ -318,6 +319,8 @@ export default function CoachChatSection() {
       // LEG-1: name never leaves for AI providers; age only derives
       // the minor flag (context renders no exact age).
       ageYears: profile?.age ?? null,
+      // P3-P2: diet the coach may assume ('unknown' until answered).
+      dietPreference: resolveDietForSuggestions(profile),
       // Task 1.1: a placeholder bodyweight the user never entered is
       // NOT context — the coach must see "not logged" and work without
       // it, never compute nutrition advice from a seeded default.
@@ -458,6 +461,8 @@ export default function CoachChatSection() {
             // Phase 3 (Task 3.1): 13–17 → the route adds the MINOR
             // ATHLETE rule to the system prompt.
             minor: isMinorAge(profile?.age),
+            // P3-P2: route adds the DIET rule for this diet.
+            dietPreference: resolveDietForSuggestions(profile),
           },
         }),
       });

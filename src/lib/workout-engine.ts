@@ -57,9 +57,12 @@ export const MAX_SET_REPS = 100;
 export function clampWorkoutWeight(weight: number, unit: 'kg' | 'lbs' = 'kg'): number {
   if (!Number.isFinite(weight)) return 0;
   const kg = unit === 'lbs' ? lbsToKg(weight) : weight;
-  const cappedKg = Math.min(Math.max(0, kg), MAX_WORKOUT_WEIGHT_KG);
-  const out = unit === 'lbs' ? kgToLbs(cappedKg) : cappedKg;
-  return Math.round(out * 10) / 10;
+  // P3-C2 integration: a CAP must not round legit loads — 69.75 kg
+  // logged became 69.8 and decision baselines went stale against
+  // the plan. Below the ceiling the value passes through exact;
+  // at/above it, the ceiling itself (1102.3 lbs = persist cap).
+  if (kg > MAX_WORKOUT_WEIGHT_KG) return unit === 'lbs' ? 1102.3 : MAX_WORKOUT_WEIGHT_KG;
+  return Math.max(0, weight);
 }
 
 export function clampWorkoutReps(reps: number): number {

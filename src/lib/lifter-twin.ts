@@ -972,6 +972,25 @@ export function adaptWorkoutForConstraints(
 
   // ── 3. LOW READINESS / POOR SLEEP ───────────────────────────────────────────
   if (constraint.type === 'readiness' || constraint.type === 'fatigue') {
+    // P3-A3 (Batch 15): autoregulation must move the BAR, not just
+    // the RPE label. Every pending weighted set — primary included —
+    // drops ~10%, rounded to a loadable plate step (2.5 kg / 5 lbs;
+    // half-steps under 40 kg / 90 lbs so light accessory loads still
+    // actually reduce instead of rounding back to themselves).
+    // Warmups scale with the ramp they lead to. Logged/skipped sets
+    // are immutable (Batch 5a FUNC-11); bodyweight sets (no load)
+    // keep their weight and only take the RPE cap.
+    const reduceLoad = (s: WorkoutSet): WorkoutSet => {
+      if (isLogged(s)) return s;
+      const capped = s.rpe === undefined ? s : { ...s, rpe: Math.min(7.5, s.rpe) };
+      const w = s.weight;
+      if (typeof w !== 'number' || !Number.isFinite(w) || w <= 0) return capped;
+      const step = s.unit === 'lbs' ? (w < 90 ? 2.5 : 5) : w < 40 ? 1.25 : 2.5;
+      let reduced = Math.round((w * 0.9) / step) * step;
+      if (reduced >= w) reduced = w - step;
+      if (reduced <= 0) return capped;
+      return { ...capped, weight: Math.round(reduced * 100) / 100 };
+    };
     let trimmedSets = 0;
     for (let i = 0; i < adapted.length; i++) {
       if (i > 0 && adapted[i].sets.length > 2) {
@@ -982,12 +1001,11 @@ export function adaptWorkoutForConstraints(
           trimmedSets++;
         }
       }
-      adapted[i].sets = adapted[i].sets.map((s) =>
-        isLogged(s) || s.rpe === undefined ? s : { ...s, rpe: Math.min(7.5, s.rpe) },
-      );
+      adapted[i].sets = adapted[i].sets.map(reduceLoad);
     }
     changesSummary.push('Low Readiness Adaptation applied (poor sleep / elevated stress)');
     changesSummary.push(`Trimmed ${trimmedSets} secondary set${trimmedSets === 1 ? '' : 's'} to manage fatigue accumulation`);
+    changesSummary.push('Reduced pending loads by ~10% (plate-rounded), primary lift included — logged sets unchanged');
     changesSummary.push('Capped target RPE at ≤ 7.5 across sets to preserve technique without excessive fatigue');
     return finish();
   }

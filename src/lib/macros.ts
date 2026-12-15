@@ -1551,15 +1551,38 @@ export function isJunkMealParse(foods: FoodItem[]): boolean {
  * (no i18n import into macros.ts, avoiding a store import cycle).
  */
 export interface AbsurdQuantityWarning {
-  key: 'toast.absurdCalories' | 'toast.absurdGrams' | 'toast.absurdBulk' | 'toast.absurdPieces';
+  key: 'toast.absurdCalories' | 'toast.absurdGrams' | 'toast.absurdBulk' | 'toast.absurdPieces' | 'toast.absurdMacro';
   params: Record<string, string | number>;
 }
 
-export function getAbsurdQuantityWarning(food: { name?: string; calories?: number; quantity?: number; unit?: string }): AbsurdQuantityWarning | null {
+/**
+ * P3-C2: per-item macro ceilings for the absurd guard. The guard
+ * capped kcal/grams/pieces but not protein/carbs/fat, so an item
+ * with a lying-low calorie field and 5,000 g protein sailed through
+ * and poisoned the day totals. Ceilings stay generous (1 kg of pure
+ * protein/carbs, 700 g fat ≈ 6,300 kcal from fat alone) — anything
+ * past them is a data error, rejected with a toast, never silently
+ * clamped at this boundary.
+ */
+export const MAX_ABSURD_PROTEIN_G = 1000;
+export const MAX_ABSURD_CARBS_G = 1000;
+export const MAX_ABSURD_FAT_G = 700;
+
+export function getAbsurdQuantityWarning(food: { name?: string; calories?: number; proteinG?: number; carbsG?: number; fatG?: number; quantity?: number; unit?: string }): AbsurdQuantityWarning | null {
   const qty = typeof food.quantity === 'number' && isFinite(food.quantity) ? food.quantity : 0;
   const cal = typeof food.calories === 'number' && isFinite(food.calories) ? food.calories : 0;
   const unit = (food.unit || 'g').toLowerCase().trim();
   const label = (food.name || 'This item').trim() || 'This item';
+  const macroChecks: Array<[string, number | undefined, number]> = [
+    ['protein', food.proteinG, MAX_ABSURD_PROTEIN_G],
+    ['carbs', food.carbsG, MAX_ABSURD_CARBS_G],
+    ['fat', food.fatG, MAX_ABSURD_FAT_G],
+  ];
+  for (const [macro, grams, cap] of macroChecks) {
+    if (typeof grams === 'number' && isFinite(grams) && grams > cap) {
+      return { key: 'toast.absurdMacro', params: { label, macro, grams: formatNumber(Math.round(grams)) } };
+    }
+  }
   if (cal > 6000) {
     return { key: 'toast.absurdCalories', params: { label, kcal: formatNumber(Math.round(cal)) } };
   }

@@ -44,30 +44,49 @@ export default function ReportAIModal({
   const [selectedReason, setSelectedReason] = useState<string>('unsafe_exercise');
   const [additionalDetails, setAdditionalDetails] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  // P3-G3: submission is a real state machine now — success is only
+  // claimed after the server confirms; failure keeps the form up
+  // with a retry instead of a false "received" toast.
+  const [sending, setSending] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
   const { t } = useTranslation();
   const toast = useToast();
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sending) return;
+    setSending(true);
+    setSendFailed(false);
 
-    // Store report locally for audit trail and compliance proof
-    try {
-      const existingReports = JSON.parse(localStorage.getItem('ascend_ai_reports') || '[]');
-      const newReport = {
-        id: `rep_${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        sourceFeature,
-        snippet: aiContentSnippet.slice(0, 300),
-        reason: selectedReason,
-        details: additionalDetails.trim(),
-      };
-      existingReports.push(newReport);
-      localStorage.setItem('ascend_ai_reports', JSON.stringify(existingReports));
-    } catch {
-      // Ignore localStorage errors
-    }
+    // Store report locally for audit trail and compliance proof.
+    // P3-G3: `delivered` starts false and flips only on a confirmed
+    // server response, so the local copy never claims delivery that
+    // did not happen.
+    const reportId = `rep_${Date.now()}`;
+    const recordLocal = (delivered: boolean) => {
+      try {
+        const existingReports = JSON.parse(localStorage.getItem('ascend_ai_reports') || '[]');
+        const list = Array.isArray(existingReports) ? existingReports : [];
+        const idx = list.findIndex((r: any) => r?.id === reportId);
+        const entry = {
+          id: reportId,
+          timestamp: new Date().toISOString(),
+          sourceFeature,
+          snippet: aiContentSnippet.slice(0, 300),
+          reason: selectedReason,
+          details: additionalDetails.trim(),
+          delivered,
+        };
+        if (idx >= 0) list[idx] = entry;
+        else list.push(entry);
+        localStorage.setItem('ascend_ai_reports', JSON.stringify(list.slice(-50)));
+      } catch {
+        // Ignore localStorage errors
+      }
+    };
+    recordLocal(false);
 
     // LEG-10 (pre-Play audit): a report that never leaves the device
     // cannot be reviewed by the developer — Play's GenAI reporting
@@ -76,9 +95,12 @@ export default function ReportAIModal({
     // the user_feedback CHECK constraint has no ai-report value, and
     // this works without a migration). No name/email is attached by
     // the client; signed-in identity is anchored server-side from
-    // the session token, guests stay anonymous. Fire-and-forget:
-    // the local copy above is the fallback if the network fails.
-    void (async () => {
+    // the session token, guests stay anonymous.
+    // P3-G3: NOT fire-and-forget any more. The response is checked;
+    // `kind: 'ai-report'` routes to the separate server cap so
+    // feedback spam cannot silently swallow safety reports.
+    let delivered = false;
+    {
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         try {
@@ -98,10 +120,11 @@ export default function ReportAIModal({
         } catch {
           // Guest: no header.
         }
-        await apiFetch('/api/feedback', {
+        const res = await apiFetch('/api/feedback', {
           method: 'POST',
           headers,
           body: JSON.stringify({
+            kind: 'ai-report',
             category: 'general',
             title: `[AI-REPORT] ${sourceFeature} — ${selectedReason}`,
             message: [
@@ -114,11 +137,22 @@ export default function ReportAIModal({
               .join('\n'),
           }),
         });
+        const payload = await res.json().catch(() => null);
+        delivered = res.ok && payload?.success === true;
       } catch {
-        // Offline/failed: local audit copy remains; never block the user.
+        delivered = false;
       }
-    })();
+    }
 
+    setSending(false);
+    if (!delivered) {
+      // Honest failure: form stays up, details intact, retry offered.
+      // No success toast, no onReported suppression.
+      setSendFailed(true);
+      toast.error(t('report.failed'), t('report.title'));
+      return;
+    }
+    recordLocal(true);
     setSubmitted(true);
     toast.success(t('report.thanksMsg'), t('report.receivedTitle'));
 
@@ -228,6 +262,16 @@ export default function ReportAIModal({
               />
             </div>
 
+            {sendFailed && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 p-2.5 rounded-xl bg-danger/10 border border-danger/30 text-xs text-text-secondary"
+              >
+                <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
+                <p className="flex-1">{t('report.failed')}</p>
+              </div>
+            )}
+
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60">
               <button
                 type="button"
@@ -238,10 +282,17 @@ export default function ReportAIModal({
               </button>
               <button
                 type="submit"
+                disabled={sending}
                 className="btn-primary py-2 px-4 text-xs font-bold flex items-center gap-1.5 bg-danger hover:bg-danger/90 border-transparent text-danger-on"
               >
                 <Flag className="w-3.5 h-3.5" />
-                <span>{t('report.submit')}</span>
+                <span>
+                  {sending
+                    ? t('report.sending')
+                    : sendFailed
+                      ? t('report.retry')
+                      : t('report.submit')}
+                </span>
               </button>
             </div>
           </form>

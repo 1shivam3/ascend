@@ -32,7 +32,7 @@ export default function AiNoticeBanner({ feature }: { feature: AiFeature }) {
   if (!visible) return null;
 
   return (
-    <div className="flex items-start gap-2 p-3 rounded-xl bg-accent/10 border border-accent/30 text-xs text-text-secondary leading-relaxed">
+    <div className="flex items-start gap-2 p-3 rounded-xl bg-accent/10 border border-accent/30 text-xs text-text-secondary leading-relaxed text-left">
       <Sparkles className="w-4 h-4 text-accent shrink-0 mt-0.5" />
       <p className="flex-1">{t(aiNoticeMessageKey(feature))}</p>
       <button

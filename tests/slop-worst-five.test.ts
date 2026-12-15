@@ -158,7 +158,10 @@ describe('Fix 3 — README and Terms tell the truth', () => {
     // enumerate the exact 18 user_state slices + deletion markers,
     // form-check summaries in AI coach-chat context and the Form
     // Coach first-use model download are disclosed (P2-L2/P2-L3).
-    expect(LEGAL_VERSION).toBe('2.15');
+    // Batch 15 (2026-12-15): bumped to 2.16 — P3-G1 voice audio may
+    // go to the device speech service (on-device claim was false);
+    // P3-M2 export includes coach-chat + Form Coach data.
+    expect(LEGAL_VERSION).toBe('2.16');
     expect(LEGAL_LAST_UPDATED).toBe('December 15, 2026');
   });
 });

@@ -13,6 +13,7 @@ import { getNextSessionTarget, exerciseHadPain } from '@/lib/workout-engine';
 import { formatDuration, getLocalTodayStr, formatVolume } from '@/lib/formatters';
 import { CollapsibleDetails } from '@/components/ui/CollapsibleDetails';
 import ReportAIModal from '@/components/ReportAIModal';
+import AiNoticeBanner from '@/components/AiNoticeBanner';
 import { useTranslation } from '@/lib/i18n';
 import {
   Trophy,
@@ -332,6 +333,9 @@ export default function PostWorkoutTakeModal({
             </div>
           </div>
         )}
+
+        {/* P3-G2: first-use AI disclosure for the coach's take */}
+        {coachEnabled && <AiNoticeBanner feature="post-workout-take" />}
 
         {/* Coach's Take Card — the ONLY coach-conditional section
             (UX F-02): the summary above always renders. */}

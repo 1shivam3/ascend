@@ -37,13 +37,17 @@ describe('B1b: reset anti-resurrection wiring', () => {
     expect(at).toBeGreaterThan(-1);
     const block = s.slice(at, at + 6000);
     expect(block).toContain('purgeLocalAppData();');
-    expect(block.indexOf('takeOver()')).toBeGreaterThan(
+    // P3-N2: the re-claim opts out of the promotion rehydrate —
+    // disk was just purged and rehydrating would resurrect it.
+    // (Pin updated from takeOver() for that opt-out argument;
+    // the ordering assertions are unchanged.)
+    expect(block.indexOf('takeOver({ skipPromotionHandler: true })')).toBeGreaterThan(
       block.indexOf('purgeLocalAppData();'),
     );
     // Second-round B1b: the purge marker is written after the
     // re-claim, so it survives the purge it announces.
     expect(block.indexOf('PURGE_MARKER_KEY')).toBeGreaterThan(
-      block.indexOf('takeOver()'),
+      block.indexOf('takeOver({ skipPromotionHandler: true })'),
     );
   });
 

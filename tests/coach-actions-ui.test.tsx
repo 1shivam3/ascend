@@ -56,7 +56,14 @@ const NULL_SCHEDULE: WeeklySchedule = {
 function seedStore(overrides: Record<string, unknown> = {}) {
   useStore.setState({
     macroGoals: { ...GOALS },
-    profile: null,
+    // P3-K1: a null profile is unknown-age with no stats, so calorie
+    // writes now block — these card tests are about an adult.
+    profile: {
+      id: 'u-coach-actions-ui', name: 'Test', gender: 'male', age: 25,
+      bodyweightKg: 70, bodyweightLbs: 154.3, heightCm: 175,
+      bodyweightSource: 'user', heightSource: 'user',
+      unit: 'kg', createdAt: '2026-01-01T00:00:00.000Z',
+    },
     trainingProfile: null,
     plannedWorkouts: [],
     weeklySchedule: { ...NULL_SCHEDULE },

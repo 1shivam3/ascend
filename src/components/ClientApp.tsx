@@ -24,6 +24,7 @@ import OfflineState from '@/components/OfflineState';
 import HomePage from '@/components/HomePage';
 import TabSkeleton from '@/components/TabSkeleton';
 import TabGuardBanner from '@/components/ui/TabGuardBanner';
+import PersistHealthBanner from '@/components/ui/PersistHealthBanner';
 import SyncErrorBanner from '@/components/SyncErrorBanner';
 
 // Non-home tabs are code-split: on a 2 GB phone the old single chunk
@@ -233,6 +234,14 @@ export default function AppPage() {
     };
 
     checkHash();
+    // P3-H1: consume/refuse any auth-callback material in the
+    // landing URL (?code= exchanged only with a fresh sign-in
+    // intent; implicit #access_token stripped and refused) before
+    // it can linger in history or analytics. Dynamic import keeps
+    // supabase-js out of the guest bundle.
+    void import('@/lib/auth-callback')
+      .then((m) => m.handleWebAuthCallback())
+      .catch(() => { /* callback handling must never break boot */ });
     // AND-18: native App Links arrive via appUrlOpen, not the URL
     // bar — forward their #plan= hash into the listener above.
     void import('@/lib/native-auth')
@@ -504,6 +513,7 @@ export default function AppPage() {
       return (
         <main id="main-content" className="w-full min-h-[100dvh]">
           <TabGuardBanner />
+          <PersistHealthBanner />
           {/* S4: an OAuth/OTP sign-in can pause sync for the merge
               choice on any landing surface. */}
           {mergeChoiceHost}
@@ -549,6 +559,7 @@ export default function AppPage() {
     return (
       <main id="main-content" className="w-full min-h-[100dvh]">
         <TabGuardBanner />
+          <PersistHealthBanner />
         {mergeChoiceHost}
         <OnboardingScreen />
       </main>
@@ -584,6 +595,7 @@ export default function AppPage() {
   return (
     <div className="min-h-[100dvh] bg-bg-primary text-text-primary relative selection:bg-accent/20">
       <TabGuardBanner />
+          <PersistHealthBanner />
       {/* S4: merge-choice host for OAuth/OTP sign-ins. */}
       {mergeChoiceHost}
       {/* Gauntlet R3: persistent sync-failure banner (all tabs). */}

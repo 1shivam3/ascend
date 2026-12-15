@@ -1,9 +1,9 @@
-# Legal consistency table — Batch 7 (2026-12-15), updated Batch 13D (2026-12-15)
+# Legal consistency table — Batch 7 (2026-12-15), updated Batch 13D + Batch 15 (2026-12-15)
 
 Exit-criteria evidence: every material claim in the privacy policy, terms,
 in-app notices, README, and Play Data Safety draft vs the code that backs it.
-Legal version 2.15 (`src/lib/legal.ts`). Line numbers as of Batch 7 tree
-unless a row says Batch 13D.
+Legal version 2.16 (`src/lib/legal.ts`; Batch 15 P3-G1 voice correction).
+Line numbers as of Batch 7 tree unless a row says Batch 13D/15.
 
 | # | Claim (where) | Code evidence | Match? |
 |---|---|---|---|
@@ -12,7 +12,7 @@ unless a row says Batch 13D.
 | 3 | Provider order Groq → OpenRouter (free-tier) → Gemini, text and vision (privacy §2, terms §4, aiNotice.mealScan en/hi, README, compliance) | `src/lib/ai-provider.ts:421/441/459` vision stages; `:678/698/718` text stages | ✅ |
 | 4 | Free-tier models may retain/train on submitted content; commercial tiers don't train on API data; no-data-collection instruction sent (privacy §2) | OpenRouter `:free` models in chain (ai-provider.ts stage 2); provider terms themselves UNVERIFIED from repo — owner re-checks provider terms at submission | ⚠️ code ✅, provider terms UNVERIFIED |
 | 5 | Meal photos not stored by ASCEND (privacy §2, notices) | scan-meal route processes in-memory, no storage write (src/app/api/ai/scan-meal/route.ts) | ✅ |
-| 6 | Voice: Android on-device recognition; web may use browser-provider servers; transcript to AI chain; no raw audio stored (privacy §2/§3, README) | src/lib/voice-logger.ts; src/app/api/ai/parse-voice/route.ts | ✅ |
+| 6 | Voice: device speech service transcribes (Android standard recognizer, usually Google's — audio may go to Google's servers; web browser-provider servers); transcript to AI chain; no raw audio stored by ASCEND (privacy §2/§3/§4, README, compliance Audio row) — CORRECTED Batch 15 P3-G1, previous on-device claim was false | src/lib/voice-logger.ts (plugin v7 has no offline option; Android `createSpeechRecognizer`, no `EXTRA_PREFER_OFFLINE`); src/app/api/ai/parse-voice/route.ts | ✅ (actual server-vs-offline behaviour per device UNVERIFIED) |
 | 7 | Report button on coach chat, meal scan, barcode, voice, post-workout (privacy §2) | CoachChatSection.tsx:590; ScanMealModal; BarcodeScannerModal; VoiceWorkoutLoggerModal; PostWorkoutTakeModal; MealsPage (parse-meal) — test-pinned in batch7 tests | ✅ |
 | 8 | Reports sent to developer via feedback pipeline + local copy (privacy §1/§2, terms §4) | src/components/ReportAIModal.tsx:101 (`[AI-REPORT]` title, category general — DB CHECK has no ai-report value, no migration needed) | ✅ |
 | 9 | Cloud sync field list: profile incl. avatar + DOB, PRs/workouts/plans/meals/body metrics/custom barcodes/coach plans, plus exactly the 18 `user_state` slices enumerated in privacy §1/§4 (macroGoals, weeklySchedule, waterLogs, creatineLogs, gymLogs, xp, streak, challenges, friendChallenges incl. entered names/scores, runProgram, dailyCheckins, customFoods, favoriteFoods, prTargets, trainingProfile incl. injuriesOrLimitations, weeklyReviews, goals, coach) + deletion markers (tombstoneStamps: record IDs + timestamps); compliance + README mirror the list (Batch 13D P2-L2) | `USER_STATE_SLICE_KEYS` + `userStatePayloadFromState`/`tombstoneStamps` in `src/lib/supabase/sync.ts` (18 keys, read-only verified Batch 13D); profile avatar_url/date_of_birth in same file; tests/batch13d-legal.test.ts pins every slice keyword in §1+§4 | ✅ (DOB/avatar/user_state sync only after owner applies Batch 4 migration; client degrades silently pre-migration) |

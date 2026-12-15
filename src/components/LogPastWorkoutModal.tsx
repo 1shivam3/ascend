@@ -18,6 +18,7 @@ import {
   Flame,
 } from 'lucide-react';
 import { useStore } from '@/lib/store';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 import { useToday } from '@/lib/use-today';
 import { WorkoutExercise, WorkoutSet, WorkoutEntry, PersonalRecord, PlannedWorkout } from '@/lib/types';
 import {
@@ -25,7 +26,7 @@ import {
   calculateOneRepMax,
   getEffectiveExerciseLoad,
 } from '@/lib/strength-standards';
-import { MAX_WORKOUT_WEIGHT_KG } from '@/lib/workout-engine';
+import { MAX_WORKOUT_WEIGHT_KG, MAX_SET_REPS } from '@/lib/workout-engine';
 import ExerciseSelectorModal from '@/components/ExerciseSelectorModal';
 import { useToast } from '@/components/ui/Toast';
 import { useTranslation } from '@/lib/i18n';
@@ -33,6 +34,7 @@ import type { StringKey } from '@/lib/i18n/en';
 import { safeRandomId, getLocalTodayStr } from '@/lib/formatters';
 import { DEFAULT_BODYWEIGHT_KG } from '@/lib/defaults';
 import { kgToLbs, lbsToKg, convertWeight } from '@/lib/units';
+import { prComparisonE1RMKg, priorPRBests } from '@/lib/pr-reevaluation';
 
 interface LogPastWorkoutModalProps {
   isOpen: boolean;
@@ -220,6 +222,7 @@ export default function LogPastWorkoutModal({
     addWorkout(entry);
     if (onSaved) onSaved(entry);
     toast.success(t('lp.toastLoggedComplete', { name: plan.name, count: completedExercises.length }), t('lp.toastLogged'));
+    warnIfSaveNotPersisted(toast, t); // P3-C4
     handleClose();
   };
 
@@ -446,6 +449,19 @@ export default function LogPastWorkoutModal({
       return;
     }
 
+    // P3-C2: over-cap weight/reps are rejected with an honest toast
+    // at entry — never saved as 99,999 kg and silently rewritten to
+    // the cap on reload. Caps match update/persist (500 kg
+    // unit-aware, 100 reps); the store clamp is only a backstop.
+    const weightCap = userUnit === 'lbs' ? 1102.3 : MAX_WORKOUT_WEIGHT_KG;
+    const overCap = validExercises.some((ex) =>
+      ex.sets.some((s) => (parseFloat(String(s.weight)) || 0) > weightCap || s.reps > MAX_SET_REPS),
+    );
+    if (overCap) {
+      toast.error(t('lp.toastTooHeavy'), t('lp.toastTooHeavyT'));
+      return;
+    }
+
     const workoutId = safeRandomId('wk');
 
     const parsedDuration = parseInt(durationMinutes, 10);
@@ -476,9 +492,9 @@ export default function LogPastWorkoutModal({
     }
     for (const { name, sets } of byExercise.values()) {
       const isBW = isBodyweightExercise(name);
-      const existingBest = prs
-        .filter((p) => p.exercise.toLowerCase() === name.toLowerCase())
-        .reduce((max, p) => (Number.isFinite(p.oneRepMax) ? Math.max(max, p.oneRepMax) : max), 0);
+      const existingBests = priorPRBests(
+        prs.filter((p) => p.exercise.toLowerCase() === name.toLowerCase()),
+      );
       let best: { w: number; wKg: number; r: number; e1rm: number; rpe?: number } | null = null;
       for (const s of sets) {
         if (s.isWarmup) continue;
@@ -494,7 +510,13 @@ export default function LogPastWorkoutModal({
         const e1rm = calculateOneRepMax(effectiveKg, r);
         if (!best || e1rm > best.e1rm) best = { w, wKg, r, e1rm, rpe: s.rpe };
       }
-      if (best && best.e1rm > existingBest && best.e1rm > 0) {
+      // P3-A2: same like-for-like gate as finish detection — a
+      // multi-rep estimate compares discontinuity-free against the
+      // best standing value; a tested single against tested singles.
+      const comparison = best ? prComparisonE1RMKg(best.e1rm, best.r) : 0;
+      const threshold =
+        best && best.r === 1 ? existingBests.testedKg : existingBests.comparisonKg;
+      if (best && comparison > threshold && comparison > 0) {
         const wLbs = userUnit === 'kg' ? kgToLbs(best.w) : best.w;
         pendingPRs.push({
           id: safeRandomId('pr'),
@@ -505,7 +527,8 @@ export default function LogPastWorkoutModal({
           oneRepMax: Math.round(best.e1rm * 10) / 10,
           date: entry.date,
           workoutId,
-          notes: `Logged past workout: ${workoutName}${best.rpe ? ` @${best.rpe}` : ''}`,
+          notes: `Logged past workout: ${workoutName}${best.rpe ? ` @${best.rpe}` : ''}${best.r > 1 ? ' · estimated 1RM' : ''}`,
+          prType: '1rm',
         });
       }
     }
@@ -521,6 +544,7 @@ export default function LogPastWorkoutModal({
     } else {
       toast.success(t('lp.toastSaved', { count: validExercises.length, date }), t('lp.toastSavedT'));
     }
+    warnIfSaveNotPersisted(toast, t); // P3-C4
 
     handleClose();
   };

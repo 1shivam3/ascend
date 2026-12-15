@@ -269,3 +269,27 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | P2-Z3 | LOW | 14 | FIXED-VERIFIED | parseVoiceWorkout clamped via apply-path caps (500kg/100 reps/20 sets); clamp-over-delete justified in doc comment. tests/batch14a. |
 | P2-Z4 | LOW | 14 | FIXED-VERIFIED | Legal-page contrast + text-accent residual systemic: tailwind textColor.accent -> var(--accent-text) (348 sites, bg/border keep raw); vermilion light text #B02E16; custom derivation vs worst surface; all 6 presets x 2 modes x all surfaces >=4.5 (worst rose-light/tertiary 4.58). Legal pages explicit text-accent-text. Axe re-scan UNVERIFIED. tests/batch14d. |
 | P2-Z5 | LOW | 14 | FIXED-VERIFIED | SplashScreen role=banner removed (nested in main); h1 carries semantics. Axe re-scan UNVERIFIED. tests/batch14d. |
+| P3-H1 | HIGH | 15 | FIXED-NEEDS-DEVICE | flowType pkce, detectSessionInUrl false; auth-callback.ts fresh-intent gate, implicit token branch deleted, hash tokens refused+stripped; RELEASE.md Supabase note. Email links same-browser/60min inherent. tests/batch15b. Native round trip UNVERIFIED. |
+| P3-G1 | HIGH | 15 | FIXED-VERIFIED | Plugin has no offline option (checked v7 API); copy corrected everywhere: audio may go to device speech service (usually Google), transcript to AI chain, no audio stored. Data Safety Voice=Yes collected+shared optional. LEGAL 2.16. Device behavior UNVERIFIED. tests/batch15b. |
+| P3-K1 | HIGH | 15 | FIXED-VERIFIED | calorieTargetWriteBlocked: minor/unknown-age without real stats cannot write calorie targets (store backstop, executor needs-body-stats, card, manual editor, suggestion apply; en/hi toast). Bypass pin rewritten with explanation. tests/batch15c + phase3-minors. |
+| P3-N1 | HIGH | 15 | FIXED-VERIFIED | Per-slice stamps+3-way merge in user_state/coach_blocks payload (no migration); daily logs union by date key; water+checkin regression pinned. Activates with 2026121501. tests/batch15a. |
+| P3-N2 | HIGH | 15 | FIXED-VERIFIED | Promotion handler rehydrates on follower takeover/auto-promotion before writing; suppressed follower edits discarded (intended, owner-visible). tests/batch15a. |
+| P3-N4 | HIGH | 15 | FIXED-VERIFIED | Cross-account archive failure with data to lose blocks wipe, honest error + retry; empty slate still switches. tests/batch15a. |
+| P3-P1 | MEDIUM | 15 | FIXED-VERIFIED | Diet asked in FuelPrefsPrompt; provenance user/default; unknown diet = vegan-safe suggestion pool, never chicken/egg/fish. Diet source local-only (re-ask after cloud restore possible). tests/batch15c. |
+| P3-P2 | MEDIUM | 15 | FIXED-VERIFIED | dietPreference in coach context + prompt rule 12b exclusions; unknown = restrictive; route enum-validates. tests/batch15c. |
+| P3-R1 | MEDIUM | 15 | FIXED-VERIFIED | Hindi leaks fixed: Welcome banner, FuelPrefs labels/errors, AI-report buttons via i18n en/hi. Hindi machine-written. tests/batch15c. |
+| P3-A1 | MEDIUM | 15 | FIXED-VERIFIED | weightLbs preserves logged lbs exactly (225.0); no kg-roundtrip gain. tests/batch15c. |
+| P3-A2 | MEDIUM | 15 | FIXED-VERIFIED | Like-for-like e1RM comparison (190x2=196.3 < tested 200x1); estimated 1RM PR labeled en/hi. Displayed e1RM unchanged. tests/batch15c. |
+| P3-A3 | MEDIUM | 15 | FIXED-VERIFIED | Adapt readiness cuts pending load ~10% plate-rounded incl primary; logged immutable; honest summary. tests/batch15c. |
+| P3-M1 | MEDIUM | 15 | FIXED-VERIFIED | Consent revoke stops loaded GA/Sentry/Clarity immediately; Vercel Analytics restart honesty in toast. tests/batch15b. |
+| P3-M2 | MEDIUM | 15 | FIXED-VERIFIED | Export includes sanitized coachChat + formCoachSessions; restore writes back; privacy S8 names them. Archive-restore path UNVERIFIED. tests/batch15b. |
+| P3-I1 | MEDIUM | 15 | FIXED-VERIFIED | Diagnostics toggle = ui/Switch role=switch aria-checked tap-44. tests/batch15b. |
+| P3-N3 | MEDIUM | 15 | FIXED-VERIFIED | Cross-account rows no longer filtered through previous account tombstones; template plan regression pinned. tests/batch15a. |
+| P3-C1 | MEDIUM | 15 | FIXED-VERIFIED | PersistHealthBanner: write-block non-dismissible, quarantine/recovery honest incl missing subset; en/hi. Visual stacking UNVERIFIED. tests/batch15d. |
+| P3-C2 | MEDIUM | 15 | FIXED-VERIFIED | Create-boundary caps addWorkout/addMeal/absurd macros/persist-sanitize food numerics; LogPast rejects over-cap honestly. tests/batch15d. |
+| P3-C3 | MEDIUM | 15 | FIXED-VERIFIED | parseEditStamp: >5min future stamps untrusted across LWW/delete/profile/singleton/tombstone sanitize. tests/batch15a. |
+| P3-C4 | MEDIUM | 15 | FIXED-VERIFIED | Meal/workout saves flush + warnIfSaveNotPersisted on quota/write-block; banner polls. tests/batch15d. |
+| P3-H2 | MEDIUM | 15 | FIXED-NEEDS-MIGRATION | Migration 2026121503 payload/row caps + rollback written NOT applied; client 16MB body guard; SQL pinned to payload-caps.ts. SQL unexecuted. tests/batch15b. |
+| P3-H3 | MEDIUM | 15 | FIXED-VERIFIED | Global AI cap once per request; chain stops on client-error class only. tests/batch15b. |
+| P3-G2 | MEDIUM | 15 | FIXED-VERIFIED | AI disclosure banners meal-text/voice/post-workout-take en/hi. tests/batch15b. |
+| P3-G3 | MEDIUM | 15 | FIXED-VERIFIED | AI report awaited, failure+retry honest, separate ai-report cap bucket. tests/batch15b. |

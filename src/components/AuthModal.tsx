@@ -11,6 +11,7 @@ import { useTranslation } from '@/lib/i18n';
 import { useStore } from '@/lib/store';
 import { hasRetainedHistory } from '@/lib/history-fork';
 import { shouldOfferMergeChoice, validateAuthForm, type AuthFormMode } from '@/lib/auth-flow';
+import { writeSignInIntent } from '@/lib/auth-callback';
 import ForgotPasswordModal from '@/components/onboarding/ForgotPasswordModal';
 
 interface AuthModalProps {
@@ -97,6 +98,9 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
     setLoading(true);
     try {
       if (mode === 'signup') {
+        // P3-H1: the email-confirmation callback is honoured only
+        // with a fresh sign-in intent recorded at flow start.
+        writeSignInIntent();
         const res = await signUpWithPassword(email.trim(), password, name.trim());
         setLoading(false);
         if (res.error) {

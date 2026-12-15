@@ -37,7 +37,7 @@ import { useSupabaseSync } from '@/lib/supabase/useSupabaseSync';
 import { selectSyncLabel } from '@/lib/supabase/sync-state';
 import type { SyncQuarantineCollection } from '@/lib/supabase/sync';
 import { useAppNavigation } from '@/lib/navigation';
-import { getTelemetryConsent, setTelemetryConsent, TelemetryConsent, TELEMETRY_CONSENT_EVENT } from '@/lib/telemetry';
+import { getTelemetryConsent, setTelemetryConsent, wasTelemetryStoppedThisSession, TelemetryConsent, TELEMETRY_CONSENT_EVENT } from '@/lib/telemetry';
 import ConfirmationModal from '@/components/ConfirmationModal';
 import DataVaultModal from '@/components/DataVaultModal';
 import { readArchivedHistory } from '@/lib/history-fork';
@@ -1340,28 +1340,30 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               <p className="text-xs font-bold text-text-primary">{t('settings.diagnostics')}</p>
               <p className="text-xs text-text-muted">{t('settings.diagnosticsHint')}</p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                const next: 'accepted' | 'declined' = telemetryConsent === 'accepted' ? 'declined' : 'accepted';
+            {/* P3-I1: shared ui/Switch — switch role, aria-checked,
+                44px hit area (was a bare 44×24 button with no state
+                announced to TalkBack). P3-M1: setTelemetryConsent
+                stops already-loaded GA/Sentry immediately; toast
+                copy says a restart fully clears them, and re-enabling
+                after a stop this session may need that restart. */}
+            <Switch
+              checked={telemetryConsent === 'accepted'}
+              ariaLabel={t('settings.toggleDiagnostics')}
+              onChange={(checked) => {
+                const next: 'accepted' | 'declined' = checked ? 'accepted' : 'declined';
+                const stoppedEarlier = wasTelemetryStoppedThisSession();
                 setTelemetryConsent(next);
                 setTelemetryConsentState(next);
                 toast.info(
-                  next === 'accepted' ? t('settings.diagnosticsOn') : t('settings.diagnosticsOff'),
+                  next === 'accepted'
+                    ? stoppedEarlier
+                      ? t('settings.diagnosticsOnRestart')
+                      : t('settings.diagnosticsOn')
+                    : t('settings.diagnosticsOff'),
                   t('settings.privacyUpdatedTitle')
                 );
               }}
-              className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ${
-                telemetryConsent === 'accepted' ? 'bg-accent' : 'bg-bg-secondary border border-border'
-              }`}
-              aria-label={t('settings.toggleDiagnostics')}
-            >
-              <div
-                className={`w-5 h-5 rounded-full bg-white transition-transform absolute top-0.5 ${
-                  telemetryConsent === 'accepted' ? 'right-0.5' : 'left-0.5'
-                }`}
-              />
-            </button>
+            />
           </div>
 
         </div>

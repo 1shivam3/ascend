@@ -16,6 +16,12 @@
  *    ASCEND does not store the photo.
  *  - 'coach-chat': chat text + training context → the AI fallback
  *    chain; some free-tier text models may retain submitted text.
+ *  - 'meal-text' (P3-G2, Batch 15): typed meal description → the
+ *    same text chain for parsing.
+ *  - 'voice-logger' (P3-G2): audio → device speech service (may be
+ *    server-side, P3-G1); transcript → the text chain for parsing.
+ *  - 'post-workout-take' (P3-G2): workout summary/context → the
+ *    text chain for the coach's take.
  * Form Coach needs no AI notice: the video is analyzed on-device
  * and never uploaded. Two disclosed exceptions live in the privacy
  * policy (§1/§2) and the Form Coach privacy line, not here: summary
@@ -25,7 +31,12 @@
  */
 import type { StringKey } from './i18n/en';
 
-export type AiFeature = 'meal-scan' | 'coach-chat';
+export type AiFeature =
+  | 'meal-scan'
+  | 'coach-chat'
+  | 'meal-text'
+  | 'voice-logger'
+  | 'post-workout-take';
 
 export const AI_NOTICES_KEY = 'ascend_ai_notices_seen_v1';
 
@@ -60,7 +71,15 @@ export function markAiNoticeSeen(feature: AiFeature): void {
   }
 }
 
+const AI_NOTICE_MESSAGE_KEYS: Record<AiFeature, StringKey> = {
+  'meal-scan': 'aiNotice.mealScan',
+  'coach-chat': 'aiNotice.coachChat',
+  'meal-text': 'aiNotice.mealText',
+  'voice-logger': 'aiNotice.voiceLogger',
+  'post-workout-take': 'aiNotice.postWorkoutTake',
+};
+
 /** The disclosure copy for a feature (en + hi via i18n). */
 export function aiNoticeMessageKey(feature: AiFeature): StringKey {
-  return feature === 'meal-scan' ? 'aiNotice.mealScan' : 'aiNotice.coachChat';
+  return AI_NOTICE_MESSAGE_KEYS[feature];
 }

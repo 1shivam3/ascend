@@ -170,17 +170,22 @@ describe('P2-A1: compliance permissions table is the complete merged set', () =>
     expect(compliance).not.toContain('runtime prompt handled by the WebView');
     expect(compliance).toContain('requested by the native plugin from the Reminder Center flow');
     expect(compliance).toContain('RECORD_AUDIO');
-    expect(compliance).toContain('transcribed on-device');
+    // P3-G1 (Batch 15): on-device claim was false — device speech
+    // service (usually Google's) transcribes, may be server-side.
+    expect(compliance).toContain('transcribed by the device speech service');
+    expect(compliance).not.toContain('transcribed on-device');
   });
 });
 
 describe('legal version bump (material copy change)', () => {
-  it('2.15, dated, and the re-consent banner fires for 2.14 users', () => {
-    expect(LEGAL_VERSION).toBe('2.15');
+  it('2.16, dated, and the re-consent banner fires for 2.15 users', () => {
+    // Batch 15 P3-G1/P3-M2 bumped 2.15 -> 2.16 (voice truth +
+    // export completeness); banner body now leads with that.
+    expect(LEGAL_VERSION).toBe('2.16');
     expect(LEGAL_LAST_UPDATED).toBe('December 15, 2026');
-    expect(shouldShowLegalUpdate('2.14', true)).toBe(true);
+    expect(shouldShowLegalUpdate('2.15', true)).toBe(true);
     expect(shouldShowLegalUpdate(LEGAL_VERSION, true)).toBe(false);
-    expect(en['legalUpdate.body']).toContain('form-check summaries');
-    expect(hi['legalUpdate.body']).toContain('फ़ॉर्म-चेक सारांश');
+    expect(en['legalUpdate.body']).toContain('speech service');
+    expect(hi['legalUpdate.body']).toContain('स्पीच सेवा');
   });
 });

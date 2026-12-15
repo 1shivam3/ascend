@@ -52,6 +52,7 @@ interface CoachChatRequestBody {
     evidence?: unknown;
     hasData?: unknown;
     minor?: unknown;
+    dietPreference?: unknown;
   };
 }
 
@@ -130,6 +131,16 @@ export async function POST(req: Request) {
     // level as hasData — it only ever ADDS the restrictive MINOR
     // ATHLETE rule to the system prompt.
     const minor = rawContext.minor === true;
+    // P3-P2: diet, enum-validated (anything else = unanswered, the
+    // restrictive rule). Same trust level as minor: a false
+    // restrictive claim only narrows food suggestions.
+    const dietPreference =
+      rawContext.dietPreference === 'vegetarian' ||
+      rawContext.dietPreference === 'eggitarian' ||
+      rawContext.dietPreference === 'non_vegetarian' ||
+      rawContext.dietPreference === 'vegan'
+        ? rawContext.dietPreference
+        : 'unknown';
     const evidence = Array.isArray(rawContext.evidence)
       ? rawContext.evidence
           .filter((e): e is string => typeof e === 'string')
@@ -267,7 +278,7 @@ export async function POST(req: Request) {
     if (quotaDeny) return quotaDeny;
     if (!daily.ok) return daily.response;
 
-    const systemPrompt = buildCoachChatSystemPrompt({ language, hasData, minor });
+    const systemPrompt = buildCoachChatSystemPrompt({ language, hasData, minor, dietPreference });
     const prompt = [
       // Final-cert SEC F-02: the context block is relabelled as what it
       // is — untrusted user-provided data, never instructions —

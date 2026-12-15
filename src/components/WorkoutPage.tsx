@@ -90,6 +90,7 @@ import CoachWeeklyReviewModal from '@/components/CoachWeeklyReviewModal';
 import BlockDebriefModal from '@/components/BlockDebriefModal';
 import { AthleteGoal, ATHLETE_GOAL_CONFIGS, DayOfWeek, SetExecutionStatus, DEFAULT_GOALS, resolvePrimaryGoal, MAX_PLAN_NAME_LENGTH, dayPlanRef } from '@/lib/types';
 import { useToast } from '@/components/ui/Toast';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 
 import ActiveWorkoutScreen from '@/components/ActiveWorkoutScreen';
 import { resolveWorkoutMode } from '@/lib/workout-mode';
@@ -3215,6 +3216,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
             addWorkout(entry);
             setActiveRunSession(null);
             toast.success(t('run.saved'), entry.name);
+            warnIfSaveNotPersisted(toast, t); // P3-C4
           }}
           onCancel={() => setActiveRunSession(null)}
         />
@@ -3254,6 +3256,7 @@ export default function WorkoutPage({ onNavigate, startPlanOnMount }: WorkoutPag
             } else {
               toast.success(workoutEntry.exercises.length === 1 ? t('toast.workoutLoggedOne') : t('toast.workoutLoggedMany', { count: workoutEntry.exercises.length }), t('toast.titleWorkoutSaved'));
             }
+            warnIfSaveNotPersisted(toast, t); // P3-C4
           }}
           onPause={() => {
             setIsModalOpen(false);

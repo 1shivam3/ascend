@@ -183,7 +183,9 @@ describe('coach macro draft apply gating (executor)', () => {
   });
 
   it('draft naming calories + protein applies with ONLY the named fields', () => {
-    seedState(profileWith({ bodyweightSource: 'default', heightSource: 'default' }), null);
+    // P3-K1: known-age adult — unknown-age placeholder profiles now
+    // block calorie-target writes outright (batch15c covers that).
+    seedState(profileWith({ bodyweightSource: 'default', heightSource: 'default', age: 25 }), null);
     const result = applyMacroGoalsAction(
       { type: 'set_macro_goals', calories: 2600, proteinG: 160 },
       null

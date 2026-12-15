@@ -85,6 +85,34 @@ const ANCHORS: AnchorDef[] = [
   { foodKey: 'dal tadka', grams: 150, detail: '1 katori dal tadka', diets: VEG },
 ];
 
+/**
+ * P3-P1 (Batch 15): the diet a suggestion surface may assume.
+ * Onboarding seeds dietPreference 'non_vegetarian' without asking;
+ * treating that seed as an answer made the first protein suggestion
+ * to a vegetarian chicken. Provenance decides: source 'user' = the
+ * picked diet; source 'default' = unanswered. Legacy profiles carry
+ * no source — a restrictive diet there could only have been picked
+ * (the seed is non_vegetarian), while a legacy 'non_vegetarian' is
+ * indistinguishable from the seed and stays unanswered until the
+ * user confirms it in the picker. Unanswered gets the safe pool
+ * (vegan anchors only: no meat, egg, fish, or dairy) — never a
+ * food the user may not eat.
+ */
+export type SuggestionDiet = DietPreference | 'unknown';
+
+export function resolveDietForSuggestions(
+  profile:
+    | { dietPreference?: DietPreference | null; dietPreferenceSource?: 'user' | 'default' | null }
+    | null
+    | undefined,
+): SuggestionDiet {
+  const diet = profile?.dietPreference;
+  if (!diet) return 'unknown';
+  if (profile?.dietPreferenceSource === 'user') return diet;
+  if (profile?.dietPreferenceSource === 'default') return 'unknown';
+  return diet === 'non_vegetarian' ? 'unknown' : diet;
+}
+
 function anchorProtein(def: AnchorDef): number {
   const entry = FOOD_DB[def.foodKey];
   if (!entry) return 0;
@@ -109,7 +137,7 @@ export interface ProteinGapSuggestion {
  * useful to say.
  */
 export function getProteinGapSuggestion(input: {
-  diet: DietPreference;
+  diet: SuggestionDiet;
   proteinLoggedG: number;
   proteinTargetG: number;
   hour: number;
@@ -121,7 +149,11 @@ export function getProteinGapSuggestion(input: {
   const gapG = Math.round(proteinTargetG - proteinLoggedG);
   if (gapG < 15) return null;
 
-  const eligible = ANCHORS.filter((a) => a.diets.includes(diet))
+  // P3-P1: unanswered diet → vegan-safe pool only (anchors whose
+  // diets include 'vegan' carry no meat/egg/fish/dairy).
+  const eligible = ANCHORS.filter((a) =>
+    diet === 'unknown' ? a.diets.includes('vegan') : a.diets.includes(diet),
+  )
     .map((a) => ({ detail: a.detail, proteinG: anchorProtein(a) }))
     .filter((a) => a.proteinG > 0);
   if (eligible.length === 0) return null;

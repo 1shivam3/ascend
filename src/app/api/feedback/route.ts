@@ -13,6 +13,8 @@ export const maxDuration = 15;
 export const dynamic = 'force-dynamic';
 
 interface FeedbackRequestBody {
+  /** P3-G3: 'ai-report' routes to the separate AI-report cap. */
+  kind?: string;
   category?: 'bug' | 'feature' | 'review' | 'general';
   rating?: number;
   title?: string;
@@ -176,10 +178,21 @@ export async function POST(req: Request) {
     // resource (DB row + owner-inbox email) — claim the fleet-wide
     // 200/day cap now (SEC-5, failClosed). Invalid requests above
     // never reach this claim.
+    // P3-G3 (Batch 15): AI safety reports claim a SEPARATE 200/day
+    // cap, so feedback spam exhausting the feedback cap cannot
+    // silently swallow GenAI reports (and vice versa). The kind
+    // flag alone is spoofable, so it must agree with the [AI-REPORT]
+    // title the client sends; a spoofer only moves spam between two
+    // equally bounded buckets, and the per-IP burst limit above
+    // still applies to both.
+    const isAiReport =
+      body.kind === 'ai-report' &&
+      typeof title === 'string' &&
+      title.startsWith('[AI-REPORT]');
     const globalCap = await checkGlobalRateLimit({
       windowMs: 24 * 60 * 60 * 1000,
       maxRequests: 200,
-      keyPrefix: 'user-feedback-global',
+      keyPrefix: isAiReport ? 'ai-report-global' : 'user-feedback-global',
       failClosed: true,
     });
     if (!globalCap.success) {

@@ -70,6 +70,7 @@ import {
   sanitizeReportTotal,
   withCorruptBlobQuarantine,
   withPersistVersionGuard,
+  recordPersistHealthNotice,
   type SanitizeReport,
 } from './persist-sanitize';
 import { sanitizeTodayLayout, DEFAULT_TODAY_LAYOUT } from './today-layout';
@@ -77,7 +78,7 @@ import { resolveAccentWrite } from './accent-themes';
 import { purgeLocalAppData, purgeAppCaches, isRecognizedBackupData, buildFullBackup, getCustomBarcodes, getOrCreateGuestId } from './storage';
 import { appendArchive, readArchiveResult, hasRetainedHistory } from './history-fork';
 import { calculateHydrationTarget } from './habits';
-import { getTabLeaderGuard } from './tab-leader';
+import { getTabLeaderGuard, setTabPromotionHandler } from './tab-leader';
 import { dropTombstonedRows } from './tombstone-heal';
 import { tombstoneStampKey, type TombstoneCollection } from './supabase/reconcile';
 import type { Language } from './i18n/en';
@@ -101,7 +102,7 @@ import {
   type CoachBlocksState,
 } from './block-engine';
 import type { BlockIntake } from './block-intake';
-import { getInjuryBannedFamilies } from './workout-engine';
+import { getInjuryBannedFamilies, clampWorkoutWeight, clampWorkoutReps } from './workout-engine';
 import {
   buildWeeklyReview,
   isBlockEnded,
@@ -154,6 +155,7 @@ import {
 import {
   sanitizePRUpdate,
   sanitizeMealUpdate,
+  sanitizeFoodItem,
   sanitizeWorkoutUpdate,
   sanitizePlannedWorkout,
 } from './update-sanitize';
@@ -186,7 +188,7 @@ import {
   type ManualCheckin,
 } from './coach-engine';
 import { kgToLbs, convertWeight } from './units';
-import { enforceMinorMacroGoals, enforceUnknownAgeMacroGoals, hasKnownAge, isMinorAge } from './minor-targets';
+import { calorieTargetWriteBlocked, enforceMinorMacroGoals, enforceUnknownAgeMacroGoals, hasKnownAge, isMinorAge } from './minor-targets';
 import { goalSource, snapshotGoalInputs, stampMacroGoals } from './macro-goal-state';
 
 /** N3: the goal-recompute diagnostics log is capped — it is a
@@ -1712,7 +1714,7 @@ export function getMainStoreWriteFailed(): boolean {
 // missing version normalizes to 0 so migrate runs; a future
 // version backs up verbatim and blocks writes (see
 // persist-sanitize) instead of being silently downgraded.
-export const mainStoreStorage: StateStorage = withPersistVersionGuard(
+const guardedMainStoreStorage = withPersistVersionGuard(
   withCorruptBlobQuarantine({
   getItem: (name) => {
     // SSR/prerender: no storage exists — that is not a failure.
@@ -1775,6 +1777,20 @@ export const mainStoreStorage: StateStorage = withPersistVersionGuard(
   }),
   PERSIST_VERSION,
 );
+export const mainStoreStorage: StateStorage = guardedMainStoreStorage;
+
+/**
+ * P3-C1: true while the on-disk blob is from a NEWER build and
+ * writes to it are refused (future-version guard). Save paths and
+ * the banner read this so a blocked save is never toasted as saved.
+ */
+export function isMainStoreWriteBlocked(): boolean {
+  try {
+    return guardedMainStoreStorage.isWriteBlocked('ascend_store');
+  } catch {
+    return false;
+  }
+}
 
 // PERF-3: debounced persist — zustand hands the value OBJECT to
 // this storage (no createJSONStorage), so both JSON.stringify and
@@ -2586,24 +2602,31 @@ export const useAppStore = create<AppState>()(
           // FUNC-25: boundary sanitize — null/nameless exercises
           // dropped; weight finite >= 0 (unit carried on the set),
           // reps a non-negative integer, RPE clamped 1-10 or absent.
+          // P3-C2: create boundary now applies the SAME caps as
+          // update/persist (500 kg unit-aware, 100 reps) — before,
+          // Log Past 99,999 kg x 99,999 reps saved and synced, then
+          // silently became 500x100 on reload. Entry surfaces reject
+          // over-cap input with a toast (LogPast); this clamp is the
+          // backstop so no caller can store what reload would rewrite.
           exercises: (workout.exercises || [])
             .filter((ex) => ex && typeof ex.name === 'string' && ex.name.trim())
             .map((ex) => ({
               ...ex,
               sets: (ex.sets || []).filter(Boolean).map((s) => {
+                const unit = s.unit === 'lbs' ? 'lbs' as const : 'kg' as const;
                 let cleanWeight: number | undefined = undefined;
                 if (typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight >= 0) {
-                  cleanWeight = s.weight;
+                  cleanWeight = clampWorkoutWeight(s.weight, unit);
                 } else if (typeof s.weight === 'string' && (s.weight as string).trim() !== '') {
                   const p = parseFloat(s.weight as string);
-                  if (Number.isFinite(p) && p >= 0) cleanWeight = p;
+                  if (Number.isFinite(p) && p >= 0) cleanWeight = clampWorkoutWeight(p, unit);
                 }
                 const repsNum = Number(s.reps);
                 return {
                   ...s,
                   weight: cleanWeight,
-                  reps: Number.isFinite(repsNum) ? Math.max(0, Math.floor(repsNum)) : 0,
-                  unit: s.unit === 'lbs' ? 'lbs' as const : 'kg' as const,
+                  reps: Number.isFinite(repsNum) ? clampWorkoutReps(repsNum) : 0,
+                  unit,
                   rpe:
                     typeof s.rpe === 'number' && Number.isFinite(s.rpe)
                       ? Math.min(10, Math.max(1, s.rpe))
@@ -2612,7 +2635,20 @@ export const useAppStore = create<AppState>()(
                     typeof s.prescribedWeight === 'number' &&
                     Number.isFinite(s.prescribedWeight) &&
                     s.prescribedWeight >= 0
-                      ? s.prescribedWeight
+                      ? clampWorkoutWeight(
+                          s.prescribedWeight,
+                          s.prescribedUnit === 'lbs' ? 'lbs' : unit,
+                        )
+                      : undefined,
+                  prescribedReps:
+                    typeof s.prescribedReps === 'number' &&
+                    Number.isFinite(s.prescribedReps)
+                      ? clampWorkoutReps(s.prescribedReps)
+                      : undefined,
+                  prescribedRpe:
+                    typeof s.prescribedRpe === 'number' &&
+                    Number.isFinite(s.prescribedRpe)
+                      ? Math.min(10, Math.max(1, s.prescribedRpe))
                       : undefined,
                 };
               }),
@@ -3138,16 +3174,41 @@ export const useAppStore = create<AppState>()(
         if (meal?.id && get().meals.some((m) => m.id === meal.id)) {
           return;
         }
+        // P3-C2: create-boundary validation, mirroring addWorkout —
+        // addMeal used to validate NOTHING (id-less / dateless /
+        // foods-not-an-array rows persisted and synced; absurd
+        // numerics survived until reload rewrote them). Invalid
+        // shape is a true no-op; food numerics clamp to the same
+        // caps update/persist apply (sanitizeFoodItem), so what is
+        // stored is what reload keeps. Entry surfaces reject absurd
+        // quantities with a toast before this backstop.
+        if (!meal?.id || typeof meal.id !== 'string') return;
+        const normalizedDate = normalizeDateToLocalDay(meal.date);
+        if (!isValidEntryDate(normalizedDate)) return;
+        if (!Array.isArray(meal.foods)) return;
+        const cleanFoods = meal.foods
+          .filter((f) => f && typeof f.name === 'string' && f.name.trim())
+          .map((f) => sanitizeFoodItem(f));
+        if (meal.foods.length > 0 && cleanFoods.length === 0) return;
+        const cleanMeal: MealEntry = {
+          ...meal,
+          name: typeof meal.name === 'string' && meal.name.trim() ? meal.name : 'Meal',
+          date: normalizedDate,
+          foods: cleanFoods,
+        };
         set((state) => ({
-          meals: [...state.meals, meal ? stampNewRow(meal) : meal],
+          meals: [...state.meals, stampNewRow(cleanMeal)],
           // Explicitly re-adding a meal clears its deletion tombstone.
-          deletedMealIds: meal?.id
-            ? (state.deletedMealIds || []).filter((d) => d !== meal.id)
-            : state.deletedMealIds,
+          deletedMealIds: (state.deletedMealIds || []).filter((d) => d !== meal.id),
         }));
-        if (meal?.id && xpForMeal(meal) > 0) {
+        if (xpForMeal(cleanMeal) > 0) {
           get().awardXpEvents([{ id: xpEventId('meal', meal.id), type: 'meal' }]);
         }
+        // P3-C4: a logged meal is a critical write like a finished
+        // workout — flush now so the save-time storage-health check
+        // (getPersistSaveFailed) reads the real outcome, not a
+        // debounce-pending hope.
+        flushMainStorePersist();
       },
       deleteMeal: (id) => {
         // FUNC-57: missing target — no tombstone.
@@ -3211,6 +3272,8 @@ export const useAppStore = create<AppState>()(
           meals: state.meals.map(meal => meal.id === id ? stampEditedRow(sanitizeMealUpdate(meal, updated)) : meal),
         }));
         get().refreshStreak();
+        // P3-C4: flush so the save-time health check reads reality.
+        flushMainStorePersist();
       },
       deleteFoodFromMeal: (mealId, foodIndex) => {
         // FUNC-57: missing meal / invalid index — no-op (the old
@@ -3299,6 +3362,30 @@ export const useAppStore = create<AppState>()(
           if (!goals) return { macroGoals: null };
           const activityLevel = state.trainingProfile?.activityLevel;
           const stamped = stampMacroGoals(goals, source, state.profile, activityLevel);
+          // P3-K1 (Batch 15): minor / unknown-age profile with
+          // placeholder body stats — there is no honest maintenance
+          // figure to clamp to, so a calorie-target write is BLOCKED
+          // (stored goals untouched, read-back returns them) instead
+          // of passing through unclamped via the skip-stats path.
+          // Gram-only writes that keep the stored calorie target are
+          // not calorie-target writes and still land. The refusal is
+          // diagnostics-logged (N3), never silent; UI surfaces
+          // pre-check the same predicate to explain it honestly.
+          if (
+            calorieTargetWriteBlocked(state.profile) &&
+            (!state.macroGoals || stamped.calories !== state.macroGoals.calories)
+          ) {
+            stored = state.macroGoals;
+            return {
+              goalDiagnostics: appendGoalDiagnostic(state.goalDiagnostics, {
+                at: new Date().toISOString(),
+                kind: 'safety-clamp',
+                beforeKcal: stamped.calories,
+                afterKcal: state.macroGoals?.calories,
+                reason: 'needs-body-stats',
+              }),
+            };
+          }
           const enforced = enforceUnknownAgeMacroGoals(
             enforceMinorMacroGoals(stamped, state.profile, activityLevel),
             state.profile,
@@ -4728,7 +4815,9 @@ export const useAppStore = create<AppState>()(
         // and stays follower; the broadcast steps it down instantly
         // where BroadcastChannel is available.
         try {
-          getTabLeaderGuard()?.takeOver();
+          // P3-N2 opt-out: disk was just purged; the fresh slate
+          // in memory is the truth, rehydrating would resurrect.
+          getTabLeaderGuard()?.takeOver({ skipPromotionHandler: true });
         } catch {
           // The guard must never break the reset.
         }
@@ -4956,6 +5045,8 @@ export const useAppStore = create<AppState>()(
           heightSource: 'default',
           unit: 'kg',
           dietPreference: 'non_vegetarian',
+          // P3-P1: seeded, unanswered — safe suggestion pool.
+          dietPreferenceSource: 'default',
           createdAt: new Date().toISOString(),
           goals: [...DEFAULT_GOALS],
           userMode: 'beginner',
@@ -5250,6 +5341,13 @@ export const useAppStore = create<AppState>()(
                       data.profile.dietPreference === 'non_vegetarian' ||
                       data.profile.dietPreference === 'vegan'
                         ? data.profile.dietPreference
+                        : undefined,
+                    // P3-P1: diet provenance survives restore too —
+                    // a restored seeded default stays unanswered.
+                    dietPreferenceSource:
+                      data.profile.dietPreferenceSource === 'user' ||
+                      data.profile.dietPreferenceSource === 'default'
+                        ? data.profile.dietPreferenceSource
                         : undefined,
                     goals: Array.isArray(data.profile.goals)
                       ? data.profile.goals.filter(
@@ -5754,6 +5852,12 @@ export const useAppStore = create<AppState>()(
           // Disaster Recovery: If profile is missing or PRs/workouts are empty, check fallbacks
           if (typeof window !== 'undefined') {
             queueMicrotask(() => {
+              // P3-C1: disaster recovery restores a SUBSET (snapshot /
+              // legacy keys carry no water/XP/streak/schedule/
+              // check-ins/draft) — track whether it actually restored
+              // anything so the banner can say so honestly instead of
+              // the subset silently becoming "your data".
+              let disasterRecovered = false;
               try {
                 if (isLoggedOutLatchSet()) {
                   // Athlete explicitly logged out. Do not resurrect old profile session.
@@ -5776,6 +5880,7 @@ export const useAppStore = create<AppState>()(
                       // a stale snapshot cannot win newest-wins
                       // against the server on the next push.
                       state.importAllData(snapState, { preserveStamps: true });
+                      disasterRecovered = true;
                     }
                   }
                 }
@@ -5789,6 +5894,7 @@ export const useAppStore = create<AppState>()(
                       const parsedProfile = JSON.parse(rawProfile);
                       if (parsedProfile?.name) {
                         useAppStore.setState({ profile: parsedProfile });
+                        disasterRecovered = true;
                       }
                     } catch {
                       // Ignore malformed profile backup
@@ -5804,6 +5910,7 @@ export const useAppStore = create<AppState>()(
                       const parsedW = JSON.parse(rawW);
                       if (Array.isArray(parsedW) && parsedW.length > 0) {
                         useAppStore.setState({ workouts: parsedW });
+                        disasterRecovered = true;
                       }
                     } catch {
                       // Ignore malformed workouts backup
@@ -5819,6 +5926,7 @@ export const useAppStore = create<AppState>()(
                       const parsedPRs = JSON.parse(rawPRs);
                       if (Array.isArray(parsedPRs) && parsedPRs.length > 0) {
                         useAppStore.setState({ prs: parsedPRs });
+                        disasterRecovered = true;
                       }
                     } catch {
                       // Ignore malformed PRs backup
@@ -5834,6 +5942,7 @@ export const useAppStore = create<AppState>()(
                       const parsedMeals = JSON.parse(rawMeals);
                       if (Array.isArray(parsedMeals) && parsedMeals.length > 0) {
                         useAppStore.setState({ meals: parsedMeals });
+                        disasterRecovered = true;
                       }
                     } catch {
                       // Ignore malformed meals backup
@@ -5941,6 +6050,10 @@ export const useAppStore = create<AppState>()(
                 }
               } catch (recoveryErr) {
                 console.warn('Disaster recovery check error:', recoveryErr);
+              } finally {
+                if (disasterRecovered) {
+                  recordPersistHealthNotice('disaster-recovery');
+                }
               }
             });
           }
@@ -6109,6 +6222,19 @@ export function getSnapshotWriteFailed(): boolean {
  */
 export function getStorageWriteFailed(): boolean {
   return mainStoreWriteFailed || snapshotWriteFailed;
+}
+
+/**
+ * P3-C4: save-time persistence verdict for meal/workout saves —
+ * true when the MAIN blob write failed (quota) or is refused
+ * (future-version write block, P3-C1), i.e. this save will not
+ * survive a restart. Deliberately excludes the emergency-snapshot
+ * mirror: its failure alone does not lose the save, and warning
+ * "not saved" then would be its own dishonesty. Callers flush
+ * first (addMeal/addWorkout already do) so the flag is current.
+ */
+export function getPersistSaveFailed(): boolean {
+  return mainStoreWriteFailed || isMainStoreWriteBlocked();
 }
 
 /**
@@ -6287,4 +6413,21 @@ if (typeof window !== 'undefined') {
       // A broadcast must never break the app shell.
     }
   });
+}
+
+// P3-N2: follower→leader promotion (banner takeover, leader-exit
+// auto-promotion, stale-record claim) rehydrates from disk before
+// this tab can write — its in-memory state is stale and its first
+// edit/persist/sync-push used to overwrite the leader's newer
+// blob. The guard invokes this synchronously at promotion; the
+// rehydrate's storage read cancels any suppressed pending persist
+// write (debounced-persist getItem) in the same task. Optional
+// call: unit-test doubles for tab-leader may not provide the
+// registrar.
+try {
+  setTabPromotionHandler?.(() => {
+    void useAppStore.persist.rehydrate();
+  });
+} catch {
+  // The guard must never break the app shell.
 }

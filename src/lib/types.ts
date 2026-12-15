@@ -240,6 +240,16 @@ export interface UserProfile {
   goals?: AthleteGoal[];
   userMode?: UserMode;
   dietPreference?: DietPreference;
+  /** P3-P1 (Batch 15): diet provenance, mirroring bodyweightSource.
+   * 'default' = the onboarding/guest seed ('non_vegetarian') the user
+   * never chose — suggestion surfaces must treat it as UNANSWERED
+   * (safe pool, no meat/egg/fish/dairy) until the user picks a diet
+   * in FuelPrefsPrompt / DietPreferencePicker ('user'). Absent =
+   * legacy profile: a restrictive diet there could only have been
+   * chosen (the seed is non_vegetarian), so it counts as answered;
+   * a legacy 'non_vegetarian' is indistinguishable from the seed
+   * and counts as unanswered. Local-only, like dateOfBirth. */
+  dietPreferenceSource?: 'user' | 'default';
   /** Small compressed profile photo (dataURL, ~256px). */
   avatar?: string;
 }

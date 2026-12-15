@@ -5,6 +5,7 @@ import { useModalA11y } from '@/lib/use-modal-a11y';
 import { X, Mail, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
 import { syncEngine } from '@/lib/supabase/sync';
 import { useTranslation } from '@/lib/i18n';
+import { writeSignInIntent } from '@/lib/auth-callback';
 
 interface ForgotPasswordModalProps {
   isOpen: boolean;
@@ -36,6 +37,9 @@ export default function ForgotPasswordModal({
     }
 
     setLoading(true);
+    // P3-H1: the recovery-link callback is honoured only with a
+    // fresh sign-in intent recorded at flow start.
+    writeSignInIntent();
     const res = await syncEngine.resetPasswordForEmail(email.trim());
     setLoading(false);
 

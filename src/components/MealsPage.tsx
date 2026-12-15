@@ -6,6 +6,7 @@ import { tabListKeyDown } from '@/lib/tab-keyboard';
 import { getAiAuthHeaders } from '@/lib/ai-client-auth';
 import { ensureDeleteWillPersist } from '@/lib/delete-persist-guard';
 import { useStore } from '@/lib/store';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
 import { getCurrentLanguage, useTranslation } from '@/lib/i18n';
 import type { StringKey } from '@/lib/i18n/en';
 import { renderLocalizedSentence } from '@/lib/coach-i18n';
@@ -28,6 +29,7 @@ import {
 } from '@/lib/macros';
 import { effectiveMacroGoals, dayScaledGoals, macroSplitPercentages, fallbackMacroGoals, fallbackProteinTargetG, missingTargetInputs } from '@/lib/effective-goals';
 import TargetEstimateNote from '@/components/TargetEstimateNote';
+import AiNoticeBanner from '@/components/AiNoticeBanner';
 import { hasRealBodyStats } from '@/lib/body-stats';
 import {
   Plus,
@@ -60,7 +62,7 @@ import {
   Calendar,
   Flag,
 } from 'lucide-react';
-import { MealEntry, FoodItem, MacroGoals, FavoriteFood, AthleteGoal, ATHLETE_GOAL_CONFIGS, DietPreference, OilLevelId, MealDayKind, DEFAULT_GOALS, resolvePrimaryGoal } from '@/lib/types';
+import { MealEntry, FoodItem, MacroGoals, FavoriteFood, AthleteGoal, ATHLETE_GOAL_CONFIGS, OilLevelId, MealDayKind, DEFAULT_GOALS, resolvePrimaryGoal } from '@/lib/types';
 import { resolveIndianMeta } from '@/lib/indian-foods';
 import { OIL_LEVELS, OIL_LEVEL_LABEL_KEYS, defaultOilForFood, withOilLevel } from '@/lib/oil-adjust';
 import { searchFoods, type FoodSearchResult } from '@/lib/food-search';
@@ -72,6 +74,7 @@ import {
   getDayKindTargets,
   isHintDismissed,
   dismissHint,
+  resolveDietForSuggestions,
 } from '@/lib/nutrition-coach';
 import { CollapsibleDetails } from '@/components/ui/CollapsibleDetails';
 import DietPreferencePicker from '@/components/DietPreferencePicker';
@@ -101,7 +104,7 @@ import { DEFAULT_BODYWEIGHT_KG } from '@/lib/defaults';
 import { safeRandomId, getLocalTodayStr, formatLocalDate, round1, formatWater, formatNumber, formatCalories, formatDateShort, formatDate } from '@/lib/formatters';
 import { goalSource } from '@/lib/macro-goal-state';
 import { macroGuardrailWarnings } from '@/lib/macro-guardrails';
-import { hasKnownAge } from '@/lib/minor-targets';
+import { calorieTargetWriteBlocked, hasKnownAge } from '@/lib/minor-targets';
 import { useToday } from '@/lib/use-today';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -241,7 +244,9 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
     profile?.goals && profile.goals.length > 0 ? profile.goals : goals
   );
   const goalConfig = ATHLETE_GOAL_CONFIGS[primaryGoal] || ATHLETE_GOAL_CONFIGS.build_muscle;
-  const dietPreference: DietPreference = profile?.dietPreference || 'non_vegetarian';
+  // P3-P1: an unanswered (seeded) diet is 'unknown' for suggestions —
+  // safe pool only, never chicken/eggs/fish by default.
+  const dietPreference = resolveDietForSuggestions(profile);
 
   // ── Modal visibility ──────────────────────────────────────────────────────
   const [isModalOpen,          setIsModalOpen]          = useState(false);
@@ -731,6 +736,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
       };
       addMeal(newMeal);
       toast.success(t('toast.scannedLogged', { name: scannedItem.name, kcal: scannedItem.calories }), t('toast.titleScannedLogged'));
+      warnIfSaveNotPersisted(toast, t); // P3-C4
     }
     return true;
   };
@@ -948,6 +954,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
     addMeal(newMeal);
     const mMacros = calculateMealMacros(scaledFoods);
     toast.success(t('toast.mealLoggedFav', { name: newMeal.name, kcal: Math.round(mMacros.calories), protein: Math.round(mMacros.proteinG) }), t('toast.titleMealAdded'));
+    warnIfSaveNotPersisted(toast, t); // P3-C4
   };
 
   const handlePinMealFoods = (meal: MealEntry) => {
@@ -1055,6 +1062,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
         t('toast.mealUpdated', { name: finalMealName, kcal: Math.round(mergedMacros.calories), protein: Math.round(mergedMacros.proteinG), tilde: tildeForFoods(mergedFoods) }),
         t('toast.titleMealLogged')
       );
+      warnIfSaveNotPersisted(toast, t); // P3-C4
       resetBuilderForm();
       setIsModalOpen(false);
       return;
@@ -1065,6 +1073,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
       t('toast.mealAdded', { name: finalMealName, kcal: Math.round(mealMacros.calories), protein: Math.round(mealMacros.proteinG), tilde: tildeForFoods(cleanedFoods) }),
       t('toast.titleMealLogged')
     );
+    warnIfSaveNotPersisted(toast, t); // P3-C4
     resetBuilderForm();
     setIsModalOpen(false);
   };
@@ -1174,6 +1183,19 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
       return;
     }
 
+    // P3-K1: minor / unknown-age + placeholder stats — no honest
+    // maintenance band exists, so a new calorie target cannot save
+    // until real weight/height exist (store setter enforces the same
+    // block; this pre-check explains it instead of a false success).
+    // Keeping the stored calorie target (gram-only edit) still saves.
+    if (
+      calorieTargetWriteBlocked(profile) &&
+      (!macroGoals || Math.round(cal) !== macroGoals.calories)
+    ) {
+      toast.error(t('goals.blockedNeedsBodyStats'), t('toast.titleUnsafeTarget'));
+      return;
+    }
+
     const targetFat = !isNaN(fat) && fat > 0 ? Math.round(fat) : Math.round((cal * 0.25) / 9);
     // The typed calorie target is authoritative. Carbs are the filler macro:
     // if the numbers don't add up, carbs absorb the difference (disclosed below),
@@ -1237,6 +1259,13 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
 
   const handleResetRecommendedGoals = () => {
     if (!profile?.bodyweightKg) return;
+    // P3-K1: same block as the manual editor — a recommended reset
+    // derived from placeholder stats must not land for a minor /
+    // unknown-age profile.
+    if (calorieTargetWriteBlocked(profile)) {
+      toast.error(t('goals.blockedNeedsBodyStats'), t('toast.titleUnsafeTarget'));
+      return;
+    }
     const rec = calculateRecommendedMacroGoals(
       profile.bodyweightKg,
       primaryGoal,
@@ -1372,6 +1401,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
             : t('toast.mealLoggedQuickMany', { count: data.foods.length, source: sourceBadge, kcal: data.totalCalories || 0, protein: data.totalProteinG || 0, tilde: tildeForFoods(data.foods) }),
           t('toast.titleMealLogged')
         );
+        warnIfSaveNotPersisted(toast, t); // P3-C4
         return;
       }
       throw new Error('No foods returned from server');
@@ -1415,6 +1445,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
               : t('toast.mealLoggedOfflineMany', { count: offlineFoods.length, kcal: totals.calories, protein: totals.proteinG, tilde: tildeForFoods(offlineFoods) }),
             t('toast.titleMealLoggedOffline')
           );
+          warnIfSaveNotPersisted(toast, t); // P3-C4
           return;
         }
       } catch (offlineErr) {
@@ -2033,7 +2064,8 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                       eggitarian: 'settings.dietEggetarian',
                       non_vegetarian: 'settings.dietNonVegetarian',
                       vegan: 'settings.dietVegan',
-                    } as Record<string, StringKey>)[profile?.dietPreference || 'non_vegetarian'])}
+                      unknown: 'settings.dietNotSet',
+                    } as Record<string, StringKey>)[dietPreference])}
                   </span>
                 </div>
               </div>
@@ -2158,6 +2190,9 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
               <span>{t('meals.addManually')}</span>
             </button>
           </div>
+
+          {/* P3-G2: first-use AI disclosure for meal-text parsing */}
+          <AiNoticeBanner feature="meal-text" />
 
           {/* Natural Language Meal Logger Input */}
           <form onSubmit={handleNaturalLogSubmit} className="relative flex items-center">

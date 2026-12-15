@@ -909,7 +909,7 @@ export default function BarcodeScannerModal({
                           className="inline-flex items-center gap-1 text-xs font-semibold text-text-muted hover:text-danger transition-colors"
                         >
                           <Flag className="w-3 h-3" />
-                          <span>Report this AI extraction</span>
+                          <span>{t('common.reportAiExtraction')}</span>
                         </button>
                       )}
                     </div>

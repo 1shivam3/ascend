@@ -25,6 +25,7 @@ import {
   Flag,
 } from 'lucide-react';
 import ReportAIModal from '@/components/ReportAIModal';
+import AiNoticeBanner from '@/components/AiNoticeBanner';
 import { useToast } from './ui/Toast';
 import PermissionHelp from './ui/PermissionHelp';
 import { useTranslation } from '@/lib/i18n';
@@ -417,6 +418,10 @@ export default function VoiceWorkoutLoggerModal({
             </button>
           </div>
         </div>
+
+        {/* P3-G2: first-use disclosure — audio to speech service,
+            transcript to AI chain (P3-G1 truth) */}
+        <AiNoticeBanner feature="voice-logger" />
 
         {!supported ? (
           <div className="py-4 space-y-2 text-text-muted">

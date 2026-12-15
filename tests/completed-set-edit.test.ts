@@ -188,7 +188,8 @@ describe('planPRChangesAfterSetEdit — the honest PR bookkeeping', () => {
       reps: 5,
       oneRepMax: 116.7,
       date: '2026-11-02',
-      notes: 'All-Time 1RM PR',
+      // P3-A2: 100×5 is an estimated 1RM and the record says so.
+      notes: 'Estimated 1RM PR',
       prType: '1rm',
     });
   });

@@ -271,6 +271,11 @@ function seedStore(persona: PersonaDef): void {
       id: `sim-${persona.id}`,
       name: `Sim ${persona.id}`,
       gender: 'male',
+      // P3-K1: personas are adult lifters — say so explicitly, else the
+      // unknown-age placeholder-stat calorie block (correctly) engages
+      // and changes coach dynamics the sim is not about.
+      age: 30,
+      heightCm: 175,
       bodyweightKg: persona.bodyweightKg,
       bodyweightLbs: Math.round(persona.bodyweightKg * 2.20462),
       unit: 'kg',

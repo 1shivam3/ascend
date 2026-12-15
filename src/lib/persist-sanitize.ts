@@ -300,6 +300,61 @@ function sanitizeTargetNumerics(
 }
 
 /**
+ * P3-C2: food numerics were shape-only here, so a crafted backup
+ * carrying a 1e9-kcal meal (or 1e9 g protein) survived import and
+ * rehydrate and poisoned every macro surface + sync. Caps mirror
+ * the update boundary (update-sanitize sanitizeFoodItem:
+ * 10,000 kcal, 2,000 g per macro, quantity 100,000) — mirrored
+ * locally, this module stays dependency-free. Required numerics
+ * clamp (junk reads as 0, like the update boundary); optional
+ * numerics that are junk are removed rather than fabricated.
+ * Valid values pass through by reference.
+ */
+const MAX_FOOD_CALORIES_SANITIZED = 10000;
+const MAX_FOOD_MACRO_G_SANITIZED = 2000;
+const MAX_FOOD_QUANTITY_SANITIZED = 100000;
+
+function clampFoodField(value: unknown, max: number): number {
+  const n = numericField(value);
+  if (n === null) return 0;
+  return Math.min(max, Math.max(0, n));
+}
+
+function sanitizeFoodNumerics(
+  food: Record<string, unknown>,
+): { food: Record<string, unknown>; repaired: boolean } {
+  let out: Record<string, unknown> | null = null;
+  const ensure = () => (out ??= { ...food });
+  const required: Array<[string, number]> = [
+    ['calories', MAX_FOOD_CALORIES_SANITIZED],
+    ['proteinG', MAX_FOOD_MACRO_G_SANITIZED],
+    ['carbsG', MAX_FOOD_MACRO_G_SANITIZED],
+    ['fatG', MAX_FOOD_MACRO_G_SANITIZED],
+  ];
+  for (const [key, max] of required) {
+    const clean = clampFoodField(food[key], max);
+    if (clean !== food[key]) ensure()[key] = clean;
+  }
+  const optional: Array<[string, number]> = [
+    ['quantity', MAX_FOOD_QUANTITY_SANITIZED],
+    ['defaultQuantity', MAX_FOOD_QUANTITY_SANITIZED],
+    ['sugarG', MAX_FOOD_MACRO_G_SANITIZED],
+    ['fiberG', MAX_FOOD_MACRO_G_SANITIZED],
+    ['servingGrams', MAX_FOOD_QUANTITY_SANITIZED],
+    ['oilAssumedTsp', 100],
+  ];
+  for (const [key, max] of optional) {
+    if (!(key in food) || food[key] === undefined) continue;
+    if (numericField(food[key]) === null) delete ensure()[key];
+    else {
+      const clean = clampFoodField(food[key], max);
+      if (clean !== food[key]) ensure()[key] = clean;
+    }
+  }
+  return out ? { food: out, repaired: true } : { food, repaired: false };
+}
+
+/**
  * Repair one exercise-list-bearing row (workout / plan / draft):
  * exercises must be an array of objects, each with a sets array of
  * objects whose numerics are in range (P2-Z1). Returns the row
@@ -400,12 +455,31 @@ export function sanitizeStateSlices(input: Record<string, unknown>): SanitizeRes
           repair(key, 1);
           return { ...meal, foods: [] };
         }
-        const foods = meal.foods.filter((f) => {
-          if (isPlainObject(f)) return true;
-          drop(key, 1);
-          return false;
+        let foodsChanged = false;
+        const foods = meal.foods.flatMap((f) => {
+          if (!isPlainObject(f)) {
+            drop(key, 1);
+            foodsChanged = true;
+            return [];
+          }
+          // P3-C2: clamp food numerics at the untrusted boundary.
+          const cleaned = sanitizeFoodNumerics(f);
+          if (cleaned.repaired) {
+            repair(key, 1);
+            foodsChanged = true;
+          }
+          return [cleaned.food];
         });
-        return foods.length === meal.foods.length ? meal : { ...meal, foods };
+        return foodsChanged ? { ...meal, foods } : meal;
+      });
+    }
+    if (key === 'favoriteFoods' || key === 'customFoods') {
+      // P3-C2: pinned/custom foods carry the same numerics and feed
+      // one-tap meal logging — same caps, same boundary.
+      rows = rows.map((row) => {
+        const cleaned = sanitizeFoodNumerics(row);
+        if (cleaned.repaired) repair(key, 1);
+        return cleaned.food;
       });
     }
     if (key === 'workouts' || key === 'plannedWorkouts') {
@@ -615,6 +689,75 @@ export function sanitizeReportTotal(report: SanitizeReport): number {
 }
 
 /**
+ * P3-C1: persist-health notices. The future-version write block and
+ * the corrupt-blob quarantine used to be console.warn-only: a
+ * downgraded user edited all session behind success toasts and lost
+ * everything on restart, never told. These adapters (and store.ts
+ * disaster recovery) now record a notice here; PersistHealthBanner
+ * renders it honestly with the remedy. Session-scoped by design —
+ * the underlying condition re-detects on every boot, so a notice
+ * that matters comes back until it is actually fixed. Write-block
+ * notices are not dismissible in the UI while the block stands.
+ */
+export type PersistHealthNoticeKind =
+  | 'write-blocked'
+  | 'corrupt-quarantine'
+  | 'disaster-recovery';
+
+export interface PersistHealthNotice {
+  kind: PersistHealthNoticeKind;
+  /** Storage key the notice is about ('' for disaster recovery). */
+  name: string;
+}
+
+const persistHealthNotices = new Map<string, PersistHealthNotice>();
+const persistHealthListeners = new Set<() => void>();
+
+function emitPersistHealth() {
+  persistHealthListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // A listener must never break persistence.
+    }
+  });
+}
+
+export function recordPersistHealthNotice(
+  kind: PersistHealthNoticeKind,
+  name = '',
+): void {
+  const id = `${kind}:${name}`;
+  if (persistHealthNotices.has(id)) return;
+  persistHealthNotices.set(id, { kind, name });
+  emitPersistHealth();
+}
+
+export function clearPersistHealthNotice(
+  kind: PersistHealthNoticeKind,
+  name = '',
+): void {
+  if (persistHealthNotices.delete(`${kind}:${name}`)) emitPersistHealth();
+}
+
+export function getPersistHealthNotices(): PersistHealthNotice[] {
+  return [...persistHealthNotices.values()];
+}
+
+export function subscribePersistHealthNotices(fn: () => void): () => void {
+  persistHealthListeners.add(fn);
+  return () => {
+    persistHealthListeners.delete(fn);
+  };
+}
+
+/** Test-only reset so notice state never leaks between cases. */
+export function resetPersistHealthNoticesForTests(): void {
+  persistHealthNotices.clear();
+  emitPersistHealth();
+}
+
+/**
  * Corrupt-blob quarantine (FUNC-3). A persisted blob that is not
  * parseable JSON — or parses to something that is not a zustand
  * persist envelope ({ state, version }) — used to take the whole
@@ -691,6 +834,9 @@ export function withCorruptBlobQuarantine<T extends {
         if (value === null || value === undefined) return null;
         if (isValidPersistEnvelope(value)) return value;
         const quarantinedTo = quarantineCorruptBlob(name, value);
+        // P3-C1: surface it — recovery from defaults/subset must
+        // never be silent.
+        recordPersistHealthNotice('corrupt-quarantine', name);
         if (typeof console !== 'undefined') {
           console.warn(
             `[ascend] Corrupt persisted blob for "${name}" quarantined` +
@@ -770,6 +916,9 @@ export function withPersistVersionGuard<T extends {
     if (verdict.kind === 'missing-version') return verdict.normalizedRaw;
     if (verdict.kind === 'future') {
       blocked.add(name);
+      // P3-C1: the write block must be visible in the UI, not just
+      // the console — edits this session will not be saved.
+      recordPersistHealthNotice('write-blocked', name);
       // Verbatim backup, refreshed only when the blob changed —
       // the main key itself is already preserved by the write
       // block, this copy survives even a later purge of the key.
@@ -806,6 +955,7 @@ export function withPersistVersionGuard<T extends {
     },
     removeItem: (name: string) => {
       blocked.delete(name);
+      clearPersistHealthNotice('write-blocked', name);
       return storage.removeItem(name);
     },
   };

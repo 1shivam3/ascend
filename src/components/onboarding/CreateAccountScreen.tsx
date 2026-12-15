@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/Toast';
 import SocialAuthButtons from './SocialAuthButtons';
 import { useTranslation } from '@/lib/i18n';
 import { validateAuthField, type AuthFormField } from '@/lib/auth-flow';
+import { writeSignInIntent } from '@/lib/auth-callback';
 
 interface CreateAccountScreenProps {
   onBack: () => void;
@@ -62,6 +63,8 @@ export default function CreateAccountScreen({
 
     setLoading(true);
     try {
+      // P3-H1: email-confirmation callback needs a fresh intent.
+      writeSignInIntent();
       const res = await syncEngine.signUpWithPassword(trimmedEmail, password, trimmedName);
       setLoading(false);
 

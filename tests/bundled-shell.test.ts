@@ -104,7 +104,7 @@ describe('exportFile branching (AND-8)', () => {
 });
 
 describe('parseAuthCallbackUrl (AND-5)', () => {
-  it('parses PKCE code, implicit tokens, errors; ignores other URLs', async () => {
+  it('parses PKCE code, rejects implicit tokens (P3-H1), errors; ignores other URLs', async () => {
     const { parseAuthCallbackUrl, NATIVE_AUTH_REDIRECT } = await import(
       '../src/lib/native-auth'
     );
@@ -116,7 +116,8 @@ describe('parseAuthCallbackUrl (AND-5)', () => {
       parseAuthCallbackUrl(
         `${NATIVE_AUTH_REDIRECT}#access_token=AT&refresh_token=RT&expires_in=3600`,
       ),
-    ).toEqual({ kind: 'tokens', accessToken: 'AT', refreshToken: 'RT' });
+    // P3-H1 (Batch 15): implicit tokens are refused, never setSession'd.
+    ).toEqual({ kind: 'error', error: 'implicit_tokens_rejected' });
     expect(
       parseAuthCallbackUrl(`${NATIVE_AUTH_REDIRECT}?error=access_denied`),
     ).toEqual({ kind: 'error', error: 'access_denied' });
