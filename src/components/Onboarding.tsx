@@ -1,16 +1,25 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { useStore } from '@/lib/store';
-import { clearLoggedOutLatch, isLoggedOutLatchSet } from '@/lib/logged-out-latch';
+import { useStore, getLastImportPhotosPersistFailed } from '@/lib/store';
+import ConfirmationModal from '@/components/ConfirmationModal';
+import { useShallow } from 'zustand/react/shallow';
+import { isLoggedOutLatchSet } from '@/lib/logged-out-latch';
+import {
+  stageOnboardingCommit,
+  applyOnboardingCommit,
+  onboardingPlanOfferMacroGoals,
+  type OnboardingStagedCommit,
+} from '@/lib/onboarding-staging';
 import type { AuthUser } from '@/lib/supabase/sync';
-import { AthleteGoal, Gender, Unit, UserMode, DietPreference, AITrainingProfile, ATHLETE_GOAL_CONFIGS, resolvePrimaryGoal, MAX_ATHLETE_NAME_LENGTH } from '@/lib/types';
+import { AthleteGoal, Gender, Unit, UserMode, DietPreference, AITrainingProfile, ATHLETE_GOAL_CONFIGS, resolvePrimaryGoal, knownAthleteGoals, MAX_ATHLETE_NAME_LENGTH } from '@/lib/types';
 import { useAppNavigation } from '@/lib/navigation';
 import { safeRandomId, getLocalTodayStr, sanitizeAthleteName, formatNumber } from '@/lib/formatters';
-import { getOrCreateGuestId } from '@/lib/storage';
+import { getOrCreateGuestId, summarizeBackupForRestore, MAX_BACKUP_IMPORT_BYTES, type BackupRestoreSummary } from '@/lib/storage';
 import { estimateSessionMinutes } from '@/lib/workout-engine';
 import { canContinueFromGoalStep } from '@/lib/onboarding';
 import { calculateAgeFromDob } from '@/lib/age';
+import { resolveDietForSuggestions } from '@/lib/nutrition-coach';
 import { useTranslation } from '@/lib/i18n';
 import { useToast } from '@/components/ui/Toast';
 import { Loader2 } from 'lucide-react';
@@ -94,7 +103,7 @@ export default function Onboarding() {
   // effect reads toast through this ref instead.
   const toastRef = useRef(toast);
   toastRef.current = toast;
-  const { navigate } = useAppNavigation();
+  const { navigate, registerBackHandler } = useAppNavigation();
   const [currentScreen, setCurrentScreen] = useState<OnboardingScreenId>('splash');
 
   // §25: persist the resume point as the flow advances (scope
@@ -107,6 +116,37 @@ export default function Onboarding() {
     } catch {}
   }, [currentScreen]);
   const [authOrigin, setAuthOrigin] = useState<'welcome' | 'create_account'>('welcome');
+
+  // UX-1: hardware/browser back walks the onboarding steps backwards
+  // (same targets as each screen's onBack). Splash/welcome return
+  // false so the root double-back-exit behaviour applies there.
+  useEffect(() => {
+    return registerBackHandler(() => {
+      switch (currentScreen) {
+        case 'create_account':
+        case 'login':
+          setCurrentScreen('welcome');
+          return true;
+        case 'goals':
+          setCurrentScreen(authOrigin === 'create_account' ? 'create_account' : 'welcome');
+          return true;
+        case 'details':
+          setCurrentScreen('goals');
+          return true;
+        case 'plan_offer':
+          setCurrentScreen('details');
+          return true;
+        case 'summary':
+          // FUNC-56: summary is only reached after the offer was
+          // answered (Accept/Decline null it) or skipped (existing
+          // plans) — backing into plan_offer showed an empty offer.
+          setCurrentScreen('details');
+          return true;
+        default:
+          return false;
+      }
+    }, 100);
+  }, [currentScreen, authOrigin, registerBackHandler]);
 
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [isRestoringAccount, setIsRestoringAccount] = useState(false);
@@ -180,11 +220,29 @@ export default function Onboarding() {
   // user answers the offer makes the offer screen unreachable. The pending
   // profile (and any accepted plans) are applied by applyPendingProfile,
   // which runs on the summary screen's Continue/Edit.
-  const [pendingProfile, setPendingProfile] = useState<any | null>(null);
+  //
+  // FUNC-23: the profile is not the only staged write. Goals, user
+  // mode, the training profile, and the recommended macro goals used
+  // to be committed to the persisted store in handleFinishCalibration
+  // while the profile stayed staged — abandoning at the plan offer or
+  // summary left them persisted with profile === null, and on retry
+  // the stale macroGoals blocked recalculation. They now stage with
+  // the profile in ONE commit object (lib/onboarding-staging) and
+  // land together at final apply, profile before macro goals so
+  // the minor clamp sees it. Abandoning before
+  // then persists nothing goal-related; a retry recomputes fresh.
+  const [pendingCommit, setPendingCommit] = useState<OnboardingStagedCommit | null>(null);
+  const pendingProfile = pendingCommit?.profile ?? null;
   const [savedFirstName, setSavedFirstName] = useState('');
 
   // Local device snapshot detection
   const [backupSnapshot, setBackupSnapshot] = useState<any>(null);
+  // REL-11: restore awaiting overwrite confirmation (file or snapshot).
+  const [pendingRestore, setPendingRestore] = useState<{
+    kind: 'file' | 'snapshot';
+    text?: string;
+    summary: BackupRestoreSummary;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const {
@@ -198,10 +256,28 @@ export default function Onboarding() {
     setWeeklySchedule,
     setMacroGoals,
     setCreatineConfig,
-  } = useStore();
-  const currentMacroGoals = useStore((s) => s.macroGoals);
-  const profile = useStore((s) => s.profile);
-  const trainingProfile = useStore((s) => s.trainingProfile);
+    macroGoals: currentMacroGoals,
+    profile,
+    trainingProfile,
+  } = useStore(
+    // PERF-10: selector + shallow compare — no re-render on
+    // unrelated store writes.
+    useShallow((s) => ({
+      setProfile: s.setProfile,
+      setGoals: s.setGoals,
+      setUserMode: s.setUserMode,
+      setTrainingProfile: s.setTrainingProfile,
+      addBodyMetric: s.addBodyMetric,
+      importAllData: s.importAllData,
+      setPlannedWorkouts: s.setPlannedWorkouts,
+      setWeeklySchedule: s.setWeeklySchedule,
+      setMacroGoals: s.setMacroGoals,
+      setCreatineConfig: s.setCreatineConfig,
+      macroGoals: s.macroGoals,
+      profile: s.profile,
+      trainingProfile: s.trainingProfile,
+    })),
+  );
 
   // Detect Google auth session or local snapshots on-demand
   useEffect(() => {
@@ -215,6 +291,13 @@ export default function Onboarding() {
       // steps land on details-lite instead of a dead screen.
       if (screenParam === 'experience' || screenParam === 'schedule') {
         setCurrentScreen('details');
+      } else if (screenParam === 'summary' || screenParam === 'plan_offer') {
+        // FUNC-56: summary/plan_offer render a STAGED commit that only
+        // exists mid-flow. Deep-linking straight there showed default
+        // values, Continue applied nothing, and the profile gate
+        // bounced back into onboarding at the same URL — a loop.
+        // Land on goals, where a real flow can start.
+        setCurrentScreen('goals');
       } else if ((ONBOARDING_SCREENS as readonly string[]).includes(screenParam)) {
         setCurrentScreen(screenParam as OnboardingScreenId);
       }
@@ -258,9 +341,23 @@ export default function Onboarding() {
       } catch {}
     }
 
+    // FUNC-56: the restore subscription's unsubscribe used to be
+    // returned from inside the import().then() — the effect itself
+    // returned undefined, so it never ran and later sync events could
+    // yank the flow back to 'goals'. Track it (plus a cancelled flag
+    // for unmount-before-import) and clean up for real below.
+    let restoreCancelled = false;
+    let restoreUnsub: (() => void) | undefined;
+
     if (hasAuthCallback || hasExistingSession) {
       setIsRestoringAccount(true);
-      import('@/lib/supabase/sync').then(({ syncEngine }) => {
+      // FUNC-43: retry the dynamic import once (chunk-load flakes
+      // are transient) before the catch below gives up.
+      const loadSyncEngine = () => import('@/lib/supabase/sync');
+      loadSyncEngine()
+        .catch(() => loadSyncEngine())
+        .then(({ syncEngine }) => {
+        if (restoreCancelled) return;
         syncEngine.init();
         const currentUser = syncEngine.getCurrentUser();
         if (currentUser && !currentUser.isAnonymous) {
@@ -279,7 +376,9 @@ export default function Onboarding() {
           }
         }
 
+        let terminal = false;
         const unsub = syncEngine.subscribe((status, _l, error, user) => {
+          if (terminal) return;
           if (user && !user.isAnonymous) {
             setAuthUser(user);
             if (user.name) {
@@ -293,16 +392,19 @@ export default function Onboarding() {
           if (
             useStore.getState().profile
           ) {
+            terminal = true;
             setIsRestoringAccount(false);
             return;
           }
 
           if (status === 'synced') {
+            terminal = true;
             setIsRestoringAccount(false);
             if (!useStore.getState().profile) {
               setCurrentScreen('goals');
             }
           } else if (status === 'error') {
+            terminal = true;
             setIsRestoringAccount(false);
             if (error) {
               toastRef.current.error(error, t('toast.titleSyncError'));
@@ -312,12 +414,31 @@ export default function Onboarding() {
             }
           }
         });
-        return unsub;
+        // subscribe() fires immediately: a terminal first callback
+        // means there is nothing left to listen for.
+        if (terminal) {
+          unsub();
+        } else {
+          restoreUnsub = unsub;
+        }
+      }).catch(() => {
+        // FUNC-56: a failed sync-module import used to leave the
+        // "restoring" spinner up forever (unhandled rejection).
+        if (restoreCancelled) return;
+        setIsRestoringAccount(false);
+        toastRef.current.error(t('auth.googleSignInIncomplete'), t('auth.signInError'));
+        if (!useStore.getState().profile) {
+          setCurrentScreen('welcome');
+        }
       });
     }
     // Mount-only by design (O1): re-running this restore on any later
     // render resets the flow to 'goals' — see toastRef above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      restoreCancelled = true;
+      restoreUnsub?.();
+    };
   }, []);
 
   // Check for previous device snapshot
@@ -393,8 +514,26 @@ export default function Onboarding() {
       return;
     }
 
+    // FUNC-56: the async body below (dynamic imports, plan generation)
+    // can throw — without try/finally the details screen stayed in its
+    // loading state forever with no error shown.
     setIsFinishing(true);
+    try {
+      await finishCalibration(details);
+    } catch {
+      toast.error(t('toast.onboardingFinishFailed'), t('toast.titleOnboardingError'));
+    } finally {
+      setIsFinishing(false);
+    }
+  };
 
+  const finishCalibration = async (details: {
+    name: string;
+    gender: Gender;
+    dateOfBirth: string;
+    limitations: string[];
+    bodyStats: { bodyweightKg: number; heightCm: number; unit: Unit } | null;
+  }) => {
     // Simplified onboarding: only name/gender/DOB/injury — and, since
     // Task 1.1, weight/height — are asked upfront. Age is calculated
     // from DOB (the details screen already validated 13–120); diet
@@ -422,8 +561,10 @@ export default function Onboarding() {
         : weight;
 
     const finalGoals = [...selectedGoals];
-    // Diet is deferred to the first Fuel visit; the state default
-    // (non_vegetarian) applies until the user answers there.
+    // Diet is deferred to the first Fuel visit (FuelPrefsPrompt asks
+    // it there). P3-P1: the seeded default is provenance 'default' —
+    // unanswered — so suggestions use the safe pool until the user
+    // picks, never chicken-by-default.
     const chosenDiet = dietPreference;
     const profileData = {
       id: authUser?.id || getOrCreateGuestId(),
@@ -440,19 +581,20 @@ export default function Onboarding() {
       dateOfBirth: details.dateOfBirth,
       unit: effUnit,
       dietPreference: chosenDiet,
+      dietPreferenceSource: 'default' as const,
       createdAt: new Date().toISOString(),
       goals: finalGoals,
       userMode: experienceLevel,
     };
 
     // NOTE: setProfile is intentionally NOT called here yet. On the plan-offer
-    // path the profile is staged in pendingProfile and applied on the summary
+    // path the profile is staged in pendingCommit and applied on the summary
     // screen's Continue/Edit buttons — calling setProfile now would unmount
     // Onboarding via the page.tsx gate and the offer screen would never render.
     // (Live-fix L1: Accept/Decline used to apply it too, which unmounted
     // Onboarding before the summary could paint — same gate, same fix.)
-    setGoals(finalGoals);
-    setUserMode(experienceLevel);
+    // FUNC-23: goals/userMode stage with it (below) instead of being
+    // committed here — an abandoned flow must persist nothing.
 
     const [
       { getGoalAdaptiveSplitTemplates, prepareGeneratedPlans },
@@ -519,7 +661,9 @@ export default function Onboarding() {
       generatedSplit = generatedSplit.map((plan) => ({ ...plan, createdAt: generatedAt }));
     }
 
-    setTrainingProfile({
+    // FUNC-23: staged, not committed — see pendingCommit above. The
+    // summary and the details back-nav read this staged copy.
+    const pendingTrainingProfile = {
       goal: primaryGoal,
       experience: experienceLevel,
       daysPerWeek: daysPerWeek,
@@ -531,8 +675,8 @@ export default function Onboarding() {
       // silently re-prescribed exercises the user had flagged as painful.
       dislikedExercises: priorExclusions,
       injuriesOrLimitations: allLimitations,
-      coachingStyle: 'balanced',
-    });
+      coachingStyle: 'balanced' as const,
+    };
 
     // Preserve the athlete's existing plans/targets when re-onboarding after
     // a logout — only offer generated ones for a truly fresh profile.
@@ -551,46 +695,59 @@ export default function Onboarding() {
     // unset — every surface then shows the "set your weight" prompt
     // (and Fuel's first-visit prompt offers the second chance) instead
     // of a number computed from placeholders.
-    if (!existingGoals && details.bodyStats) {
-      setMacroGoals(
-        calculateRecommendedMacroGoals(
-          bodyweightKg,
-          primaryGoal,
-          details.gender,
-          effHeightCm,
-          age,
-          activityChoice
-        ),
-        'recommended'
-      );
-    }
+    // FUNC-23: the calculated target is STAGED with the profile, not
+    // written here. Writing it now ran setMacroGoals' minor clamp
+    // against the still-null stored profile (no clamp — the plan
+    // offer displayed a minor's unclamped target) and persisted it
+    // even if the flow was abandoned, after which the existingGoals
+    // check above blocked recalculation on retry. Staged, an
+    // abandoned attempt leaves existingGoals untouched, so a retry
+    // recomputes from the fresh inputs. A pre-existing target is
+    // still preserved: pendingMacroGoals stays null and apply writes
+    // nothing over it.
+    const pendingMacroGoals =
+      !existingGoals && details.bodyStats
+        ? calculateRecommendedMacroGoals(
+            bodyweightKg,
+            primaryGoal,
+            details.gender,
+            effHeightCm,
+            age,
+            activityChoice
+          )
+        : null;
 
     // Baseline bodyweight is written exactly once, with the stable id
-    // `initial_bw_<profileId>`, by setProfile's backfill above. Do NOT add a
-    // second entry here (previously caused duplicate log entries).
+    // `initial_bw_<profileId>`, by setProfile's backfill at apply time.
+    // Do NOT add a second entry here (previously caused duplicate log
+    // entries). The logged-out latch likewise clears inside
+    // setProfile at apply time — clearing it here (the old code) was
+    // one more persisted side effect of a flow the user might abandon.
 
-    if (typeof window !== 'undefined') {
-      try {
-        clearLoggedOutLatch();
-      } catch {}
-    }
+    // Stage the WHOLE commit — profile, goals, mode, training
+    // profile, macro goals — applied together on the
+    // summary's Continue/Edit (applyPendingProfile).
+    setPendingCommit(
+      stageOnboardingCommit({
+        profile: profileData,
+        goals: finalGoals,
+        userMode: experienceLevel,
+        trainingProfile: pendingTrainingProfile,
+        macroGoals: pendingMacroGoals,
+      })
+    );
 
-    setIsFinishing(false);
     setSavedFirstName(nameToSave.split(' ')[0] || '');
 
     // If we generated plans, ask the user BEFORE adding them.
     // If they already had plans, skip the offer and go to the summary —
-    // the profile still applies on the summary's Continue, never here,
+    // the commit still applies on the summary's Continue, never here,
     // or the summary would never paint (live-fix L1).
     // Note: use generatedSplit directly — setPendingPlans hasn't applied yet.
     const hasNewPlans = !existingPlans || existingPlans.length === 0;
     if (hasNewPlans && generatedSplit && generatedSplit.length > 0) {
-      // Stage the profile — applied on the summary's Continue/Edit.
-      setPendingProfile(profileData);
       setCurrentScreen('plan_offer');
     } else {
-      // No offer: stage the profile the same way and show the summary.
-      setPendingProfile(profileData);
       setCurrentScreen('summary');
     }
   };
@@ -639,9 +796,20 @@ export default function Onboarding() {
   };
 
   const applyPendingProfile = () => {
-    if (pendingProfile) {
-      applyProfileWithAgeGuards(pendingProfile);
-      setPendingProfile(null);
+    // FUNC-23: land the whole staged commit here — training
+    // profile, profile (with its age guards), macro goals, goals,
+    // and user mode. See applyOnboardingCommit for why the
+    // order is load-bearing. Until this runs, none of it is in the
+    // store, so abandoning the flow persists nothing goal-related.
+    if (pendingCommit) {
+      applyOnboardingCommit(pendingCommit, {
+        applyProfile: applyProfileWithAgeGuards,
+        setTrainingProfile,
+        setMacroGoals,
+        setGoals,
+        setUserMode,
+      });
+      setPendingCommit(null);
     }
     // Accepted plans land WITH the profile, never before it (see the
     // acceptedPlans state comment): writing them while the profile was
@@ -687,28 +855,81 @@ export default function Onboarding() {
     if (!file) return;
     // F12 (audit): pre-read cap, same rationale as SettingsView's
     // restore — the parser's 50 MB cap only runs after the read.
-    if (file.size > 20 * 1024 * 1024) {
+    if (file.size > MAX_BACKUP_IMPORT_BYTES) {
       toast.error(t('vault.tooLargeMsg'), t('vault.tooLargeTitle'));
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
     const reader = new FileReader();
-    reader.onload = async (event) => {
+    reader.onload = (event) => {
       try {
         const text = event.target?.result as string;
-        const { importFullBackupJSON } = await import('@/lib/storage');
-        const success = importFullBackupJSON(text);
-        if (success) {
-          toast.success(t('toast.backupRestored'), t('toast.titleBackupRestored'));
-          window.location.reload();
+        // REL-11: confirm the overwrite (date + counts) first.
+        // importFullBackupJSON restores side data (barcodes/photos)
+        // itself and rolls back on quota failure, so no separate
+        // side-data call is needed on this path.
+        setPendingRestore({
+          kind: 'file',
+          text,
+          summary: summarizeBackupForRestore(JSON.parse(text)),
+        });
+      } catch {
+        toast.error(t('toast.backupParseFailed'), t('toast.titleFileError'));
+      } finally {
+        // Reset so re-selecting the same file fires onChange again.
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+    };
+    // FUNC-56: a read failure (revoked permission, vanished file)
+    // previously had no handler at all — silent no-op.
+    reader.onerror = () => {
+      toast.error(t('toast.backupParseFailed'), t('toast.titleFileError'));
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+    reader.readAsText(file);
+  };
+
+  // REL-11: the confirmed restore (overwrite dialog accepted).
+  const handleConfirmRestore = async () => {
+    if (!pendingRestore) return;
+    const pending = pendingRestore;
+    setPendingRestore(null);
+    try {
+      // FUNC-74: follower-tab restore must take over first, or the
+      // leader tab overwrites the restored blob.
+      const { ensureImportWillPersist } = await import('@/lib/delete-persist-guard');
+      if (!(await ensureImportWillPersist())) {
+        toast.error(t('vault.importNotSavedMsg'), t('vault.importNotSavedTitle'));
+        return;
+      }
+      if (pending.kind === 'snapshot') {
+        // FUNC-56: a rejected restore used to be a silent no-op.
+        let ok = false;
+        try {
+          ok = importAllData(backupSnapshot);
+        } catch {
+          ok = false;
+        }
+        if (ok && getLastImportPhotosPersistFailed()) {
+          toast.error(t('vault.sideRestoreMsg'), t('vault.sideRestoreTitle'));
+        } else if (ok) {
+          toast.success(t('toast.profileRestored'), t('toast.titleRestored'));
         } else {
           toast.error(t('toast.invalidBackup'), t('toast.titleRestoreError'));
         }
-      } catch {
-        toast.error(t('toast.backupParseFailed'), t('toast.titleFileError'));
+        return;
       }
-    };
-    reader.readAsText(file);
+      const { importFullBackupJSON } = await import('@/lib/storage');
+      const success = importFullBackupJSON(pending.text ?? '');
+      if (success) {
+        toast.success(t('toast.backupRestored'), t('toast.titleBackupRestored'));
+        window.location.reload();
+      } else {
+        toast.error(t('toast.invalidBackup'), t('toast.titleRestoreError'));
+      }
+    } catch {
+      toast.error(t('toast.backupParseFailed'), t('toast.titleFileError'));
+    }
   };
 
   // If restoring account from OAuth callback
@@ -739,6 +960,7 @@ export default function Onboarding() {
       ref={fileInputRef}
       type="file"
       accept=".json,application/json"
+      aria-label={t('settings.importAria')}
       className="hidden"
       onChange={handleRestoreFile}
     />
@@ -777,15 +999,40 @@ export default function Onboarding() {
           backupFound={Boolean(backupSnapshot)}
           onRestoreBackup={() => {
             if (backupSnapshot) {
-              const ok = importAllData(backupSnapshot);
-              if (ok) {
-                toast.success(t('toast.profileRestored'), t('toast.titleRestored'));
-              }
+              // REL-11: confirm before replacing current data.
+              setPendingRestore({
+                kind: 'snapshot',
+                summary: summarizeBackupForRestore(backupSnapshot),
+              });
             } else {
               fileInputRef.current?.click();
             }
           }}
         />
+        {pendingRestore && (
+          <ConfirmationModal
+            isOpen
+            onClose={() => setPendingRestore(null)}
+            onConfirm={handleConfirmRestore}
+            title={t('vault.restoreConfirmTitle')}
+            message={t(
+              pendingRestore.summary.exportedDate
+                ? 'vault.restoreConfirmMsgOnboarding'
+                : 'vault.restoreConfirmMsgOnboardingNoDate',
+              {
+                date: pendingRestore.summary.exportedDate ?? '',
+                workouts: pendingRestore.summary.workouts,
+                meals: pendingRestore.summary.meals,
+                prs: pendingRestore.summary.prs,
+                photos: pendingRestore.summary.progressPhotos,
+              },
+            )}
+            confirmText={t('vault.restoreConfirmAction')}
+            cancelText={t('common.cancel')}
+            variant="warning"
+            icon="alert"
+          />
+        )}
       </>
     );
   }
@@ -868,7 +1115,14 @@ export default function Onboarding() {
         initialName={athleteName}
         initialGender={detailsGender}
         initialDob={dob}
-        initialLimitations={trainingProfile?.injuriesOrLimitations || []}
+        // FUNC-23: limitations from a completed-but-unapplied
+        // calibration live in the staged commit now, not the store —
+        // backing into details from the plan offer must not lose them.
+        initialLimitations={
+          pendingCommit?.trainingProfile.injuriesOrLimitations ||
+          trainingProfile?.injuriesOrLimitations ||
+          []
+        }
         initialUnit={entered?.unit ?? 'kg'}
         initialWeight={
           entered
@@ -896,6 +1150,19 @@ export default function Onboarding() {
   if (currentScreen === 'plan_offer') {
     const planCount = pendingPlans?.length || 0;
     const planNames = (pendingPlans || []).slice(0, 4).map((p: any) => p.name || 'Workout').join(', ');
+    // FUNC-23: the food-target card shows the STAGED target (or the
+    // pre-existing one being preserved) run through the same minor
+    // clamp the store applies at final apply, against the staged
+    // profile and the staged activity level — a minor sees the
+    // maintenance target they will actually get, never an unclamped
+    // deficit/surplus.
+    const planOfferMacroGoals = onboardingPlanOfferMacroGoals({
+      staged: pendingCommit?.macroGoals,
+      existing: currentMacroGoals,
+      profile: pendingProfile,
+      activityLevel:
+        pendingCommit?.trainingProfile.activityLevel ?? trainingProfile?.activityLevel,
+    });
     return (
       <div className="min-h-screen w-full bg-bg-primary text-text-primary flex flex-col justify-between pb-8 animate-fade-in">
         <StepProgressBar currentStep={2} totalSteps={2} onBack={() => setCurrentScreen('details')} />
@@ -937,23 +1204,23 @@ export default function Onboarding() {
               (seeded from entered stats, or the user's own stored
               goals). When the user skipped weight/height there is NO
               number to show — an honest prompt takes its place. */}
-          {currentMacroGoals && currentMacroGoals.maintenanceCalories ? (
+          {planOfferMacroGoals && planOfferMacroGoals.maintenanceCalories ? (
             <div className="bg-bg-card border border-border rounded-2xl px-4 py-3 shadow-2xs space-y-1">
-              <p className="text-sm font-bold">{t('onboarding.foodTargetTitle', { calories: formatNumber(currentMacroGoals.calories) })}</p>
+              <p className="text-sm font-bold">{t('onboarding.foodTargetTitle', { calories: formatNumber(planOfferMacroGoals.calories) })}</p>
               <p className="text-xs text-text-primary/70 leading-relaxed">
-                {t('onboarding.foodTargetBurn', { maintenance: formatNumber(currentMacroGoals.maintenanceCalories) })}
-                {typeof currentMacroGoals.calorieDelta === 'number' && currentMacroGoals.calorieDelta < 0
-                  ? ` ${t('onboarding.foodTargetDeficit', { delta: Math.abs(currentMacroGoals.calorieDelta) })}`
-                  : typeof currentMacroGoals.calorieDelta === 'number' && currentMacroGoals.calorieDelta > 0
-                    ? ` ${t('onboarding.foodTargetSurplus', { delta: currentMacroGoals.calorieDelta })}`
+                {t('onboarding.foodTargetBurn', { maintenance: formatNumber(planOfferMacroGoals.maintenanceCalories) })}
+                {typeof planOfferMacroGoals.calorieDelta === 'number' && planOfferMacroGoals.calorieDelta < 0
+                  ? ` ${t('onboarding.foodTargetDeficit', { delta: Math.abs(planOfferMacroGoals.calorieDelta) })}`
+                  : typeof planOfferMacroGoals.calorieDelta === 'number' && planOfferMacroGoals.calorieDelta > 0
+                    ? ` ${t('onboarding.foodTargetSurplus', { delta: planOfferMacroGoals.calorieDelta })}`
                     : ` ${t('onboarding.foodTargetMaintain')}`}{' '}
-                {t('onboarding.foodTargetMacros', { protein: currentMacroGoals.proteinG, carbs: currentMacroGoals.carbsG ?? 0, fat: currentMacroGoals.fatG ?? 0 })}{' '}
+                {t('onboarding.foodTargetMacros', { protein: planOfferMacroGoals.proteinG, carbs: planOfferMacroGoals.carbsG ?? 0, fat: planOfferMacroGoals.fatG ?? 0 })}{' '}
                 {t('onboarding.foodTargetEstimateNote')}{' '}
                 {t('onboarding.foodTargetChangeNote')}{' '}
                 {t('onboarding.foodTargetDiabetesCaution')}
               </p>
             </div>
-          ) : currentMacroGoals ? null : (
+          ) : planOfferMacroGoals ? null : (
             <div className="bg-bg-card border border-border rounded-2xl px-4 py-3 shadow-2xs space-y-2">
               <p className="text-sm font-bold">{t('onboarding.foodTargetMissingTitle')}</p>
               <p className="text-xs text-text-primary/70 leading-relaxed">
@@ -962,7 +1229,7 @@ export default function Onboarding() {
               <button
                 type="button"
                 onClick={() => setCurrentScreen('details')}
-                className="text-xs font-bold text-accent-text hover:underline cursor-pointer"
+                className="text-xs font-bold text-accent-text hover:underline min-h-[44px] inline-flex items-center cursor-pointer"
               >
                 {t('onboarding.foodTargetMissingCta')}
               </button>
@@ -996,27 +1263,39 @@ export default function Onboarding() {
     // Live-fix L1: the store profile is NOT applied yet at this point
     // (it applies on Continue/Edit), so goal/diet read from the staged
     // pendingProfile first — otherwise the summary would restate stale
-    // or default values. Level/days/injuries come from trainingProfile,
-    // which handleFinishCalibration already wrote.
+    // or default values. FUNC-23: level/days/injuries likewise read
+    // the STAGED training profile first; the store copy is still the
+    // previous profile's until final apply.
+    const summaryTrainingProfile = pendingCommit?.trainingProfile ?? trainingProfile;
     const summaryGoal = resolvePrimaryGoal(pendingProfile?.goals ?? profile?.goals);
     // Final-cert J1.3: the GOAL line must list ALL selected goals —
     // Profile lists every one, but the summary showed only the primary
     // (resolvePrimaryGoal), silently dropping the second goal the user
     // picked. Fall back to the primary label only when no list exists.
-    const summaryGoals: AthleteGoal[] = pendingProfile?.goals ?? profile?.goals ?? [];
+    // FUNC-56: filter unknown goal strings — ATHLETE_GOAL_CONFIGS[g]
+    // on an unrecognized legacy/imported goal crashed this screen.
+    const summaryGoals: AthleteGoal[] = knownAthleteGoals(
+      pendingProfile?.goals ?? profile?.goals ?? []
+    );
     const summaryGoalLabel =
       summaryGoals.length > 0
         ? summaryGoals.map((g) => ATHLETE_GOAL_CONFIGS[g].label).join(', ')
         : ATHLETE_GOAL_CONFIGS[summaryGoal].label;
     const summaryLevelKey =
-      trainingProfile?.experience === 'advanced'
+      summaryTrainingProfile?.experience === 'advanced'
         ? 'settings.modeAdvanced'
-        : trainingProfile?.experience === 'intermediate'
+        : summaryTrainingProfile?.experience === 'intermediate'
           ? 'settings.modeIntermediate'
           : 'settings.modeBeginner';
     const summaryDiet = pendingProfile?.dietPreference ?? profile?.dietPreference ?? 'non_vegetarian';
-    const summaryDietKey =
-      summaryDiet === 'vegetarian'
+    // P4-P1D (Batch 17): an unanswered diet reads "Not asked yet",
+    // never the seeded 'Non-vegetarian (default)' — the summary
+    // must not present a diet nobody chose.
+    const summaryDietUnknown =
+      resolveDietForSuggestions(pendingProfile ?? profile) === 'unknown';
+    const summaryDietKey = summaryDietUnknown
+      ? 'onboarding.summaryDietNotAsked'
+      : summaryDiet === 'vegetarian'
         ? 'settings.dietVegetarian'
         : summaryDiet === 'eggitarian'
           ? 'settings.dietEggetarian'
@@ -1027,13 +1306,13 @@ export default function Onboarding() {
       <SummaryScreen
         goal={summaryGoalLabel}
         level={t(summaryLevelKey)}
-        daysPerWeek={trainingProfile?.daysPerWeek ?? 4}
+        daysPerWeek={summaryTrainingProfile?.daysPerWeek ?? 4}
         diet={t(summaryDietKey)}
-        injuries={trainingProfile?.injuriesOrLimitations ?? []}
+        injuries={summaryTrainingProfile?.injuriesOrLimitations ?? []}
         // Open-items UX F-01: in the simplified flow, level / days /
         // diet are seeded defaults (ONBOARDING_DEFAULTS), never asked —
         // the summary must say so instead of restating them as choices.
-        defaulted={{ level: true, days: true, diet: true }}
+        defaulted={{ level: true, days: true, diet: !summaryDietUnknown }}
         onContinue={completeOnboarding}
         onEdit={handleSummaryEdit}
       />

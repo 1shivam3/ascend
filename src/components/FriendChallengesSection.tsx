@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Users, Copy, Check, Share2, UserPlus, Plus, Trophy } from 'lucide-react';
 import { useStore } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import { useToday } from '@/lib/use-today';
 import { useTranslation } from '@/lib/i18n';
 import { safeRandomId, formatDateShort } from '@/lib/formatters';
@@ -53,15 +54,15 @@ function CodeShareBox({ text, shareText }: { text: string; shareText: string }) 
   return (
     <div className="space-y-1.5">
       <div className="flex items-stretch gap-1.5">
-        <code className="flex-1 min-w-0 px-2.5 py-2 rounded-lg bg-bg-primary border border-border/60 text-2xs font-mono text-text-secondary break-all select-all">
+        <code className="flex-1 min-w-0 px-2.5 py-2 rounded-lg bg-bg-primary border border-border/60 text-xs font-mono text-text-secondary break-all select-all">
           {text}
         </code>
         <button
           type="button"
           onClick={copy}
-          className="px-2.5 rounded-lg bg-bg-primary border border-border text-text-secondary hover:text-text-primary flex items-center gap-1 text-2xs font-semibold shrink-0 cursor-pointer"
+          className="px-2.5 rounded-lg bg-bg-primary border border-border text-text-secondary hover:text-text-primary flex items-center gap-1 text-xs font-semibold shrink-0 cursor-pointer"
         >
-          {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+          {copied ? <Check className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
           {copied ? t('friends.copied') : t('friends.copyCode')}
         </button>
       </div>
@@ -69,7 +70,7 @@ function CodeShareBox({ text, shareText }: { text: string; shareText: string }) 
         href={whatsappUrl(shareText)}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex items-center gap-1.5 text-2xs font-semibold text-accent-text hover:underline"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-text hover:underline"
       >
         <Share2 className="w-3 h-3" />
         WhatsApp
@@ -105,7 +106,24 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
     applyFriendScore,
     grantFriendChallengeReward,
     awardXpEvents,
-  } = useStore();
+  } = useStore(
+    // PERF-10: selector + shallow compare — no re-render on
+    // unrelated store writes.
+    useShallow((s) => ({
+      profile: s.profile,
+      workouts: s.workouts,
+      meals: s.meals,
+      prs: s.prs,
+      waterLogs: s.waterLogs,
+      streak: s.streak,
+      friendChallenges: s.friendChallenges,
+      addFriendChallenge: s.addFriendChallenge,
+      removeFriendChallenge: s.removeFriendChallenge,
+      applyFriendScore: s.applyFriendScore,
+      grantFriendChallengeReward: s.grantFriendChallengeReward,
+      awardXpEvents: s.awardXpEvents,
+    })),
+  );
   const todayStr = useToday();
 
   const myName = (profile?.name || '').trim() || 'Me';
@@ -232,18 +250,18 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
         </span>
         <div>
           <h3 className="text-base font-bold text-text-primary">{t('friends.title')}</h3>
-          <p className="text-2xs text-text-muted">{t('friends.subtitle')}</p>
+          <p className="text-xs text-text-muted">{t('friends.subtitle')}</p>
         </div>
       </div>
 
-      <p className="text-2xs text-text-muted leading-relaxed">{t('friends.howItWorks')}</p>
+      <p className="text-xs text-text-muted leading-relaxed">{t('friends.howItWorks')}</p>
 
       {/* Create / Join */}
       <div className="flex gap-2">
         <button
           type="button"
           onClick={() => setShowCreate((v) => !v)}
-          className="py-2 px-3.5 rounded-xl bg-accent text-accent-on text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+          className="py-2 px-3.5 rounded-xl bg-accent text-accent-on text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all min-h-[44px] cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           {t('friends.create')}
@@ -258,7 +276,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
                 key={p.metric}
                 type="button"
                 onClick={() => setPresetIdx(i)}
-                className={`px-2.5 py-1.5 rounded-lg text-2xs font-semibold transition-colors cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors min-h-[44px] cursor-pointer ${
                   presetIdx === i
                     ? 'bg-accent text-accent-on font-bold'
                     : 'bg-bg-primary border border-border text-text-muted hover:text-text-primary'
@@ -274,7 +292,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
                 key={d}
                 type="button"
                 onClick={() => setDuration(d)}
-                className={`px-2.5 py-1.5 rounded-lg text-2xs font-semibold transition-colors cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors min-h-[44px] cursor-pointer ${
                   duration === d
                     ? 'bg-accent text-accent-on font-bold'
                     : 'bg-bg-primary border border-border text-text-muted hover:text-text-primary'
@@ -287,6 +305,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
           <input
             type="text"
             value={nameDraft}
+            aria-label={t('friends.yourName')}
             onChange={(e) => setNameDraft(e.target.value)}
             placeholder={t('friends.yourName')}
             maxLength={40}
@@ -295,7 +314,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
           <button
             type="button"
             onClick={handleCreate}
-            className="py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all cursor-pointer"
+            className="py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all min-h-[44px] cursor-pointer"
           >
             {t('friends.create')}
           </button>
@@ -306,6 +325,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
         <input
           type="text"
           value={joinDraft}
+          aria-label={t('friends.pasteChallengeCode')}
           onChange={(e) => setJoinDraft(e.target.value)}
           placeholder={t('friends.pasteChallengeCode')}
           className="flex-1 min-w-0 bg-bg-secondary border border-border rounded-xl px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent outline-none"
@@ -314,7 +334,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
           type="button"
           onClick={handleJoin}
           disabled={!joinDraft.trim()}
-          className="py-2 px-3.5 rounded-xl bg-bg-secondary border border-accent/50 text-accent-text text-xs font-bold flex items-center gap-1.5 disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100 active:scale-95 transition-all cursor-pointer shrink-0"
+          className="py-2 px-3.5 rounded-xl bg-bg-secondary border border-accent/50 text-accent-text text-xs font-bold flex items-center gap-1.5 disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100 active:scale-95 transition-all min-h-[44px] cursor-pointer shrink-0"
         >
           <UserPlus className="w-3.5 h-3.5" />
           {t('friends.join')}
@@ -323,7 +343,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
 
       {/* My friend challenges */}
       {records.length === 0 ? (
-        <p className="text-2xs text-text-muted">{t('friends.noChallenges')}</p>
+        <p className="text-xs text-text-muted">{t('friends.noChallenges')}</p>
       ) : (
         records.map((rec) => {
           const { def } = rec;
@@ -337,7 +357,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-text-primary">{def.title}</p>
-                  <p className="text-2xs text-text-muted mt-0.5">
+                  <p className="text-xs text-text-muted mt-0.5">
                     {def.creatorName} · {formatDate(def.startDate)} – {formatDate(def.endDate)} ·{' '}
                     {status === 'expired'
                       ? t('friends.ended')
@@ -346,7 +366,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
                         : t('friends.daysLeft', { days: friendChallengeDaysLeft(def, todayStr) })}
                   </p>
                 </div>
-                <span className="text-2xs font-bold text-amber-500 tabular-nums shrink-0 pt-0.5">
+                <span className="text-2xs font-bold text-amber-800 dark:text-amber-400 tabular-nums shrink-0 pt-0.5">
                   +{XP_CHALLENGE_COMPLETE} XP
                 </span>
               </div>
@@ -357,7 +377,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
                   style={{ width: `${evaluation?.pct ?? 0}%` }}
                 />
               </div>
-              <p className="text-2xs text-text-muted tabular-nums">
+              <p className="text-xs text-text-muted tabular-nums">
                 {evaluation?.progress ?? 0} of {def.target} {metricLabel(def.metric)}
               </p>
 
@@ -371,7 +391,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
                     }`}
                   >
                     <span className="text-2xs font-bold text-text-muted w-4 tabular-nums">{row.rank}</span>
-                    {row.rank === 1 && <Trophy className="w-3 h-3 text-amber-500 shrink-0" />}
+                    {row.rank === 1 && <Trophy className="w-3 h-3 text-amber-800 dark:text-amber-400 shrink-0" />}
                     <span className="font-semibold text-text-primary truncate">
                       {row.isMe ? `${row.name} (${t('friends.you')})` : row.name}
                     </span>
@@ -381,20 +401,20 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
                   </div>
                 ))}
               </div>
-              <p className="text-2xs text-text-muted">{t('friends.boardHint')}</p>
+              <p className="text-xs text-text-muted">{t('friends.boardHint')}</p>
 
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => setOpenCodeBox(openCodeBox === `invite:${def.id}` ? null : `invite:${def.id}`)}
-                  className="px-2.5 py-1.5 rounded-lg bg-bg-primary border border-border text-2xs font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-bg-primary border border-border text-xs font-semibold text-text-secondary hover:text-text-primary min-h-[44px] cursor-pointer"
                 >
                   {t('friends.shareInvite')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setOpenCodeBox(openCodeBox === `score:${def.id}` ? null : `score:${def.id}`)}
-                  className="px-2.5 py-1.5 rounded-lg bg-bg-primary border border-border text-2xs font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-bg-primary border border-border text-xs font-semibold text-text-secondary hover:text-text-primary min-h-[44px] cursor-pointer"
                 >
                   {t('friends.shareMyScore')}
                 </button>
@@ -404,7 +424,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
                     removeFriendChallenge(def.id);
                     toast.info(t('friends.leave'), def.title);
                   }}
-                  className="px-2.5 py-1.5 rounded-lg text-2xs font-semibold text-text-muted hover:text-text-primary cursor-pointer ml-auto"
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-text-muted hover:text-text-primary min-h-[44px] cursor-pointer ml-auto"
                 >
                   {t('friends.leave')}
                 </button>
@@ -428,6 +448,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
                 <input
                   type="text"
                   value={scoreDrafts[def.id] || ''}
+                  aria-label={t('friends.pasteScoreCode')}
                   onChange={(e) => setScoreDrafts((s) => ({ ...s, [def.id]: e.target.value }))}
                   placeholder={t('friends.pasteScoreCode')}
                   className="flex-1 min-w-0 bg-bg-primary border border-border rounded-xl px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent outline-none"
@@ -436,7 +457,7 @@ export default function FriendChallengesSection({ active }: FriendChallengesSect
                   type="button"
                   onClick={() => handleAddScore(def)}
                   disabled={!(scoreDrafts[def.id] || '').trim()}
-                  className="py-2 px-3 rounded-xl bg-bg-primary border border-accent/50 text-accent-text text-xs font-bold active:scale-95 transition-all cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100 shrink-0"
+                  className="py-2 px-3 rounded-xl bg-bg-primary border border-accent/50 text-accent-text text-xs font-bold active:scale-95 transition-all min-h-[44px] cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100 shrink-0"
                 >
                   {t('friends.addScore')}
                 </button>

@@ -84,7 +84,7 @@ function Chip({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+      className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors min-h-[44px] cursor-pointer ${
         active
           ? 'bg-accent text-accent-on border-accent'
           : 'bg-bg-secondary text-text-secondary border-border hover:border-accent/50'
@@ -298,7 +298,7 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
               <h3 className="font-bold text-base text-text-primary leading-tight">
                 {t('coachBlock.title')}
               </h3>
-              <p className="text-2xs text-text-muted font-mono">
+              <p className="text-xs text-text-muted font-mono">
                 {step === 'intake' ? t('coachBlock.stepIntake') : t('coachBlock.stepReview')}
               </p>
             </div>
@@ -330,7 +330,7 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
                   </Chip>
                 ))}
               </div>
-              {noteFor('goal') && <p className="text-2xs text-text-muted mt-1.5">{noteFor('goal')}</p>}
+              {noteFor('goal') && <p className="text-xs text-text-muted mt-1.5">{noteFor('goal')}</p>}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -348,7 +348,7 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
                   ))}
                 </div>
                 {noteFor('daysPerWeek') && (
-                  <p className="text-2xs text-text-muted mt-1.5">{noteFor('daysPerWeek')}</p>
+                  <p className="text-xs text-text-muted mt-1.5">{noteFor('daysPerWeek')}</p>
                 )}
               </div>
               <div>
@@ -413,14 +413,14 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
                 ))}
               </div>
               {flaggedReasons.map((f) => (
-                <p key={f.chipId} className="text-2xs text-warning mt-1.5">
+                <p key={f.chipId} className="text-xs text-warning mt-1.5">
                   {f.reason}
                 </p>
               ))}
               {noteFor('limitations') && (
-                <p className="text-2xs text-text-muted mt-1.5">{noteFor('limitations')}</p>
+                <p className="text-xs text-text-muted mt-1.5">{noteFor('limitations')}</p>
               )}
-              <p className="text-2xs text-text-muted mt-1.5">{t('coachBlock.limitationsHint')}</p>
+              <p className="text-xs text-text-muted mt-1.5">{t('coachBlock.limitationsHint')}</p>
             </div>
 
             <div>
@@ -467,7 +467,7 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
               </div>
               {/* F-12: when the prefill explains the numbers, that
                   provenance line replaces the generic hint. */}
-              <p className="text-2xs text-text-muted mt-1.5">
+              <p className="text-xs text-text-muted mt-1.5">
                 {noteFor('topLifts') ?? t('coachBlock.topLiftsHint')}
               </p>
             </div>
@@ -512,7 +512,7 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
             {proposal.warnings.length > 0 && (
               <div className="p-3 rounded-xl bg-warning/10 border border-warning/30 space-y-1">
                 {proposal.warnings.map((w, i) => (
-                  <p key={i} className="text-2xs text-text-secondary">
+                  <p key={i} className="text-xs text-text-secondary">
                     {w}
                   </p>
                 ))}
@@ -525,7 +525,7 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
                   <button
                     type="button"
                     onClick={() => setExpandedDay(expandedDay === di ? -1 : di)}
-                    className="w-full flex items-center justify-between px-3 py-2 bg-bg-secondary cursor-pointer"
+                    className="w-full flex items-center justify-between px-3 py-2 bg-bg-secondary min-h-[44px] cursor-pointer"
                     aria-expanded={expandedDay === di}
                   >
                     <span className="text-xs font-bold text-text-primary">
@@ -554,12 +554,12 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
                                   as a measured prescription. */}
                               {ex.targetWeight &&
                               day.loadBasisByExercise?.[canonicalizeExerciseName(ex.name)] === 'estimate' ? (
-                                <span className="ml-1.5 align-middle text-[0.5625rem] font-mono px-1 py-0.5 rounded bg-warning/20 text-warning font-bold">
+                                <span className="ml-1.5 align-middle text-2xs font-mono px-1 py-0.5 rounded bg-warning/20 text-warning font-bold">
                                   {t('coachBlock.estimatedStart')}
                                 </span>
                               ) : null}
                             </p>
-                            <p className="text-2xs text-text-muted">
+                            <p className="text-xs text-text-muted">
                               {day.whyByExercise[canonicalizeExerciseName(ex.name)] ?? ''}
                             </p>
                             {/* SIM-P3-07: in-place sets/load editing. */}
@@ -624,7 +624,7 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
                             type="button"
                             onClick={() => removeExercise(di, ei)}
                             disabled={day.exercises.length <= 1}
-                            className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 cursor-pointer shrink-0"
+                            className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer shrink-0"
                             aria-label={`${t('coachBlock.removeExercise')} ${ex.name}`}
                             title={t('coachBlock.removeExercise')}
                           >
@@ -642,12 +642,12 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
               <FieldLabel>{t('coachBlock.progressionTitle')}</FieldLabel>
               <div className="space-y-1">
                 {proposal.schemes.slice(0, 8).map((s) => (
-                  <p key={s.exerciseKey} className="text-2xs text-text-secondary">
+                  <p key={s.exerciseKey} className="text-xs text-text-secondary">
                     <strong className="text-text-primary">{s.displayName}:</strong> {s.assumption}
                   </p>
                 ))}
                 {proposal.schemes.length > 8 && (
-                  <p className="text-2xs text-text-muted">
+                  <p className="text-xs text-text-muted">
                     {t('coachBlock.progressionMore', { count: proposal.schemes.length - 8 })}
                   </p>
                 )}
@@ -662,12 +662,12 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
               </FieldLabel>
               <div className="space-y-0.5">
                 {scheduleChanges.map((line, i) => (
-                  <p key={i} className="text-2xs text-text-secondary">
+                  <p key={i} className="text-xs text-text-secondary">
                     {line}
                   </p>
                 ))}
               </div>
-              <p className="text-2xs text-text-muted mt-1">
+              <p className="text-xs text-text-muted mt-1">
                 {t('coachBlock.startsOn', { date: formatDate(proposal.startMonday) })}
               </p>
             </div>
@@ -701,7 +701,7 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
             <button
               type="button"
               onClick={handleDiscard}
-              className="w-full text-center text-2xs text-text-muted hover:text-danger cursor-pointer"
+              className="w-full text-center text-xs text-text-muted hover:text-danger cursor-pointer"
             >
               {t('coachBlock.discard')}
             </button>

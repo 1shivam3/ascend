@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
-import { calculatePlates, BARBELL_PRESETS } from '@/lib/plate-calculator';
+import { calculatePlates, buildWarmupRamp, BARBELL_PRESETS } from '@/lib/plate-calculator';
 import { X, Dumbbell, Minus, Plus, RotateCcw, AlertTriangle } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n';
 
@@ -19,7 +19,7 @@ interface PlateCalculatorModalProps {
 export default function PlateCalculatorModal({
   isOpen,
   onClose,
-  initialWeight = 100,
+  initialWeight,
   initialUnit = 'kg',
   exerciseName,
   bestSetWeight,
@@ -29,7 +29,10 @@ export default function PlateCalculatorModal({
   const { dialogProps } = useModalA11y(modalRef, isOpen, onClose);
   const [unit, setUnit] = useState<'kg' | 'lbs'>(initialUnit);
   const [barWeight, setBarWeight] = useState<number>(initialUnit === 'kg' ? 20 : 45);
-  const [targetWeight, setTargetWeight] = useState<number>(initialWeight || 100);
+  // FUNC-88: unit-aware default (100 kg / 225 lbs), never 100 lbs.
+  const [targetWeight, setTargetWeight] = useState<number>(
+    initialWeight || (initialUnit === 'kg' ? 100 : 225),
+  );
   const { t } = useTranslation();
   const [showWarmupRamp, setShowWarmupRamp] = useState<boolean>(true);
 
@@ -47,16 +50,32 @@ export default function PlateCalculatorModal({
   // initialUnit={userUnit}); the header note below says so on screen.
 
   const warmupSets = useMemo(() => {
-    if (targetWeight <= barWeight) return [];
-    const step = unit === 'kg' ? 2.5 : 5;
-    const roundToStep = (wt: number) => Math.max(barWeight, Math.round(wt / step) * step);
-    return [
-      { label: t('plates.setEmpty'), weight: barWeight, reps: t('plates.reps10'), pct: t('plates.warmupPct') },
-      { label: t('plates.setPct', { n: 2, pct: 50 }), weight: roundToStep(targetWeight * 0.5), reps: t('plates.reps5'), pct: '50%' },
-      { label: t('plates.setPct', { n: 3, pct: 70 }), weight: roundToStep(targetWeight * 0.7), reps: t('plates.reps3'), pct: '70%' },
-      { label: t('plates.setPct', { n: 4, pct: 85 }), weight: roundToStep(targetWeight * 0.85), reps: t('plates.reps12'), pct: '85%' },
-      { label: t('plates.workSet'), weight: targetWeight, reps: t('plates.repsWork'), pct: '100%' },
-    ];
+    // P3-A5: buildWarmupRamp drops steps that clamp/round onto the
+    // empty bar (or each other / the work weight) at light targets,
+    // so the bar never appears two or three times. % labels read
+    // the ACTUAL weight (FUNC-87).
+    const repsKey = {
+      empty: 'plates.reps10',
+      reps5: 'plates.reps5',
+      reps3: 'plates.reps3',
+      reps12: 'plates.reps12',
+      work: 'plates.repsWork',
+    } as const;
+    return buildWarmupRamp(targetWeight, barWeight, unit).map((step, idx) => {
+      const pct = Math.round((step.weight / targetWeight) * 100);
+      const label =
+        step.repsKind === 'empty'
+          ? t('plates.setEmpty')
+          : step.repsKind === 'work'
+            ? t('plates.workSet')
+            : t('plates.setPct', { n: idx + 1, pct });
+      return {
+        label,
+        weight: step.weight,
+        reps: t(repsKey[step.repsKind]),
+        pct: step.repsKind === 'empty' ? t('plates.warmupPct') : `${pct}%`,
+      };
+    });
   }, [targetWeight, barWeight, unit, t]);
 
   const calculation = useMemo(() => {
@@ -85,10 +104,10 @@ export default function PlateCalculatorModal({
               <h2 className="font-bold text-base text-text-primary leading-tight">
                 {t('plates.title')}
               </h2>
-              <p className="text-2xs text-text-muted font-mono">{t('plates.subtitle')}</p>
+              <p className="text-xs text-text-muted font-mono">{t('plates.subtitle')}</p>
               {/* Task 1.5(d): the calculator has no unit switch — it
                   uses the profile unit; say so on screen. */}
-              <p className="text-2xs text-text-muted">{t('plates.profileUnitNote', { unit: unit.toUpperCase() })}</p>
+              <p className="text-xs text-text-muted">{t('plates.profileUnitNote', { unit: unit.toUpperCase() })}</p>
             </div>
           </div>
           <button
@@ -114,13 +133,13 @@ export default function PlateCalculatorModal({
                 <button
                   type="button"
                   onClick={() => setTargetWeight(bestSetWeight)}
-                  className={`flex-1 py-1.5 px-2 rounded-lg border text-2xs transition-colors flex flex-col items-center justify-center ${
+                  className={`flex-1 py-1.5 px-2 min-h-[44px] rounded-lg border text-xs transition-colors flex flex-col items-center justify-center ${
                     targetWeight === bestSetWeight
                       ? 'bg-accent/15 border-accent text-accent-text font-bold'
                       : 'bg-bg-elevated border-border text-text-secondary hover:text-text-primary'
                   }`}
                 >
-                  <span className="text-[0.625rem] text-text-muted">{t('plates.bestSet')}</span>
+                  <span className="text-xs text-text-muted">{t('plates.bestSet')}</span>
                   <span className="font-bold">{bestSetWeight} {unit}</span>
                 </button>
               )}
@@ -128,13 +147,13 @@ export default function PlateCalculatorModal({
                 <button
                   type="button"
                   onClick={() => setTargetWeight(milestoneWeight)}
-                  className={`flex-1 py-1.5 px-2 rounded-lg border text-2xs transition-colors flex flex-col items-center justify-center ${
+                  className={`flex-1 py-1.5 px-2 min-h-[44px] rounded-lg border text-xs transition-colors flex flex-col items-center justify-center ${
                     targetWeight === milestoneWeight
                       ? 'bg-accent/15 border-accent text-accent-text font-bold'
                       : 'bg-bg-elevated border-border text-text-secondary hover:text-text-primary'
                   }`}
                 >
-                  <span className="text-[0.625rem] text-text-muted">{t('plates.target1rm')}</span>
+                  <span className="text-xs text-text-muted">{t('plates.target1rm')}</span>
                   <span className="font-bold">{milestoneWeight} {unit}</span>
                 </button>
               )}
@@ -146,14 +165,14 @@ export default function PlateCalculatorModal({
         <div className="space-y-3">
           {/* Target Weight Input with Steppers */}
           <div className="space-y-1.5">
-            <label className="text-2xs font-mono text-text-muted uppercase font-bold">
+            <label htmlFor="plates-target" className="text-2xs font-mono text-text-muted uppercase font-bold">
               {t('plates.targetWeight')} ({unit.toUpperCase()})
             </label>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => stepWeight(unit === 'kg' ? -5 : -10)}
-                className="btn-secondary px-3 py-2 text-sm flex items-center justify-center font-mono"
+                className="btn-secondary px-3 py-2 text-sm flex items-center justify-center font-mono min-h-[44px] min-w-[44px]"
                 title={`-${unit === 'kg' ? '5' : '10'} ${unit}`}
               >
                 <Minus className="w-4 h-4" />
@@ -161,8 +180,9 @@ export default function PlateCalculatorModal({
 
               <div className="relative flex-1">
                 <input
+                  id="plates-target"
                   type="number"
-                  step={unit === 'kg' ? '1.25' : '2.5'}
+                  step={unit === 'kg' ? '0.5' : '2.5'}
                   min={barWeight}
                   value={targetWeight}
                   onChange={(e) => setTargetWeight(Number(e.target.value) || 0)}
@@ -176,7 +196,7 @@ export default function PlateCalculatorModal({
               <button
                 type="button"
                 onClick={() => stepWeight(unit === 'kg' ? 5 : 10)}
-                className="btn-secondary px-3 py-2 text-sm flex items-center justify-center font-mono"
+                className="btn-secondary px-3 py-2 text-sm flex items-center justify-center font-mono min-h-[44px] min-w-[44px]"
                 title={`+${unit === 'kg' ? '5' : '10'} ${unit}`}
               >
                 <Plus className="w-4 h-4" />
@@ -192,14 +212,14 @@ export default function PlateCalculatorModal({
                   <button
                     type="button"
                     onClick={() => stepWeight(-step)}
-                    className="flex-1 py-1 rounded bg-bg-secondary hover:bg-bg-elevated border border-border text-2xs text-text-secondary transition-colors"
+                    className="flex-1 py-1 min-h-[44px] rounded bg-bg-secondary hover:bg-bg-elevated border border-border text-xs text-text-secondary transition-colors"
                   >
                     -{step}
                   </button>
                   <button
                     type="button"
                     onClick={() => stepWeight(step)}
-                    className="flex-1 py-1 rounded bg-bg-secondary hover:bg-bg-elevated border border-border text-2xs text-accent-text font-semibold transition-colors"
+                    className="flex-1 py-1 min-h-[44px] rounded bg-bg-secondary hover:bg-bg-elevated border border-border text-xs text-accent-text font-semibold transition-colors"
                   >
                     +{step}
                   </button>
@@ -212,7 +232,7 @@ export default function PlateCalculatorModal({
           <div className="p-2.5 rounded-xl bg-bg-secondary border border-border text-xs font-mono space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-text-muted font-bold text-2xs uppercase">{t('plates.barbellType')}</span>
-              <span className="text-accent-text text-2xs font-bold">{t('plates.barUnit', { weight: barWeight, unit })}</span>
+              <span className="text-accent-text text-xs font-bold">{t('plates.barUnit', { weight: barWeight, unit })}</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {BARBELL_PRESETS.map((preset) => {
@@ -223,9 +243,9 @@ export default function PlateCalculatorModal({
                     key={preset.id}
                     type="button"
                     onClick={() => setBarWeight(presetWeight)}
-                    className={`px-2 py-1 rounded-lg text-2xs font-medium transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded-lg text-xs font-medium transition-colors min-h-[44px] min-w-[44px] cursor-pointer ${
                       isSelected
-                        ? 'bg-accent text-bg-primary font-bold shadow-xs'
+                        ? 'bg-accent text-accent-on font-bold shadow-xs'
                         : 'bg-bg-card hover:bg-bg-elevated text-text-secondary border border-border/80'
                     }`}
                     title={preset.description}
@@ -248,7 +268,7 @@ export default function PlateCalculatorModal({
           <div className="h-28 flex items-center justify-start bg-bg-secondary/70 rounded-lg px-4 border border-border/40 relative overflow-x-auto">
             {/* Barbell Inner Shaft */}
             <div className="w-12 h-4 bg-zinc-600 rounded-l flex-shrink-0 relative">
-              <span className="absolute -top-4 left-1 text-[0.5625rem] font-mono text-text-muted">
+              <span className="absolute -top-4 left-1 text-2xs font-mono text-text-muted">
                 {t('plates.bar')}
               </span>
             </div>
@@ -272,7 +292,7 @@ export default function PlateCalculatorModal({
                         height: `${Math.max(34, plate.heightRatio * 76)}px`,
                         width: '20px',
                       }}
-                      className="rounded-sm flex flex-col items-center justify-center text-[0.5625rem] font-mono font-black shadow-md flex-shrink-0 z-10 border border-black/20 select-none"
+                      className="rounded-sm flex flex-col items-center justify-center text-2xs font-mono font-black shadow-md flex-shrink-0 z-10 border border-black/20 select-none"
                       title={`${plate.weight} ${unit}`}
                     >
                       <span className="rotate-90 origin-center whitespace-nowrap">
@@ -282,7 +302,7 @@ export default function PlateCalculatorModal({
                   ))
                 )
               ) : (
-                <span className="text-2xs font-mono text-text-muted pl-4 italic z-10">
+                <span className="text-xs font-mono text-text-muted pl-4 italic z-10">
                   {t('plates.emptyBar', { weight: barWeight, unit })}
                 </span>
               )}
@@ -290,9 +310,15 @@ export default function PlateCalculatorModal({
           </div>
 
           {calculation.remainder > 0 && (
-            <p className="text-2xs font-mono text-amber-500 text-center flex items-center justify-center gap-1">
+            <p className="text-xs font-mono text-amber-800 dark:text-amber-400 text-center flex items-center justify-center gap-1">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span>{t('plates.remainder', { amount: calculation.remainder, unit })}</span>
+            </p>
+          )}
+          {calculation.remainder < 0 && (
+            <p className="text-xs font-mono text-amber-800 dark:text-amber-400 text-center flex items-center justify-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('plates.belowBar', { weight: barWeight, unit })}</span>
             </p>
           )}
         </div>
@@ -340,7 +366,7 @@ export default function PlateCalculatorModal({
               <button
                 type="button"
                 onClick={() => setShowWarmupRamp(!showWarmupRamp)}
-                className="text-2xs font-mono text-accent-text hover:underline"
+                className="text-xs font-mono text-accent-text hover:underline min-h-[44px] min-w-[44px] flex items-center justify-center px-2"
               >
                 {showWarmupRamp ? t('plates.hide') : t('plates.showRamp')}
               </button>
@@ -369,12 +395,12 @@ export default function PlateCalculatorModal({
                       <button
                         type="button"
                         onClick={() => setTargetWeight(ws.weight)}
-                        className="px-2 py-0.5 rounded bg-bg-elevated border border-border text-2xs text-text-primary hover:border-accent hover:text-accent-text transition-colors"
+                        className="px-2 py-0.5 min-h-[44px] min-w-[44px] rounded bg-bg-elevated border border-border text-2xs text-text-primary hover:border-accent hover:text-accent-text transition-colors"
                       >
                         {t('plates.loadPlates')}
                       </button>
                     ) : (
-                      <span className="text-2xs text-accent-text font-semibold px-2 py-0.5">
+                      <span className="text-xs text-accent-text font-semibold px-2 py-0.5">
                         {t('plates.current')}
                       </span>
                     )}

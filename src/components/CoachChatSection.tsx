@@ -19,11 +19,15 @@ import {
 import { validateCoachAction } from '@/lib/coach-actions';
 import { weightIsReal } from '@/lib/body-stats';
 import { isMinorAge } from '@/lib/minor-targets';
+import { resolveDietForSuggestions } from '@/lib/nutrition-coach';
 import { settlePendingActions } from '@/lib/coach-action-executor';
 import CoachActionCard from '@/components/CoachActionCard';
+import ReportAIModal from '@/components/ReportAIModal';
+import { Flag } from 'lucide-react';
 import AiNoticeBanner from '@/components/AiNoticeBanner';
 import CoachMarkdown from '@/components/CoachMarkdown';
 import { FormSessionRepository } from '@/features/form-coach/repositories/FormSessionRepository';
+import { apiFetch } from '@/lib/api-client';
 
 /**
  * Build the assistant message for one chat response (Slice B).
@@ -89,11 +93,11 @@ function OldActionCard({
   if (!expanded) {
     return (
       <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-bg-secondary/60 px-3 py-2">
-        <p className="text-2xs text-text-secondary">{t('coachChat.oldActionNote', { date: dateLabel })}</p>
+        <p className="text-xs text-text-secondary">{t('coachChat.oldActionNote', { date: dateLabel })}</p>
         <button
           type="button"
           onClick={() => setExpanded(true)}
-          className="text-2xs font-bold text-accent-text cursor-pointer shrink-0"
+          className="text-xs font-bold text-accent-text min-h-[44px] inline-flex items-center cursor-pointer shrink-0"
         >
           {t('coachChat.showAction')}
         </button>
@@ -106,7 +110,7 @@ function OldActionCard({
       <button
         type="button"
         onClick={() => setExpanded(false)}
-        className="text-2xs font-bold text-text-muted cursor-pointer"
+        className="text-xs font-bold text-text-muted min-h-[44px] inline-flex items-center cursor-pointer"
       >
         {t('coachChat.hideAction')}
       </button>
@@ -170,6 +174,10 @@ export default function CoachChatSection() {
   const setDailyLeftRaw = useCoachChatStore((s) => s.setDailyLeft);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  // LEG-3: Play GenAI policy — every assistant message carries a
+  // report affordance (coach chat was the one generative surface
+  // without it). Snippet = the reported message's text.
+  const [reportSnippet, setReportSnippet] = useState<string | null>(null);
   const [error, setError] = useState<'generic' | 'cap' | 'rate' | null>(null);
   const dailyLeft = currentDailyLeft(
     { dailyLeft: storedDailyLeft, dailyLeftDate: storedDailyLeftDate },
@@ -308,10 +316,11 @@ export default function CoachChatSection() {
 
     return {
       todayStr,
-      userName: profile?.name ?? null,
-      // Phase 3 (Task 3.1): the coach sees the user's age as data;
-      // the same field drives the MINOR ATHLETE prompt rule below.
+      // LEG-1: name never leaves for AI providers; age only derives
+      // the minor flag (context renders no exact age).
       ageYears: profile?.age ?? null,
+      // P3-P2: diet the coach may assume ('unknown' until answered).
+      dietPreference: resolveDietForSuggestions(profile),
       // Task 1.1: a placeholder bodyweight the user never entered is
       // NOT context — the coach must see "not logged" and work without
       // it, never compute nutrition advice from a seeded default.
@@ -438,7 +447,7 @@ export default function CoachChatSection() {
     setMessages(nextMessages);
     setSending(true);
     try {
-      const res = await fetch('/api/ai/coach-chat', {
+      const res = await apiFetch('/api/ai/coach-chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(await getAiAuthHeaders()) },
         body: JSON.stringify({
@@ -452,6 +461,8 @@ export default function CoachChatSection() {
             // Phase 3 (Task 3.1): 13–17 → the route adds the MINOR
             // ATHLETE rule to the system prompt.
             minor: isMinorAge(profile?.age),
+            // P3-P2: route adds the DIET rule for this diet.
+            dietPreference: resolveDietForSuggestions(profile),
           },
         }),
       });
@@ -497,11 +508,11 @@ export default function CoachChatSection() {
       aria-label={t('coachChat.sectionAria')}
     >
       <div className="flex items-center gap-2">
-        <h2 className="section-title text-[0.6875rem] mb-0">{t('coachChat.title')}</h2>
+        <h2 className="section-title text-2xs mb-0">{t('coachChat.title')}</h2>
         {messages.length > 0 && (
           <button
             type="button"
-            className="ml-auto text-2xs font-bold text-accent-text cursor-pointer"
+            className="ml-auto text-xs font-bold text-accent-text min-h-[44px] inline-flex items-center cursor-pointer"
             onClick={() => {
               if (confirmClear) {
                 clearCoachChat();
@@ -516,7 +527,7 @@ export default function CoachChatSection() {
           </button>
         )}
       </div>
-      <p className="text-2xs text-text-muted">{t('coachChat.subtitle')}</p>
+      <p className="text-xs text-text-muted">{t('coachChat.subtitle')}</p>
 
       {/* Task 1.2: first-use AI disclosure (once, local, non-blocking) */}
       <AiNoticeBanner feature="coach-chat" />
@@ -541,7 +552,7 @@ export default function CoachChatSection() {
                 key={key}
                 type="button"
                 onClick={() => void send(t(key))}
-                className="px-3 py-1.5 rounded-full border border-border bg-bg-secondary text-xs font-bold text-text-primary cursor-pointer"
+                className="px-3 py-1.5 rounded-full border border-border bg-bg-secondary text-xs font-bold text-text-primary min-h-[44px] cursor-pointer"
               >
                 {t(key)}
               </button>
@@ -562,7 +573,7 @@ export default function CoachChatSection() {
             <div key={i} className="space-y-1">
               {threadDays[i]?.showSeparator && (
                 <div className="flex justify-center py-1">
-                  <span className="text-[0.625rem] font-bold text-text-muted bg-bg-secondary border border-border/60 rounded-full px-2 py-0.5">
+                  <span className="text-2xs font-bold text-text-muted bg-bg-secondary border border-border/60 rounded-full px-2 py-0.5">
                     {threadDays[i].isToday
                       ? t('common.today')
                       : threadDays[i].isYesterday
@@ -571,9 +582,23 @@ export default function CoachChatSection() {
                   </span>
                 </div>
               )}
-              <p className="text-2xs font-bold text-text-secondary">
-                {m.role === 'user' ? t('coachChat.you') : t('coachChat.coach')}
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-text-secondary">
+                  {m.role === 'user' ? t('coachChat.you') : t('coachChat.coach')}
+                </p>
+                {m.role === 'assistant' && (
+                  <button
+                    type="button"
+                    onClick={() => setReportSnippet(m.content)}
+                    aria-label={t('common.reportAiContent')}
+                    title={t('common.reportAiContent')}
+                    data-testid="report-ai-coach-chat"
+                    className="p-1.5 -my-1 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+                  >
+                    <Flag className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
               {m.role === 'assistant' ? (
                 // N4: model prose leaks ISO dates ("2026-11-06") into
                 // sentences — display them in the one date format.
@@ -597,7 +622,7 @@ export default function CoachChatSection() {
                 )
               )}
               {m.role === 'assistant' && m.evidence && m.evidence.length > 0 && (
-                <div className="text-2xs text-text-muted">
+                <div className="text-xs text-text-muted">
                   <p className="font-bold">{t('coachChat.basedOn')}</p>
                   <ul className="list-disc list-inside">
                     {m.evidence.slice(0, 4).map((e, j) => (
@@ -612,7 +637,7 @@ export default function CoachChatSection() {
           ))}
           {sending && (
             <div className="space-y-1">
-              <p className="text-2xs font-bold text-text-secondary">{t('coachChat.coach')}</p>
+              <p className="text-xs font-bold text-text-secondary">{t('coachChat.coach')}</p>
               <div className="flex items-center gap-2" role="status">
                 <span className="flex items-end gap-1" aria-hidden="true">
                   <span className="w-1.5 h-1.5 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: '0ms' }} />
@@ -626,11 +651,11 @@ export default function CoachChatSection() {
         </div>
       )}
 
-      {error === 'generic' && <p role="alert" className="text-xs text-red-500">{t('coachChat.errorGeneric')}</p>}
-      {error === 'cap' && <p role="alert" className="text-xs text-red-500">{t('coachChat.errorCap')}</p>}
-      {error === 'rate' && <p role="alert" className="text-xs text-red-500">{t('coachChat.errorRateLimit')}</p>}
+      {error === 'generic' && <p role="alert" className="text-xs text-red-800 dark:text-red-300">{t('coachChat.errorGeneric')}</p>}
+      {error === 'cap' && <p role="alert" className="text-xs text-red-800 dark:text-red-300">{t('coachChat.errorCap')}</p>}
+      {error === 'rate' && <p role="alert" className="text-xs text-red-800 dark:text-red-300">{t('coachChat.errorRateLimit')}</p>}
       {dailyLeft !== null && (
-        <p className="text-2xs text-text-muted">{t('coachChat.dailyLeft', { n: dailyLeft })}</p>
+        <p className="text-xs text-text-muted">{t('coachChat.dailyLeft', { n: dailyLeft })}</p>
       )}
 
       <div className="flex gap-2">
@@ -654,6 +679,12 @@ export default function CoachChatSection() {
           {t('coachChat.send')}
         </button>
       </div>
+      <ReportAIModal
+        isOpen={reportSnippet !== null}
+        onClose={() => setReportSnippet(null)}
+        sourceFeature="AI Coach Chat"
+        aiContentSnippet={reportSnippet ?? ''}
+      />
     </section>
   );
 }

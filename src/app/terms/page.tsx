@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import LegalLangSync from '@/components/LegalLangSync';
+import LegalHindiSummary from '@/components/LegalHindiSummary';
 import { Dumbbell, ArrowLeft, Scale, Shield, AlertTriangle, FileText, CheckCircle2, Sparkles, HardDrive, Flag } from 'lucide-react';
 import type { Metadata } from 'next';
 import { SUPPORT_EMAIL, LEGAL_LAST_UPDATED, LEGAL_VERSION } from '@/lib/legal';
@@ -22,7 +23,7 @@ export default function TermsPage() {
           <div className="w-8 h-8 rounded-lg bg-bg-secondary border border-border flex items-center justify-center text-accent">
             <Dumbbell className="w-4 h-4" />
           </div>
-          <span className="text-lg font-black tracking-tight font-mono text-text-primary group-hover:text-accent transition-colors">
+          <span className="text-lg font-black tracking-tight font-mono text-text-primary group-hover:text-accent-text transition-colors">
             ASCEND
           </span>
         </Link>
@@ -37,7 +38,7 @@ export default function TermsPage() {
       </div>
 
       <div className="space-y-2">
-        <div className="flex items-center gap-2 text-accent">
+        <div className="flex items-center gap-2 text-accent-text">
           <Scale className="w-6 h-6" />
           <h1 className="text-xl sm:text-2xl font-black font-mono tracking-tight">
             TERMS OF SERVICE
@@ -48,6 +49,8 @@ export default function TermsPage() {
         </p>
       </div>
 
+      <LegalHindiSummary summary="ASCEND एक फिटनेस लॉगिंग ऐप है, चिकित्सा सलाह नहीं। ऐप का उपयोग अपने विवेक और ज़िम्मेदारी से करें। आपका डेटा आपका है। AI द्वारा दिए गए सुझाव सामान्य जानकारी हैं — दर्द या चोट होने पर व्यायाम रोकें और डॉक्टर से सलाह लें।" />
+
       {/* Summary Box */}
       <div className="p-4 rounded-xl bg-bg-secondary border border-border space-y-2 text-sm text-text-secondary">
         <span className="text-xs uppercase tracking-wider font-bold text-accent-text block">
@@ -55,19 +58,19 @@ export default function TermsPage() {
         </span>
         <ul className="space-y-1.5 text-sm">
           <li className="flex items-start gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
             <span>ASCEND is an analytical workout journal, NOT a doctor, physical therapist, or clinical dietitian.</span>
           </li>
           <li className="flex items-start gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
             <span>Heavy resistance training carries inherent risks of injury; you voluntarily assume all training risks.</span>
           </li>
           <li className="flex items-start gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
             <span>Your data is stored locally on your device by default. If you sign in, it also syncs to your private cloud account (see Section 3). In Guest Mode, you are responsible for maintaining your own backup files via the Data Vault.</span>
           </li>
           <li className="flex items-start gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
             <span>AI features are synthetic assistants with an integrated in-app reporting button for content review.</span>
           </li>
         </ul>
@@ -117,7 +120,7 @@ export default function TermsPage() {
             ASCEND operates on a local-first architecture. In Guest Mode, your personal records, body metrics, workouts, active drafts, and meals reside strictly within your device&apos;s browser memory (<code className="text-text-primary bg-bg-secondary px-1 py-0.5 rounded">localStorage</code>). For athletes opting into Cloud Mode, records are synchronized with an encrypted Supabase database protected by Row Level Security.
           </p>
           <p>
-            In Guest Mode, ASCEND cannot recover your data if you clear your browser history, reset your device, or delete web storage without a previously exported backup file. You are encouraged to download regular <code className="text-text-primary bg-bg-secondary px-1 py-0.5 rounded">.json</code> backups via the Data Vault or sign in for cloud sync. Users can delete their account and all associated cloud data at any time in Settings or via <Link href="/delete-account" className="text-accent underline">our deletion portal</Link>.
+            In Guest Mode, ASCEND cannot recover your data if you clear your browser history, reset your device, or delete web storage without a previously exported backup file. You are encouraged to download regular <code className="text-text-primary bg-bg-secondary px-1 py-0.5 rounded">.json</code> backups via the Data Vault or sign in for cloud sync. Users can delete their account and all associated cloud data at any time in Settings or via <Link href="/delete-account" className="text-accent-text underline">our deletion portal</Link>.
           </p>
         </section>
 
@@ -128,16 +131,16 @@ export default function TermsPage() {
             4. Generative Athletic Intelligence, Reporting &amp; Conduct
           </h2>
           <p>
-            ASCEND provides optional generative athletic utilities (Autoregulated Coach, Meal Photo Estimator, Natural Language Voice Logger) powered by commercial AI providers — Groq, OpenRouter, and Google Gemini — via a server-side fallback chain. Output generated by AI is synthetic and probabilistic. ASCEND does not warrant the clinical accuracy of nutrition estimates or the fitness suitability of training splits. ASCEND&apos;s fitness and nutrition guidance is general educational information, not medical advice; see Section 2 and our <Link href="/disclaimer" className="text-accent underline">Medical &amp; Safety Disclaimer</Link>.
+            ASCEND provides optional generative athletic utilities (Autoregulated Coach, Meal Photo Estimator, Natural Language Voice Logger) powered by AI providers — Groq, OpenRouter, and Google Gemini — via a server-side fallback chain. Output generated by AI is synthetic and probabilistic. ASCEND does not warrant the clinical accuracy of nutrition estimates or the fitness suitability of training splits. ASCEND&apos;s fitness and nutrition guidance is general educational information, not medical advice; see Section 2 and our <Link href="/disclaimer" className="text-accent-text underline">Medical &amp; Safety Disclaimer</Link>.
           </p>
           <p>
             Users agree NOT to use AI features to generate abusive, offensive, defamatory, or harmful content, or to attempt prompt injection attacks against the service.
           </p>
           <p>
-            <strong>Free-Tier Models &amp; Your Data:</strong> Some models in the AI fallback chain are free-tier services (served via OpenRouter). When a free-tier model handles your request, its provider may retain the text you submitted and use it to operate, improve, or train its models, under that provider&apos;s own terms and privacy policy. Commercial-tier providers in the chain do not train on API data; meal photos are sent to free-tier vision models only as a fallback when the commercial providers are unavailable, as the Privacy Policy describes. Do not enter sensitive personal information into AI features. See our <Link href="/privacy" className="text-accent underline">Privacy Policy</Link> for exactly what is sent.
+            <strong>Free-Tier Models &amp; Your Data:</strong> Some models in the AI fallback chain are free-tier services (served via OpenRouter). When a free-tier model handles your request, its provider may retain the text you submitted and use it to operate, improve, or train its models, under that provider&apos;s own terms and privacy policy. Commercial-tier providers in the chain do not train on API data; meal photos go to Groq first, then to free-tier vision models via OpenRouter if Groq is unavailable, and only then to Google Gemini, as the Privacy Policy describes. Do not enter sensitive personal information into AI features. See our <Link href="/privacy" className="text-accent-text underline">Privacy Policy</Link> for exactly what is sent.
           </p>
           <p>
-            <strong>In-App Reporting:</strong> If you receive any objectionable, unsafe, or inappropriate AI output, you must report it using the integrated in-app flag button. Flagged content is immediately suppressed and logged for safety review in compliance with Google Play Store AI Policies.
+            <strong>In-App Reporting:</strong> If you receive any objectionable, unsafe, or inappropriate AI output, you must report it using the integrated in-app flag button. The report (reason, optional details, and an excerpt of the output) is sent to the developer for safety review in compliance with Google Play Store AI Policies, and a copy is kept on your device.
           </p>
         </section>
 
@@ -177,7 +180,7 @@ export default function TermsPage() {
             8. Contact &amp; Updates to Terms
           </h2>
           <p>
-            We reserve the right to modify these Terms of Service at any time. Continued use of the application following any modifications signifies your acceptance of the updated terms. For legal inquiries, contact <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent underline">{SUPPORT_EMAIL}</a>.
+            ASCEND is operated by SHIVAM KUMAR (sole proprietorship), Samastipur, Bihar, India. We reserve the right to modify these Terms of Service at any time; material changes are announced in the app with the new version number. Continued use of the application following any modifications signifies your acceptance of the updated terms. For legal inquiries, contact <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent-text underline">{SUPPORT_EMAIL}</a>.
           </p>
         </section>
       </div>

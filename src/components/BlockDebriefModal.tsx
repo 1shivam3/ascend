@@ -68,7 +68,7 @@ export default function BlockDebriefModal({ isOpen, onClose, block, onStartNextB
               <h3 className="font-bold text-base text-text-primary leading-tight">
                 {t('weeklyReview.debriefTitle', { name: debrief.blockName })}
               </h3>
-              <p className="text-2xs text-text-muted font-mono">
+              <p className="text-xs text-text-muted font-mono">
                 {t('weeklyReview.debriefSubtitle', { date: debrief.endDate })}
               </p>
             </div>

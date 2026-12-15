@@ -23,7 +23,7 @@ import { useSupabaseSync } from '@/lib/supabase/useSupabaseSync';
 import { isPermanentAccount } from '@/lib/data-location';
 import { useTranslation } from '@/lib/i18n';
 import { useToast } from '@/components/ui/Toast';
-import { exportFullBackupJSON } from '@/lib/storage';
+import { exportFullBackupJSON, backupExceedsImportCap } from '@/lib/storage';
 import { getLocalTodayStr } from '@/lib/formatters';
 import {
   decideBackupNudge,
@@ -34,7 +34,15 @@ import {
   recordBackupExported,
   type BackupNudgeMilestone,
 } from '@/lib/backup-nudge';
-import AuthModal from './AuthModal';
+import dynamic from 'next/dynamic';
+import SheetSkeleton from '@/components/SheetSkeleton';
+// PERF-4/7: auth surface loads on tap, not with Home.
+// P2-U5: skeleton while the chunk loads (mount gated on open below).
+const AuthModal = dynamic(() => import('./AuthModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+import { exportFile } from '@/lib/export-file';
 
 export default function BackupNudge() {
   const { t } = useTranslation();
@@ -72,20 +80,34 @@ export default function BackupNudge() {
     setMilestone(null);
   };
 
-  const handleDownloadBackup = () => {
+  const handleDownloadBackup = async () => {
     try {
-      const jsonStr = exportFullBackupJSON();
-      const blob = new Blob([jsonStr], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `ascend-backup-${getLocalTodayStr()}.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      // FUNC-26: live state at click time; null = empty/failed.
+      const jsonStr = exportFullBackupJSON(
+        useStore.getState() as unknown as Record<string, any>
+      );
+      if (!jsonStr) {
+        toast.error(t('settings.exportErrorMsg'), t('settings.exportErrorTitle'));
+        return;
+      }
+      // Native: share sheet (blob downloads no-op in Android WebView).
+      // Success toast + nudge dismissal only on real success.
+      const res = await exportFile({
+        filename: `ascend-backup-${getLocalTodayStr()}.json`,
+        data: jsonStr,
+        mimeType: 'application/json',
+      });
+      if (!res.ok) {
+        if (!res.cancelled) {
+          toast.error(t('settings.exportErrorMsg'), t('settings.exportErrorTitle'));
+        }
+        return;
+      }
       recordBackupExported();
       toast.success(t('settings.backupSavedMsg'), t('settings.backupSavedTitle'));
+      if (backupExceedsImportCap(jsonStr)) {
+        toast.info(t('vault.exportTooLargeMsg'), t('vault.exportTooLargeTitle'));
+      }
     } catch {
       toast.error(t('settings.exportErrorMsg'), t('settings.exportErrorTitle'));
       return;
@@ -109,7 +131,7 @@ export default function BackupNudge() {
           className="bg-bg-card border border-amber-500/30 rounded-2xl p-4 shadow-xs"
         >
           <div className="flex items-start gap-3">
-            <ShieldAlert className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" aria-hidden />
+            <ShieldAlert className="w-5 h-5 text-amber-800 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden />
             <div className="flex-1 min-w-0">
               <div className="flex items-start justify-between gap-2">
                 <h3 className="text-sm font-semibold text-text-primary">
@@ -119,7 +141,7 @@ export default function BackupNudge() {
                   type="button"
                   onClick={dismiss}
                   aria-label={t('common.close')}
-                  className="p-1 -m-1 text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+                  className="tap-44 p-1 -m-1 text-text-muted hover:text-text-primary transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -131,11 +153,15 @@ export default function BackupNudge() {
                     : 'backupNudge.bodyEstablished'
                 )}
               </p>
+              {/* SEC-14: plaintext-export warning before download. */}
+              <p className="text-xs text-amber-800/90 dark:text-amber-400/90 leading-relaxed mt-2">
+                {t('vault.plaintextWarning')}
+              </p>
               <div className="flex flex-wrap gap-2 mt-3">
                 <button
                   type="button"
                   onClick={handleDownloadBackup}
-                  className="inline-flex items-center gap-1.5 bg-accent hover:bg-accent-dim text-accent-on text-xs font-semibold px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-accent-on text-xs font-semibold px-3.5 py-2.5 min-h-[44px] rounded-xl transition-colors cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden />
                   {t('vault.downloadBackup')}
@@ -143,7 +169,7 @@ export default function BackupNudge() {
                 <button
                   type="button"
                   onClick={handleCreateAccount}
-                  className="inline-flex items-center bg-bg-secondary hover:bg-bg-tertiary text-text-primary text-xs font-semibold px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer"
+                  className="inline-flex items-center bg-bg-secondary hover:bg-bg-tertiary text-text-primary text-xs font-semibold px-3.5 py-2.5 min-h-[44px] rounded-xl transition-colors cursor-pointer"
                 >
                   {t('auth.createTitle')}
                 </button>
@@ -152,7 +178,7 @@ export default function BackupNudge() {
           </div>
         </section>
       )}
-      <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
+      {authOpen && <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />}
     </>
   );
 }

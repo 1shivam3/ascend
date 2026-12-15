@@ -18,14 +18,17 @@ import {
   Flame,
   Droplets,
   Snowflake,
-  Footprints,
   MessageCircleHeart,
   TrendingUp,
   Leaf,
   Video,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { useStore } from '@/lib/store';
+import SheetSkeleton from '@/components/SheetSkeleton';
+import { useStore, homeStartDraftAction } from '@/lib/store';
+import { warnIfSaveNotPersisted } from '@/lib/save-health-toast';
+import { useShallow } from 'zustand/react/shallow';
+import ConfirmationModal from '@/components/ConfirmationModal';
 import { useToday } from '@/lib/use-today';
 import { useTranslation } from '@/lib/i18n';
 
@@ -35,7 +38,6 @@ import { renderLocalizedSentence, formatCheckInList } from '@/lib/coach-i18n';
 import type { StringKey } from '@/lib/i18n/en';
 import { buildActiveDays, calculateStreak } from '@/lib/streak-freeze';
 import { calculateReadiness, recentCheckinsBefore } from '@/lib/coach-engine';
-import { buildHealthSignals } from '@/lib/health-connect';
 import { buildPercentSuggestions } from '@/lib/percent-1rm';
 import { useCoachDigest } from '@/lib/use-coach-digest';
 import {
@@ -78,16 +80,34 @@ const BODY_PART_KEY: Record<string, StringKey> = {
   Conditioning: 'home.bodyPartConditioning',
 };
 
-const LogPastWorkoutModal = dynamic(() => import('@/components/LogPastWorkoutModal'), { ssr: false });
-const ScanMealModal = dynamic(() => import('@/components/ScanMealModal'), { ssr: false });
-const PostWorkoutTakeModal = dynamic(() => import('@/components/PostWorkoutTakeModal'), { ssr: false });
-const BarcodeScannerModal = dynamic(() => import('@/components/BarcodeScannerModal'), { ssr: false });
-const BodyMetricsModal = dynamic(() => import('@/components/BodyMetricsModal'), { ssr: false });
-const FormCoachModal = dynamic(() => import('@/features/form-coach/components/FormCoachModal'), { ssr: false });
+const LogPastWorkoutModal = dynamic(() => import('@/components/LogPastWorkoutModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+const ScanMealModal = dynamic(() => import('@/components/ScanMealModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+const PostWorkoutTakeModal = dynamic(() => import('@/components/PostWorkoutTakeModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+const BarcodeScannerModal = dynamic(() => import('@/components/BarcodeScannerModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+const BodyMetricsModal = dynamic(() => import('@/components/BodyMetricsModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+const FormCoachModal = dynamic(() => import('@/features/form-coach/components/FormCoachModal'), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
 
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import BackupNudge from '@/components/BackupNudge';
-import { calculateMealMacros, scaleMacroGoalsToCalories } from '@/lib/macros';
+import { calculateMealMacros, scaleMacroGoalsToCalories, getAbsurdQuantityWarning } from '@/lib/macros';
 import { effectiveMacroGoals, dayScaledGoals, fallbackMacroGoals, fallbackProteinTargetG, missingTargetInputs } from '@/lib/effective-goals';
 import TargetEstimateNote from '@/components/TargetEstimateNote';
 import { hasRealBodyStats } from '@/lib/body-stats';
@@ -99,7 +119,8 @@ import { CollapsibleDetails } from '@/components/ui/CollapsibleDetails';
 import { PlannedWorkout, PlannedExercise, DayOfWeek, FoodItem, MealEntry } from '@/lib/types';
 import { CalorieAdjustmentRecord } from '@/lib/coach-engine';
 import { getDailyQuote } from '@/lib/quotes';
-import { getProteinGapSuggestion, isHintDismissed } from '@/lib/nutrition-coach';
+import { getProteinGapSuggestion, isHintDismissed, resolveDietForSuggestions } from '@/lib/nutrition-coach';
+import { calorieTargetWriteBlocked } from '@/lib/minor-targets';
 import { getTodaySessionState, createWorkoutDraftFromPlan, estimateSessionMinutes } from '@/lib/workout-engine';
 import { getScheduledWorkoutForDay, getTodayDayOfWeek, getWorkoutBodyParts } from '@/lib/workout-schedule';
 import ReminderCenterModal from '@/components/ReminderCenterModal';
@@ -142,7 +163,44 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     awardXpEvents,
     uiPreferences,
     setUiPreferences,
-  } = useStore();
+  } = useStore(
+    // PERF-10: selector + shallow compare — Home no longer
+    // re-renders on every unrelated store write.
+    useShallow((s) => ({
+      profile: s.profile,
+      prs: s.prs,
+      workouts: s.workouts,
+      meals: s.meals,
+      macroGoals: s.macroGoals,
+      mealDayKinds: s.mealDayKinds,
+      trainingProfile: s.trainingProfile,
+      plannedWorkouts: s.plannedWorkouts,
+      addPlannedWorkout: s.addPlannedWorkout,
+      activeWorkoutDraft: s.activeWorkoutDraft,
+      saveWorkoutDraft: s.saveWorkoutDraft,
+      weeklySchedule: s.weeklySchedule,
+      setDaySchedule: s.setDaySchedule,
+      theme: s.theme,
+      waterLogs: s.waterLogs,
+      hydrationConfig: s.hydrationConfig,
+      logWater: s.logWater,
+      addMeal: s.addMeal,
+      bodyMetrics: s.bodyMetrics,
+      creatineLogs: s.creatineLogs,
+      creatineConfig: s.creatineConfig,
+      dailyCheckins: s.dailyCheckins,
+      setDailyCheckin: s.setDailyCheckin,
+      xp: s.xp,
+      streak: s.streak,
+      challenges: s.challenges,
+      optInChallenge: s.optInChallenge,
+      dismissChallenge: s.dismissChallenge,
+      grantChallengeReward: s.grantChallengeReward,
+      awardXpEvents: s.awardXpEvents,
+      uiPreferences: s.uiPreferences,
+      setUiPreferences: s.setUiPreferences,
+    })),
+  );
 
   const toast = useToast();
   const { t, language } = useTranslation();
@@ -212,9 +270,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   }, [normalizedWorkouts, meals, streak.freezesAvailable, todayStr]);
 
   // Readiness, computed on render from the coach engine — including
-  // today's feel check-in when the user has given one, plus Health
-  // Connect device signals when the user has connected them.
-  const healthSummary = useStore((state) => state.healthSummary);
+  // today's feel check-in when the user has given one.
   const todayCheckin = dailyCheckins?.[todayStr];
   const readiness = useMemo(
     () =>
@@ -222,10 +278,9 @@ export default function HomePage({ onNavigate }: HomePageProps) {
         normalizedWorkouts,
         bodyMetrics || [],
         todayCheckin,
-        buildHealthSignals(healthSummary),
         recentCheckinsBefore(dailyCheckins, todayStr)
       ),
-    [normalizedWorkouts, bodyMetrics, todayCheckin, healthSummary, dailyCheckins, todayStr]
+    [normalizedWorkouts, bodyMetrics, todayCheckin, dailyCheckins, todayStr]
   );
 
   // FND-02: recompute the coach model on Today mount, so Coach notes
@@ -335,7 +390,14 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   const hydrationPct = Math.min(100, Math.round((todayWaterMl / hydrationTargetMl) * 100));
 
   // Scanned barcode food → logged straight to today's meals.
-  const handleAddScannedFoodFromHome = (scannedItem: FoodItem) => {
+  const handleAddScannedFoodFromHome = (scannedItem: FoodItem): boolean => {
+    // FUNC-64: same absurd-quantity guard as the Meals path — this
+    // quick-action path had none, and rejection must not toast success.
+    const absurd = getAbsurdQuantityWarning(scannedItem);
+    if (absurd) {
+      toast.error(t(absurd.key, absurd.params), t('toast.titleUnlikelyQty'));
+      return false;
+    }
     const newMeal: MealEntry = {
       id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `meal_${Date.now()}`,
       date: todayStr,
@@ -344,6 +406,8 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     };
     addMeal(newMeal);
     toast.success(t('toast.scannedLoggedShort', { name: scannedItem.name, kcal: scannedItem.calories }), t('toast.titleScannedLogged'));
+    warnIfSaveNotPersisted(toast, t); // P3-C4
+    return true;
   };
 
   // Modal triggers
@@ -436,6 +500,10 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   };
 
   // Launch or resume workout session
+  const [pendingReplacePlan, setPendingReplacePlan] = useState<PlannedWorkout | null>(null);
+  // P2-F5: same-plan but stale / not today's draft — explicit
+  // stale-resume confirm before it may open (see homeStartDraftAction).
+  const [isStaleResumeConfirmOpen, setIsStaleResumeConfirmOpen] = useState(false);
   const handleStartWorkoutFromHome = (targetPlan?: PlannedWorkout | null) => {
     if (sessionInfo.status === 'completed' && !targetPlan) {
       onNavigate('workout');
@@ -446,6 +514,35 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       ? plannedWorkouts.find((p) => p.id === sessionInfo.plannedWorkoutId)
       : null) || plannedWorkouts[0];
 
+    // FUNC-14 + P2-F5: never silently overwrite a draft holding
+    // logged work, and never silently resume a stale same-plan
+    // draft either (plan IDs recur weekly). Resume intent does NOT
+    // refresh savedAt — that defeated the 12h stale prompt; only
+    // the explicit stale-confirm below records a fresh decision.
+    const existingDraft = useStore.getState().activeWorkoutDraft;
+    const action = homeStartDraftAction(
+      existingDraft,
+      planToStart?.id ?? null,
+      Date.now(),
+      todayStr,
+    );
+    if (action === 'resume' && existingDraft) {
+      saveWorkoutDraft({ ...existingDraft, autoStart: true });
+      onNavigate('workout');
+      return;
+    }
+    if (action === 'stale-confirm') {
+      setIsStaleResumeConfirmOpen(true);
+      return;
+    }
+    if (action === 'replace-confirm' && planToStart) {
+      setPendingReplacePlan(planToStart);
+      return;
+    }
+    startWorkoutFromHomeNow(planToStart);
+  };
+
+  const startWorkoutFromHomeNow = (planToStart: PlannedWorkout | null | undefined) => {
     if (planToStart && planToStart.exercises && planToStart.exercises.length > 0) {
       const applications = useStore.getState().policyDecisionApplications || [];
       // %1RM mode (opt-in per plan): suggested loads for main compounds.
@@ -510,7 +607,10 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   // Task 1.1: with no stored goals and placeholder body stats, there
   // is no honest target — the strip shows the "set your weight"
   // prompt instead of a fallback number derived from defaults.
-  const targetsNeedBodyStats = !macroGoals && !hasRealBodyStats(profile);
+  // P4-K1S: stored goals suppressed by minor/unknown-age
+  // enforcement count as no target — prompt for stats.
+  const targetsNeedBodyStats =
+    !effectiveMacroGoals(macroGoals, profile) && !hasRealBodyStats(profile);
   // QA-hardening R5: on the derived-target path, name the engine
   // inputs that are missing/defaulted — the target is an estimate.
   const estimateMissing = !macroGoals ? missingTargetInputs(profile) : [];
@@ -555,7 +655,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   const homeProteinHint =
     uiPreferences.coachEnabled && !isHintDismissed(todayStr, 'protein') && fuelStats.targetProtein !== null
       ? getProteinGapSuggestion({
-          diet: profile?.dietPreference || 'non_vegetarian',
+          diet: resolveDietForSuggestions(profile),
           proteinLoggedG: fuelStats.proteinExact,
           proteinTargetG: fuelStats.targetProtein,
           hour: new Date().getHours(),
@@ -576,7 +676,6 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   // the sections in resolvedToday order (sectionNodes below), and the
   // Customize button last. No flex `order` indirection (UI-1b-06).
   const shown = (id: string) => resolvedToday.find((s) => s.id === id)?.shown ?? true;
-  const stepsVisible = !!(healthSummary && healthSummary.date === todayStr && healthSummary.stepsToday > 0);
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
 
   const handleToggleSection = (id: string, next: boolean) => {
@@ -618,7 +717,6 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     hydration: t('home.hydration'),
     readiness: t('home.readiness'),
     level: t('home.level'),
-    steps: t('health.stepsToday'),
     challenge: t('home.monthlyChallenge'),
     'weekly-review-detail': t('weeklyReview.cardTitle'),
     quote: t('home.quote'),
@@ -669,7 +767,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                 / {formatNumber(fuelStats.targetCalories)}
               </span>
             ) : (
-              <span className="text-2xs text-accent-text font-semibold block mt-1">
+              <span className="text-xs text-accent-text font-semibold block mt-1">
                 {t('targets.setWeightPrompt')}
               </span>
             )}
@@ -700,7 +798,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                 / {fuelStats.targetProtein} g
               </span>
             ) : (
-              <span className="text-2xs text-accent-text font-semibold block mt-1">
+              <span className="text-xs text-accent-text font-semibold block mt-1">
                 {t('targets.setWeightPrompt')}
               </span>
             )}
@@ -721,7 +819,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
         <button
           type="button"
           onClick={() => onNavigate('meals')}
-          className="w-full flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-bg-card border border-border/60 text-left cursor-pointer hover:border-accent/40 transition-colors pressable"
+          className="w-full flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-bg-card border border-border/60 text-left cursor-pointer hover:border-accent/40 transition-colors pressable"
         >
           <Leaf className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
           <span className="text-xs text-text-secondary leading-relaxed">
@@ -734,7 +832,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <button
             type="button"
             onClick={() => onNavigate('meals')}
-            className="text-2xs text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+            className="text-xs text-text-muted hover:text-text-primary transition-colors min-h-[44px] inline-flex items-center cursor-pointer"
           >
             {t('home.carbsFat', { carbs: fuelStats.carbs, fat: fuelStats.fat })}
           </button>
@@ -780,7 +878,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                         for (const s of checkIn.sessions) dismissCheckIn(`missed:${s.date}:${s.name}`);
                         handleStartWorkoutFromHome(plan);
                       }}
-                      className="mt-2 px-3 py-1.5 rounded-lg bg-accent text-accent-on text-2xs font-bold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer"
+                      className="mt-2 px-3 py-1.5 rounded-lg bg-accent text-accent-on text-xs font-bold hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] transition-all min-h-[44px] cursor-pointer"
                     >
                       {t('home.doItToday', { name: plan.name })}
                     </button>
@@ -824,6 +922,13 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                   type="button"
                   onClick={() => {
                     const current = useStore.getState().macroGoals;
+                    // P3-K1: minor / unknown-age + placeholder stats —
+                    // the store would refuse this calorie write; say
+                    // so honestly and record nothing as applied.
+                    if (calorieTargetWriteBlocked(profile)) {
+                      toast.error(t('goals.blockedNeedsBodyStats'), t('toast.titleUnsafeTarget'));
+                      return;
+                    }
                     const record: CalorieAdjustmentRecord = {
                       appliedAt: todayStr,
                       appliedTargetKcal: nutritionSuggestion.newCalories,
@@ -839,7 +944,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                     recordCalorieAdjustment(record);
                     toast.success(t('toast.targetUpdated', { kcal: formatNumber(nutritionSuggestion.newCalories) }), t('toast.titleCaloriesAdjusted'));
                   }}
-                  className="mt-2 py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all cursor-pointer"
+                  className="mt-2 py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all min-h-[44px] cursor-pointer"
                 >
                   {t('home.applyKcal', { kcal: formatNumber(nutritionSuggestion.newCalories) })}
                 </button>
@@ -913,7 +1018,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                 : t('home.streakStart')}
             </p>
             {streakInfo.currentStreak > 0 && streak.freezesAvailable > 0 && (
-              <span className="inline-flex items-center gap-1 text-2xs font-semibold text-text-muted ml-auto shrink-0">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-text-muted ml-auto shrink-0">
                 <Snowflake className="w-3.5 h-3.5" aria-hidden="true" />
                 {t(streak.freezesAvailable === 1 ? 'home.freezesOne' : 'home.freezesMany', { count: streak.freezesAvailable })}
               </span>
@@ -921,7 +1026,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           </div>
         )}
         {uiPreferences.gamificationEnabled && streakInfo.freezeConsumed && (
-          <p className="text-2xs text-text-muted -mt-1 mb-3">
+          <p className="text-xs text-text-muted -mt-1 mb-3">
             {t('home.freezeCovered')}
           </p>
         )}
@@ -958,7 +1063,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
             : t('home.streakStart')}
         </p>
         {streakInfo.currentStreak > 0 && streak.freezesAvailable > 0 && (
-          <span className="inline-flex items-center gap-1 text-2xs font-semibold text-text-muted ml-auto shrink-0">
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-text-muted ml-auto shrink-0">
             <Snowflake className="w-3.5 h-3.5" aria-hidden="true" />
             {t(streak.freezesAvailable === 1 ? 'home.freezesOne' : 'home.freezesMany', { count: streak.freezesAvailable })}
           </span>
@@ -981,7 +1086,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-accent/15 text-accent flex items-center justify-center">
             <Camera className="w-4 h-4" />
           </span>
-          <span className="text-2xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.mealScan')}</span>
+          <span className="text-xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.mealScan')}</span>
         </button>
         <button
           type="button"
@@ -991,7 +1096,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-accent/15 text-accent flex items-center justify-center">
             <Barcode className="w-4 h-4" />
           </span>
-          <span className="text-2xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.scan')}</span>
+          <span className="text-xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.scan')}</span>
         </button>
         <button
           type="button"
@@ -1001,7 +1106,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-accent/15 text-accent flex items-center justify-center">
             <Scale className="w-4 h-4" />
           </span>
-          <span className="text-2xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.weight')}</span>
+          <span className="text-xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.weight')}</span>
         </button>
         <button
           type="button"
@@ -1011,7 +1116,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-accent/15 text-accent flex items-center justify-center">
             <Video className="w-4 h-4" />
           </span>
-          <span className="text-2xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.formCheck')}</span>
+          <span className="text-xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.formCheck')}</span>
         </button>
       </div>
 
@@ -1023,7 +1128,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       <div className="bg-bg-card border border-border/80 rounded-2xl p-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-800 dark:text-sky-400 flex items-center justify-center">
               <Droplets className="w-4 h-4" />
             </span>
             <div>
@@ -1081,7 +1186,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
             <span className="text-xl sm:text-2xl font-bold text-text-primary tabular-nums leading-tight">
               {readiness.score} <span className="text-sm font-semibold text-text-muted">{t(READINESS_LABEL_KEY[readiness.band] ?? 'home.readinessReady')}</span>
             </span>
-            <span className="flex items-center gap-0.5 text-2xs font-semibold text-text-muted mt-1">
+            <span className="flex items-center gap-0.5 text-xs font-semibold text-text-muted mt-1">
               {t('home.details')}
               <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
             </span>
@@ -1122,28 +1227,6 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     fallback after it when the matrix is hidden) — no standalone
     streak section anymore. */
     
-    /* ── 8a2. STEPS (Health Connect, only when synced data exists) ──── */
-    'steps': (
-      <div className={stepsVisible && shown('steps') ? undefined : 'hidden'}>
-      {healthSummary && healthSummary.date === todayStr && healthSummary.stepsToday > 0 && (
-        <div className="bg-bg-card border border-border/80 rounded-2xl px-4 py-3 shadow-xs flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-accent/15 flex items-center justify-center shrink-0">
-            <Footprints className="w-4 h-4 text-accent" />
-          </div>
-          <div className="min-w-0">
-            <span className="text-xs font-bold text-text-primary block">
-              {t('health.stepsToday')}
-            </span>
-            <span className="text-2xs text-text-muted block">{t('health.sourceLabel')}</span>
-          </div>
-          <span className="ml-auto text-sm font-black font-mono text-text-primary tabular-nums">
-            {formatNumber(healthSummary.stepsToday)}
-          </span>
-        </div>
-      )}
-
-      </div>
-    ),
     /* ── 8c. MONTHLY CHALLENGE (opt-in, dismissible) ────────────────────── */
     'challenge': (
       <div className={uiPreferences.gamificationEnabled && homeChallenge && shown('challenge') ? undefined : 'hidden'}>
@@ -1163,12 +1246,12 @@ export default function HomePage({ onNavigate }: HomePageProps) {
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+              <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <Trophy className="w-4 h-4" />
               </span>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-text-primary">{homeChallenge.def.titleKey ? t(homeChallenge.def.titleKey) : homeChallenge.def.title}</p>
-                <p className="text-2xs text-text-muted mt-0.5 leading-relaxed">{homeChallenge.def.descriptionKey ? t(homeChallenge.def.descriptionKey) : homeChallenge.def.description}</p>
+                <p className="text-xs text-text-muted mt-0.5 leading-relaxed">{homeChallenge.def.descriptionKey ? t(homeChallenge.def.descriptionKey) : homeChallenge.def.description}</p>
               </div>
             </div>
             {!homeChallenge.optedIn && (
@@ -1206,7 +1289,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                 optInChallenge(homeChallenge.key);
                 toast.success(t('toast.challengeJoined'), t('toast.titleChallengeAccepted'));
               }}
-              className="mt-3 py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all cursor-pointer"
+              className="mt-3 py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all min-h-[44px] cursor-pointer"
             >
               {t('home.joinChallenge')}
             </button>
@@ -1233,14 +1316,16 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           on the Chalk/Graphite palette. */}
       <div className="bg-bg-card border border-border/80 rounded-2xl p-5 shadow-xs text-center">
         <p className="text-xs text-text-muted italic leading-relaxed">&ldquo;{dailyQuote.text}&rdquo;</p>
-        <p className="text-2xs text-text-muted mt-1 font-mono">— {dailyQuote.author}</p>
+        <p className="text-xs text-text-muted mt-1 font-mono">— {dailyQuote.author}</p>
       </div>
       </div>
     ),
   };
 
+  // AND-11: no pt-* utility on the root — it would override .page's
+  // safe-area-inset-top padding (utilities layer beats components).
   return (
-    <div className="page animate-fade-in flex flex-col gap-6 page-bottom-safe max-w-md mx-auto px-5 pt-3">
+    <div className="page animate-fade-in flex flex-col gap-6 page-bottom-safe max-w-md mx-auto px-5">
       {/* ── 1. HEADER (Screen 8 & Screen 9) ─────────────────────────────────── */}
       <header className="flex items-center justify-between pt-1">
         <div>
@@ -1267,7 +1352,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           </button>
         </div>
       </header>
-      <p className="-mt-4 text-right text-2xs text-text-muted">{syncText}</p>
+      <p className="-mt-4 text-right text-xs text-text-muted">{syncText}</p>
 
       {/* Task 2.4: guest backup nudge — renders nothing unless a
           milestone is due (see src/lib/backup-nudge.ts). */}
@@ -1281,7 +1366,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <button
             type="button"
             onClick={() => setIsChangeWorkoutOpen(true)}
-            className="text-2xs font-semibold text-text-muted hover:text-text-primary flex items-center gap-0.5 transition-colors cursor-pointer"
+            className="text-xs font-semibold text-text-muted hover:text-text-primary flex items-center gap-0.5 transition-colors cursor-pointer"
           >
             {/* UX #11: the old label "Adaptive Split" meant nothing to a
                 normal user — the button changes today's workout, so it
@@ -1351,7 +1436,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
               handleStartWorkoutFromHome();
             }
           }}
-          className="w-full mt-5 py-3.5 px-4 rounded-xl bg-accent hover:brightness-105 active:scale-[0.99] text-accent-on font-bold text-sm tracking-wide shadow-sm shadow-accent/25 transition-all cursor-pointer text-center"
+          className="w-full mt-5 py-3.5 px-4 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-bold text-sm tracking-wide shadow-sm shadow-accent/25 transition-all cursor-pointer text-center"
         >
           {activeWorkoutDraft
             ? t('home.resumeWorkout')
@@ -1381,7 +1466,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <button
             type="button"
             onClick={() => setIsLogPastModalOpen(true)}
-            className="text-xs font-semibold text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+            className="text-xs font-semibold text-text-muted hover:text-text-primary transition-colors cursor-pointer min-h-[44px] inline-flex items-center px-2"
           >
             {t('home.quickLogPast')}
           </button>
@@ -1430,7 +1515,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
             <div className="p-4 border-b border-border flex items-center justify-between shrink-0 bg-bg-card">
               <div>
                 <h2 className="text-base font-bold text-text-primary">{t('home.changeWorkoutTitle')}</h2>
-                <p className="text-2xs text-text-muted">{t('home.changeWorkoutHint')}</p>
+                <p className="text-xs text-text-muted">{t('home.changeWorkoutHint')}</p>
               </div>
               <button
                 type="button"
@@ -1490,7 +1575,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                                 )}
                               </div>
                               {bodyParts.length > 0 && (
-                                <span className="text-2xs text-accent-text font-medium block mt-0.5">
+                                <span className="text-xs text-accent-text font-medium block mt-0.5">
                                   {bodyParts.map((b) => (BODY_PART_KEY[b] ? t(BODY_PART_KEY[b]) : b)).join(' • ')}
                                 </span>
                               )}
@@ -1504,7 +1589,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                             <button
                               type="button"
                               onClick={() => handleSelectWorkoutForToday(plan)}
-                              className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex-1 text-center cursor-pointer ${
+                              className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex-1 text-center min-h-[44px] cursor-pointer ${
                                 isSelected
                                   ? 'bg-accent/20 text-accent-text border border-accent/40'
                                   : 'bg-bg-elevated hover:bg-bg-secondary text-text-primary border border-border'
@@ -1580,16 +1665,22 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       />
 
       {/* ── LOG PAST WORKOUT MODAL ─────────────────────────────────────────── */}
-      <LogPastWorkoutModal
-        isOpen={isLogPastModalOpen}
-        onClose={() => setIsLogPastModalOpen(false)}
-      />
+      {/* P2-U5: mount-on-open so the dynamic loading skeleton only
+          shows after a tap, never over the page on load. */}
+      {isLogPastModalOpen && (
+        <LogPastWorkoutModal
+          isOpen={isLogPastModalOpen}
+          onClose={() => setIsLogPastModalOpen(false)}
+        />
+      )}
 
       {/* ── SCAN MEAL MODAL ────────────────────────────────────────────────── */}
-      <ScanMealModal
-        isOpen={isScanMealModalOpen}
-        onClose={() => setIsScanMealModalOpen(false)}
-      />
+      {isScanMealModalOpen && (
+        <ScanMealModal
+          isOpen={isScanMealModalOpen}
+          onClose={() => setIsScanMealModalOpen(false)}
+        />
+      )}
 
       {/* ── BARCODE SCANNER MODAL (Quick Action) ───────────────────────────── */}
       {isBarcodeModalOpen && (
@@ -1601,10 +1692,12 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       )}
 
       {/* ── LOG WEIGHT MODAL (Quick Action) ────────────────────────────────── */}
-      <BodyMetricsModal
-        isOpen={isWeightModalOpen}
-        onClose={() => setIsWeightModalOpen(false)}
-      />
+      {isWeightModalOpen && (
+        <BodyMetricsModal
+          isOpen={isWeightModalOpen}
+          onClose={() => setIsWeightModalOpen(false)}
+        />
+      )}
 
       {/* ── FORM COACH MODAL (Quick Action) ─────────────────────────────────── */}
       {isFormCoachOpen && (
@@ -1626,6 +1719,8 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           onClose={() => setIsCompletedWorkoutModalOpen(false)}
           coachEnabled={uiPreferences.coachEnabled}
           completedWorkout={{
+            id: completedWorkoutForToday.id,
+            date: completedWorkoutForToday.date,
             name: completedWorkoutForToday.name || routineDisplayName || 'Completed Session',
             durationMinutes: completedWorkoutForToday.durationMinutes ?? 0,
             durationSeconds: completedWorkoutForToday.durationSeconds,
@@ -1659,6 +1754,49 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       <ChallengesSheet
         isOpen={isChallengesSheetOpen}
         onClose={() => setIsChallengesSheetOpen(false)}
+      />
+
+      {/* ── Stale Same-Plan Draft Confirmation (P2-F5) ─────────────── */}
+      <ConfirmationModal
+        isOpen={isStaleResumeConfirmOpen}
+        onClose={() => setIsStaleResumeConfirmOpen(false)}
+        onConfirm={() => {
+          setIsStaleResumeConfirmOpen(false);
+          const draft = useStore.getState().activeWorkoutDraft;
+          if (!draft) return;
+          // The user explicitly chose to resume the older session:
+          // only now does savedAt refresh, recording that decision
+          // so WorkoutPage does not prompt a second time.
+          saveWorkoutDraft({
+            ...draft,
+            autoStart: true,
+            savedAt: new Date().toISOString(),
+          });
+          onNavigate('workout');
+        }}
+        title={t('train.staleDraftTitle')}
+        message={t('train.staleDraftMsg')}
+        confirmText={t('train.staleDraftConfirm')}
+        cancelText={t('train.keepDraft')}
+        icon="alert"
+      />
+
+      {/* ── Replace In-Progress Draft Confirmation (FUNC-14) ─────────── */}
+      <ConfirmationModal
+        isOpen={!!pendingReplacePlan}
+        onClose={() => setPendingReplacePlan(null)}
+        onConfirm={() => {
+          const plan = pendingReplacePlan;
+          setPendingReplacePlan(null);
+          useStore.getState().clearWorkoutDraft();
+          if (plan) startWorkoutFromHomeNow(plan);
+        }}
+        title={t('train.replaceDraftTitle')}
+        message={t('train.replaceDraftMsg')}
+        confirmText={t('train.replaceDraftConfirm')}
+        cancelText={t('train.keepDraft')}
+        variant="danger"
+        icon="alert"
       />
 
     </div>

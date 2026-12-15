@@ -254,7 +254,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
               <h2 className="text-base sm:text-lg font-bold text-text-primary leading-tight font-sans">
                 {t('editProfile.title')}
               </h2>
-              <p className="text-2xs text-text-muted font-mono">{t('editProfile.subtitle')}</p>
+              <p className="text-xs text-text-muted font-mono">{t('editProfile.subtitle')}</p>
             </div>
           </div>
           <button
@@ -287,7 +287,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
                 type="button"
                 onClick={() => avatarInputRef.current?.click()}
                 disabled={isUploadingAvatar}
-                className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-accent text-accent-on flex items-center justify-center shadow-md active:scale-90 transition-all cursor-pointer"
+                className="absolute -bottom-1 -right-1 w-11 h-11 rounded-full bg-accent text-accent-on flex items-center justify-center shadow-md active:scale-90 transition-all cursor-pointer"
                 title={t('editProfile.changePhoto')}
                 aria-label={t('editProfile.changePhoto')}
               >
@@ -299,7 +299,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
                 type="button"
                 onClick={() => avatarInputRef.current?.click()}
                 disabled={isUploadingAvatar}
-                className="text-xs font-bold text-accent-text hover:underline text-left cursor-pointer disabled:text-text-muted"
+                className="text-xs font-bold text-accent-text hover:underline text-left min-h-[44px] inline-flex items-center cursor-pointer disabled:text-text-muted"
               >
                 {isUploadingAvatar ? t('editProfile.uploading') : avatar ? t('editProfile.changePhotoShort') : t('editProfile.addPhoto')}
               </button>
@@ -307,7 +307,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
                 <button
                   type="button"
                   onClick={() => setAvatar(undefined)}
-                  className="text-2xs font-semibold text-text-muted hover:text-danger flex items-center gap-1 text-left cursor-pointer"
+                  className="text-xs font-semibold text-text-muted hover:text-danger flex items-center gap-1 text-left cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
                   {t('editProfile.removePhoto')}
@@ -339,7 +339,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
               maxLength={MAX_ATHLETE_NAME_LENGTH}
               className="w-full px-3.5 py-2.5 rounded-xl bg-bg-secondary border border-border focus:border-accent text-sm text-text-primary outline-none transition-colors"
             />
-            {errors.name && <p className="text-2xs text-accent-text mt-0.5">{errors.name}</p>}
+            {errors.name && <p className="text-xs text-accent-text mt-0.5">{errors.name}</p>}
           </div>
 
           {/* Gender Selection (Supports Male, Female, Other) —
@@ -385,7 +385,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
                   if (errors.dob) setErrors((prev) => ({ ...prev, dob: '' }));
                 }}
               />
-              {errors.dob && <p className="text-2xs text-accent-text mt-0.5">{errors.dob}</p>}
+              {errors.dob && <p className="text-xs text-accent-text mt-0.5">{errors.dob}</p>}
             </div>
 
             <div className="space-y-1">
@@ -416,7 +416,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
                   className="w-full px-3.5 py-2.5 rounded-xl bg-bg-secondary border border-border focus:border-accent text-sm text-text-primary outline-none transition-colors"
                 />
               )}
-              {errors.age && <p className="text-2xs text-accent-text mt-0.5">{errors.age}</p>}
+              {errors.age && <p className="text-xs text-accent-text mt-0.5">{errors.age}</p>}
             </div>
           </div>
 
@@ -439,7 +439,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
                 placeholder={unit === 'lbs' ? '175.0' : '79.5'}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-bg-secondary border border-border focus:border-accent text-sm text-text-primary outline-none transition-colors"
               />
-              {errors.weight && <p className="text-2xs text-accent-text mt-0.5">{errors.weight}</p>}
+              {errors.weight && <p className="text-xs text-accent-text mt-0.5">{errors.weight}</p>}
             </div>
 
             <div className="space-y-1">
@@ -461,7 +461,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
                 placeholder={unit === 'lbs' ? '70.0' : '178'}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-bg-secondary border border-border focus:border-accent text-sm text-text-primary outline-none transition-colors"
               />
-              {errors.height && <p className="text-2xs text-accent-text mt-0.5">{errors.height}</p>}
+              {errors.height && <p className="text-xs text-accent-text mt-0.5">{errors.height}</p>}
             </div>
           </div>
 
@@ -476,7 +476,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
             </button>
             <button
               type="submit"
-              className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-accent hover:bg-accent-dim text-accent-on text-xs font-bold transition-all shadow-sm shadow-accent/20 cursor-pointer"
+              className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-accent-on text-xs font-bold transition-all shadow-sm shadow-accent/20 cursor-pointer"
             >
               {t('scan.saveChanges')}
             </button>

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
 import { useStore } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import { AIPostWorkoutTake, isSetCompleted, type WorkoutEntry } from '@/lib/types';
 import { calculateWorkoutVolumeKg } from '@/lib/volume';
 import { fetchPostWorkoutTake, generateDeterministicPostWorkoutTake } from '@/lib/ai-coach';
@@ -12,6 +13,8 @@ import { getNextSessionTarget, exerciseHadPain } from '@/lib/workout-engine';
 import { formatDuration, getLocalTodayStr, formatVolume } from '@/lib/formatters';
 import { CollapsibleDetails } from '@/components/ui/CollapsibleDetails';
 import ReportAIModal from '@/components/ReportAIModal';
+import AiNoticeBanner from '@/components/AiNoticeBanner';
+import { hasSeenAiNotice } from '@/lib/ai-notices';
 import { useTranslation } from '@/lib/i18n';
 import {
   Trophy,
@@ -39,6 +42,9 @@ interface PostWorkoutTakeModalProps {
    */
   coachEnabled?: boolean;
   completedWorkout: {
+    /** FUNC-89: session attribution for the PR banner. */
+    id?: string;
+    date?: string;
     name: string;
     durationMinutes?: number;
     durationSeconds?: number;
@@ -58,7 +64,16 @@ export default function PostWorkoutTakeModal({
   const modalRef = useRef<HTMLDivElement>(null);
   const { dialogProps } = useModalA11y(modalRef, isOpen, onClose);
   const { t } = useTranslation();
-  const store = useStore();
+  const { plannedWorkouts, coachBlocks, profile, prs } = useStore(
+    // PERF-10: selector + shallow compare — no re-render on
+    // unrelated store writes.
+    useShallow((s) => ({
+      plannedWorkouts: s.plannedWorkouts,
+      coachBlocks: s.coachBlocks,
+      profile: s.profile,
+      prs: s.prs,
+    })),
+  );
   // "Vs your block" (PR-C): deterministic, local, and only present when
   // this workout belongs to a coach-managed plan. Never blocks the take.
   const blockDebrief = useMemo(() => {
@@ -67,10 +82,10 @@ export default function PostWorkoutTakeModal({
       return buildSessionDebrief({
         workoutName: completedWorkout.name,
         exercises: completedWorkout.exercises,
-        plannedWorkouts: store.plannedWorkouts,
-        coachBlocks: store.coachBlocks,
+        plannedWorkouts,
+        coachBlocks,
         dateStr: getLocalTodayStr(),
-        unit: store.profile?.unit ?? 'kg',
+        unit: profile?.unit ?? 'kg',
       });
     } catch {
       return null;
@@ -80,10 +95,31 @@ export default function PostWorkoutTakeModal({
   const [take, setTake] = useState<AIPostWorkoutTake | null>(null);
   const [showReportAI, setShowReportAI] = useState(false);
   const [loading, setLoading] = useState(true);
+  // P4-M4 (Batch 17): this modal auto-fetches the AI take on open,
+  // so first use must acknowledge the disclosure BEFORE anything
+  // is sent. Returning users (notice already seen) fetch as before.
+  const [noticeAcknowledged, setNoticeAcknowledged] = useState<boolean>(() =>
+    hasSeenAiNotice('post-workout-take'),
+  );
   // The engine's reason for the next-session target — shown only on demand.
   const [targetRationale, setTargetRationale] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isOpen && coachEnabled && !noticeAcknowledged) {
+      // P4-M4: disclosure first — no fetch (nothing leaves the
+      // device) until the banner's Got it. The summary above the
+      // banner still renders; only the AI take waits. Re-check
+      // storage in case the notice was acknowledged elsewhere
+      // while this modal stayed mounted.
+      if (hasSeenAiNotice('post-workout-take')) {
+        setNoticeAcknowledged(true);
+        return;
+      }
+      setLoading(false);
+      setTake(null);
+      setTargetRationale(null);
+      return;
+    }
     if (isOpen && !coachEnabled) {
       // UX F-02: Coach off — the summary renders without any take
       // fetch (no AI call, no loading state to resolve).
@@ -107,7 +143,8 @@ export default function PostWorkoutTakeModal({
           weight: parseFloat(String(s.weight)) || 0,
           reps: parseInt(String(s.reps), 10) || 0,
           rpe: typeof s.rpe === 'number' ? s.rpe : undefined,
-          unit: (s.unit as 'kg' | 'lbs') || store.profile?.unit || 'kg',
+          isWarmup: !!(s as any).isWarmup,
+          unit: (s.unit as 'kg' | 'lbs') || profile?.unit || 'kg',
         }));
       const canonicalTarget =
         primaryExercise && primarySets.length > 0
@@ -125,7 +162,10 @@ export default function PostWorkoutTakeModal({
       const timeoutPromise = new Promise<never>((_, reject) => {
         timeoutId = setTimeout(() => reject(new Error('Coach take timed out')), 20000);
       });
-      Promise.race([fetchPostWorkoutTake(store, completedWorkout), timeoutPromise])
+      // PERF-10: fetchPostWorkoutTake builds the AI user context from
+      // the whole state — read it imperatively at call time instead
+      // of subscribing this modal to every store write.
+      Promise.race([fetchPostWorkoutTake(useStore.getState(), completedWorkout), timeoutPromise])
         .then((res) => {
           if (isMounted) {
             // The next-session target always comes from the canonical
@@ -166,9 +206,9 @@ export default function PostWorkoutTakeModal({
       };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, coachEnabled]);
+  }, [isOpen, coachEnabled, noticeAcknowledged]);
 
-  const userUnit = store.profile?.unit || 'kg';
+  const userUnit = profile?.unit || 'kg';
   const totalSets = useMemo(() => {
     return completedWorkout.exercises.reduce((acc, e) => acc + e.sets.filter((s) => isSetCompleted(s as any)).length, 0);
   }, [completedWorkout.exercises]);
@@ -179,10 +219,10 @@ export default function PostWorkoutTakeModal({
     // pull-ups-only session displayed 0 kg instead of 2400 kg.
     const volKg = calculateWorkoutVolumeKg(
       completedWorkout as unknown as WorkoutEntry,
-      store.profile?.bodyweightKg,
+      profile?.bodyweightKg,
     );
     return formatVolume(volKg, userUnit);
-  }, [completedWorkout, store.profile?.bodyweightKg, userUnit]);
+  }, [completedWorkout, profile?.bodyweightKg, userUnit]);
 
   // QA-hardening R2: the banner reads the ONE session-PR detection
   // (lib/session-pr-detection) — records attributable to the session
@@ -191,11 +231,12 @@ export default function PostWorkoutTakeModal({
   // filter let the banner and the headline celebrate different PRs.
   const todayStr = useMemo(() => getLocalTodayStr(), []);
   const todayPRs = useMemo(() => {
-    return detectSessionPRs(store.prs || [], {
-      date: todayStr,
+    return detectSessionPRs(prs || [], {
+      id: completedWorkout.id,
+      date: completedWorkout.date || todayStr,
       exercises: completedWorkout.exercises || [],
     });
-  }, [store.prs, todayStr, completedWorkout]);
+  }, [prs, todayStr, completedWorkout]);
 
   if (!isOpen) return null;
 
@@ -213,14 +254,14 @@ export default function PostWorkoutTakeModal({
         {/* Sticky Header */}
         <div className="p-4 pb-3 border-b border-border flex items-center justify-between shrink-0 bg-bg-card z-10">
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-500 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-800 dark:text-emerald-400 shrink-0">
               <Trophy className="w-5 h-5" />
             </div>
             <div>
               <h3 className="font-black text-base text-text-primary leading-tight">
                 {t('take.title')}
               </h3>
-              <p className="text-2xs text-text-muted break-words">
+              <p className="text-xs text-text-muted break-words">
                 {t('take.loggedTo', { name: completedWorkout.name || t('take.workoutFallback') })}
               </p>
             </div>
@@ -263,7 +304,7 @@ export default function PostWorkoutTakeModal({
           </div>
           <div>
             <span className="text-2xs uppercase tracking-wider text-text-muted block">{t('take.sets')}</span>
-            <span className="font-bold text-xs sm:text-sm text-emerald-500 font-mono">
+            <span className="font-bold text-xs sm:text-sm text-emerald-800 dark:text-emerald-400 font-mono">
               {totalSets}
             </span>
           </div>
@@ -272,7 +313,7 @@ export default function PostWorkoutTakeModal({
         {/* New PR Milestone Banner (if achieved) */}
         {todayPRs.length > 0 && (
           <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2 animate-scale-in">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-500">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-400">
               <Zap className="w-4 h-4 fill-amber-500" />
               <span>{t(todayPRs.length > 1 ? 'take.newPrs' : 'take.newPr', { count: todayPRs.length })}</span>
             </div>
@@ -295,16 +336,16 @@ export default function PostWorkoutTakeModal({
                       </div>
                       <div>
                         <span className="font-bold text-text-primary block">{pr.exercise}</span>
-                        <span className="text-2xs text-text-muted font-mono">
+                        <span className="text-xs text-text-muted font-mono">
                           {isRepPR ? (pr.notes || t('take.repMilestone')) : `1RM: ${userUnit === 'lbs' ? Math.round(kgToLbs(pr.oneRepMax)) : pr.oneRepMax} ${userUnit}`}
                         </span>
                       </div>
                     </div>
                     <div className="text-right font-mono">
-                      <span className="font-black text-amber-400 text-xs block">
+                      <span className="font-black text-amber-800 dark:text-amber-400 text-xs block">
                         {displayWeight} {userUnit} × {pr.reps}
                       </span>
-                      <span className="text-[0.625rem] text-text-muted uppercase font-sans font-semibold">
+                      <span className="text-2xs text-text-muted uppercase font-sans font-semibold">
                         {isRepPR ? t('take.repPr') : t('take.oneRmPr')}
                       </span>
                     </div>
@@ -313,6 +354,15 @@ export default function PostWorkoutTakeModal({
               })}
             </div>
           </div>
+        )}
+
+        {/* P3-G2 + P4-M4: first-use AI disclosure for the coach's
+            take; acknowledging it releases the gated first fetch. */}
+        {coachEnabled && (
+          <AiNoticeBanner
+            feature="post-workout-take"
+            onAcknowledge={() => setNoticeAcknowledged(true)}
+          />
         )}
 
         {/* Coach's Take Card — the ONLY coach-conditional section
@@ -332,7 +382,7 @@ export default function PostWorkoutTakeModal({
               </span>
               <div className="flex items-center gap-1.5">
                 {take.source === 'gemini' ? (
-                  <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500">
+                  <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-800 dark:text-emerald-400">
                     {t('take.autoregulated')}
                   </span>
                 ) : (
@@ -344,7 +394,7 @@ export default function PostWorkoutTakeModal({
                   type="button"
                   onClick={() => setShowReportAI(true)}
                   aria-label={t('common.reportAiContent')}
-                  title="Report AI content"
+                  title={t('common.reportAiContent')}
                   data-testid="report-ai-coach-take"
                   className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
                 >
@@ -411,7 +461,7 @@ export default function PostWorkoutTakeModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-full py-3.5 rounded-xl bg-accent text-accent-on font-bold text-xs hover:bg-accent-dim active:scale-98 transition-all shadow-md cursor-pointer flex items-center justify-center gap-1.5"
+            className="w-full py-3.5 rounded-xl bg-accent text-accent-on font-bold text-xs hover:bg-accent-dim hover:text-accent-on-dim active:scale-98 transition-all shadow-md cursor-pointer flex items-center justify-center gap-1.5"
             aria-label={t('take.doneAria')}
           >
             <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />

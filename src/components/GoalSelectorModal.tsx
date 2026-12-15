@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
 import { useStore } from '@/lib/store';
 import { AthleteGoal, ATHLETE_GOAL_CONFIGS, DEFAULT_GOALS, resolvePrimaryGoal } from '@/lib/types';
-import { calculateRecommendedMacroGoals } from '@/lib/macros';
+import { calculateRecommendedMacroGoals, dietForProteinTarget } from '@/lib/macros';
 import { hasKnownAge } from '@/lib/minor-targets';
 import { hasRealBodyStats } from '@/lib/body-stats';
 import {
@@ -98,7 +98,9 @@ export default function GoalSelectorModal({ isOpen, onClose }: GoalSelectorModal
         primaryGoal,
         profile.gender || 'male',
         profile.heightCm,
-        profile.age
+        profile.age,
+        undefined,
+        dietForProteinTarget(profile)
       );
       setMacroGoals(newMacros, 'recommended');
       toast.success(
@@ -148,7 +150,7 @@ export default function GoalSelectorModal({ isOpen, onClose }: GoalSelectorModal
               <h2 className="text-base font-bold text-text-primary leading-tight">
                 {t('goals.title')}
               </h2>
-              <p className="text-2xs text-text-muted font-mono">
+              <p className="text-xs text-text-muted font-mono">
                 {t('goals.subtitle')}
               </p>
             </div>
@@ -165,7 +167,7 @@ export default function GoalSelectorModal({ isOpen, onClose }: GoalSelectorModal
 
         {/* Dynamic Synergy Banner */}
         {(isPowerbuilding || isRecomp || isAthletic) && (
-          <div className="p-2.5 rounded-xl bg-accent/10 border border-accent/30 flex items-center gap-2 text-2xs text-accent-text">
+          <div className="p-2.5 rounded-xl bg-accent/10 border border-accent/30 flex items-center gap-2 text-xs text-accent-text">
             <Zap className="w-4 h-4 shrink-0" />
             <span>
               {isPowerbuilding
@@ -223,7 +225,7 @@ export default function GoalSelectorModal({ isOpen, onClose }: GoalSelectorModal
                     </div>
                   </div>
 
-                  <p className="text-2xs text-text-muted mt-0.5 line-clamp-2">{config.tagline}</p>
+                  <p className="text-xs text-text-muted mt-0.5 line-clamp-2">{config.tagline}</p>
 
                   {/* Impact preview pills */}
                   <div className="mt-1.5 flex flex-wrap gap-1">
@@ -246,10 +248,10 @@ export default function GoalSelectorModal({ isOpen, onClose }: GoalSelectorModal
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>{t('goals.howTitle')}</span>
           </div>
-          <p className="text-2xs text-text-secondary leading-relaxed">
+          <p className="text-xs text-text-secondary leading-relaxed">
             {t('goals.howIntro')}
           </p>
-          <ul className="text-2xs text-text-muted space-y-0.5 list-disc list-inside">
+          <ul className="text-xs text-text-muted space-y-0.5 list-disc list-inside">
             <li><strong>Your workouts:</strong> Changes how many reps you aim for in each set and how long you rest between sets.</li>
             <li><strong>Your food targets:</strong> Recalculates how much to eat each day — a little extra (+250 kcal) to gain, or less (-450 kcal) to lose fat — and how much protein to aim for.</li>
             <li><strong>Your home screen:</strong> Shows the progress that matters for this goal — your strongest lifts, the total weight you have lifted, or how your body weight is changing.</li>
@@ -259,7 +261,7 @@ export default function GoalSelectorModal({ isOpen, onClose }: GoalSelectorModal
         {/* Recalculate Nutrition Option — offered only when the stats
             it derives from are real (Task 1.1) */}
         {profile?.bodyweightKg && hasRealBodyStats(profile) && (
-          <label className="flex items-center gap-2.5 p-3 rounded-xl bg-bg-card border border-border cursor-pointer select-none">
+          <label className="flex items-center gap-2.5 p-3 min-h-[44px] rounded-xl bg-bg-card border border-border cursor-pointer select-none">
             <input
               type="checkbox"
               checked={recalcMacros}
@@ -270,7 +272,7 @@ export default function GoalSelectorModal({ isOpen, onClose }: GoalSelectorModal
               <span className="font-semibold text-text-primary block">
                 {t('goals.recalcTitle')}
               </span>
-              <span className="text-2xs text-text-muted">
+              <span className="text-xs text-text-muted">
                 {t('goals.recalcHint')}
               </span>
             </div>

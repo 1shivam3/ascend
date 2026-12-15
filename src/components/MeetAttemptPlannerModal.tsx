@@ -4,6 +4,7 @@ import React, { useState, useMemo, useRef } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
 import { X, Trophy, Sparkles, ChevronRight, Dumbbell, Award, Check } from 'lucide-react';
 import { useStore } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import { calculateDOTS } from '@/lib/dots';
 import { calculatePlates } from '@/lib/plate-calculator';
 import { useTranslation } from '@/lib/i18n';
@@ -19,7 +20,14 @@ export default function MeetAttemptPlannerModal({ isOpen, onClose }: MeetAttempt
   const modalRef = useRef<HTMLDivElement>(null);
   const { dialogProps } = useModalA11y(modalRef, isOpen, onClose);
   const { t } = useTranslation();
-  const { profile, prs } = useStore();
+  const { profile, prs } = useStore(
+    // PERF-10: selector + shallow compare — no re-render on
+    // unrelated store writes.
+    useShallow((s) => ({
+      profile: s.profile,
+      prs: s.prs,
+    })),
+  );
   const userUnit = profile?.unit || 'kg';
 
   // PR oneRepMax values are canonical KG, but everything in this modal is
@@ -96,7 +104,7 @@ export default function MeetAttemptPlannerModal({ isOpen, onClose }: MeetAttempt
             <Trophy className="w-5 h-5 text-accent" />
             <div>
               <h3 className="font-extrabold text-text-primary text-base">{t('meet.title')}</h3>
-              <p className="text-2xs text-text-muted font-mono">{t('meet.subtitle', { pct: thirdAttemptPercent })}</p>
+              <p className="text-xs text-text-muted font-mono">{t('meet.subtitle', { pct: thirdAttemptPercent })}</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors cursor-pointer" aria-label={t('common.close')}>
@@ -111,28 +119,28 @@ export default function MeetAttemptPlannerModal({ isOpen, onClose }: MeetAttempt
               <Sparkles className="w-3.5 h-3.5" />
               <span>{t('meet.strategy')}</span>
             </div>
-            <p className="text-2xs text-text-secondary leading-relaxed">
+            <p className="text-xs text-text-secondary leading-relaxed">
               • <strong>{t('meet.tip1')}</strong>: {t('meet.tip1Body')}<br />
               • <strong>{t('meet.tip2')}</strong>: {t('meet.tip2Body')}<br />
               • <strong>{t('meet.tip3', { pct: thirdAttemptPercent })}</strong>: {t('meet.tip3Body')}
             </p>
             {/* SIM-P2-12: fixed-percentage planning must not pose as
                 attempt selection — say what it is and what it ignores. */}
-            <p className="text-2xs text-amber-400 leading-relaxed pt-1">
+            <p className="text-xs text-amber-800 dark:text-amber-400 leading-relaxed pt-1">
               {t('meet.warnEstimated')}
             </p>
           </div>
 
           {/* Third Attempt Aggression Selector */}
           <div className="flex items-center justify-between px-1">
-            <span className="text-2xs font-mono text-text-muted">{t('meet.thirdStrategy')}</span>
+            <span className="text-xs font-mono text-text-muted">{t('meet.thirdStrategy')}</span>
             <div className="flex gap-1.5">
               {[100, 102.5].map((pct) => (
                 <button
                   key={pct}
                   type="button"
                   onClick={() => setThirdAttemptPercent(pct)}
-                  className={`px-2.5 py-1 rounded-lg text-2xs font-mono font-bold transition-all border ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all border ${
                     thirdAttemptPercent === pct
                       ? 'bg-accent text-accent-on border-accent'
                       : 'bg-bg-secondary text-text-muted border-border hover:text-text-primary'
@@ -148,12 +156,13 @@ export default function MeetAttemptPlannerModal({ isOpen, onClose }: MeetAttempt
           <div className="card p-3.5 bg-bg-card border border-border space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black font-mono text-accent-text">{t('meet.squat')}</span>
-              <div className="flex items-center gap-1.5 text-2xs">
+              <div className="flex items-center gap-1.5 text-xs">
                 <span className="text-text-muted">{t('meet.max')}</span>
                 <input
                   type="number"
                   step={stepSize}
                   value={squatMax}
+                  aria-label={`${t('meet.squat')} ${t('meet.max')}`}
                   onChange={(e) => setSquatMax(Math.max(20, Number(e.target.value)))}
                   className="w-16 bg-bg-secondary border border-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-text-primary outline-none focus:border-accent"
                 />
@@ -187,12 +196,13 @@ export default function MeetAttemptPlannerModal({ isOpen, onClose }: MeetAttempt
           <div className="card p-3.5 bg-bg-card border border-border space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black font-mono text-[#38BDF8]">{t('meet.bench')}</span>
-              <div className="flex items-center gap-1.5 text-2xs">
+              <div className="flex items-center gap-1.5 text-xs">
                 <span className="text-text-muted">{t('meet.max')}</span>
                 <input
                   type="number"
                   step={stepSize}
                   value={benchMax}
+                  aria-label={`${t('meet.bench')} ${t('meet.max')}`}
                   onChange={(e) => setBenchMax(Math.max(20, Number(e.target.value)))}
                   className="w-16 bg-bg-secondary border border-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-text-primary outline-none focus:border-accent"
                 />
@@ -226,12 +236,13 @@ export default function MeetAttemptPlannerModal({ isOpen, onClose }: MeetAttempt
           <div className="card p-3.5 bg-bg-card border border-border space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black font-mono text-[#22C55E]">{t('meet.deadlift')}</span>
-              <div className="flex items-center gap-1.5 text-2xs">
+              <div className="flex items-center gap-1.5 text-xs">
                 <span className="text-text-muted">{t('meet.max')}</span>
                 <input
                   type="number"
                   step={stepSize}
                   value={deadliftMax}
+                  aria-label={`${t('meet.deadlift')} ${t('meet.max')}`}
                   onChange={(e) => setDeadliftMax(Math.max(20, Number(e.target.value)))}
                   className="w-16 bg-bg-secondary border border-border rounded-lg px-2 py-1 text-xs font-mono font-bold text-text-primary outline-none focus:border-accent"
                 />

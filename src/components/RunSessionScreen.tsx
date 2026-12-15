@@ -20,6 +20,8 @@ import type { WorkoutEntry } from '@/lib/types';
 import { getLocalTodayStr, safeRandomId } from '@/lib/formatters';
 import { useTranslation } from '@/lib/i18n';
 import { useEscapeToClose } from '@/lib/use-escape-to-close';
+import { useAppNavigation } from '@/lib/navigation';
+import ConfirmationModal from '@/components/ConfirmationModal';
 
 interface RunSessionScreenProps {
   session: RunSession;
@@ -96,6 +98,8 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
     initialRunPlayerState
   );
   const [distance, setDistance] = useState('');
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const { registerBackHandler } = useAppNavigation();
 
   const lastTickRef = useRef(0);
   const prevPlayerRef = useRef(player);
@@ -103,7 +107,28 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
   const finished = player.status === 'finished';
   const isRunning = player.status === 'running';
 
-  useEscapeToClose(!finished, onCancel);
+  // P2-U1 (Batch 13c): Android back (and Escape / the X) used to
+  // destroy the in-progress run — no back handler was registered,
+  // so back popped the tab stack, WorkoutPage unmounted, and the
+  // session state was lost. Every exit path now pauses the player
+  // and asks first; only the confirm's Discard calls onCancel.
+  // The confirm modal registers its own back handler at priority
+  // 150, so back while it is open just closes it (run stays
+  // paused, resumable) instead of stacking dialogs.
+  const requestExit = () => {
+    if (player.status === 'running') dispatch({ type: 'pause' });
+    setShowDiscardConfirm(true);
+  };
+  useEffect(() => {
+    return registerBackHandler(() => {
+      requestExit();
+      return true;
+    }, 100);
+    // requestExit reads the latest player status via closure;
+    // re-register when it changes so pause-on-exit stays exact.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registerBackHandler, player.status]);
+  useEscapeToClose(!showDiscardConfirm, requestExit);
 
   const phaseLabel = (kind: IntervalPhaseKind): string =>
     kind === 'run'
@@ -156,7 +181,7 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
     current?.kind === 'run'
       ? 'text-accent'
       : current?.kind === 'walk'
-        ? 'text-sky-400'
+        ? 'text-sky-800 dark:text-sky-400'
         : 'text-text-secondary';
 
   const handleSave = () => {
@@ -178,14 +203,18 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
   return (
     <div className="fixed inset-0 z-50 bg-bg-primary text-text-primary flex flex-col overflow-hidden select-none animate-fade-in font-sans">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+      <div
+        // AND-11: full-screen shell header clears the status bar.
+        style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}
+        className="flex items-center justify-between px-4 py-3 border-b border-border"
+      >
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-8 h-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
             <Footprints className="w-4 h-4" />
           </span>
           <div className="min-w-0">
             <p className="text-sm font-bold truncate">{t('run.programName')}</p>
-            <p className="text-2xs text-text-muted">
+            <p className="text-xs text-text-muted">
               {t('run.sessionLabel', { week: session.week, day: session.day })}
             </p>
           </div>
@@ -193,9 +222,9 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
         {!finished && (
           <button
             type="button"
-            onClick={onCancel}
+            onClick={requestExit}
             className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary cursor-pointer"
-            aria-label="Close run"
+            aria-label={t('run.closeRun')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -217,7 +246,7 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
                 style={{ width: `${overallPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-2xs text-text-muted font-mono tabular-nums">
+            <div className="flex items-center justify-between text-xs text-text-muted font-mono tabular-nums">
               <span>{fmtClock(elapsed)}</span>
               <span>{fmtClock(totalSeconds)}</span>
             </div>
@@ -256,23 +285,23 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
               {t('run.endRun')}
             </button>
           </div>
-          <p className="text-2xs text-text-muted">
+          <p className="text-xs text-text-muted">
             {t('run.intervalsDone', { done: player.intervalsCompleted, total: bodyTotal })}
           </p>
         </div>
       ) : (
         <div className="flex-1 flex flex-col items-center justify-center px-6 gap-4">
-          <span className="w-14 h-14 rounded-2xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
+          <span className="w-14 h-14 rounded-2xl bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 flex items-center justify-center">
             <Flag className="w-7 h-7" />
           </span>
           <p className="text-xl font-black">{t('run.runComplete')}</p>
           <div className="card p-4 w-full max-w-xs space-y-2 text-center">
             <p className="text-3xl font-black font-mono tabular-nums">{fmtClock(elapsed)}</p>
-            <p className="text-2xs text-text-muted">
+            <p className="text-xs text-text-muted">
               {t('run.intervalsDone', { done: player.intervalsCompleted, total: bodyTotal })}
             </p>
             <label className="block text-left pt-1">
-              <span className="text-2xs font-semibold text-text-secondary">{t('run.distanceLabel')}</span>
+              <span className="text-xs font-semibold text-text-secondary">{t('run.distanceLabel')}</span>
               <input
                 type="number"
                 inputMode="decimal"
@@ -288,21 +317,35 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
           <div className="flex gap-2 w-full max-w-xs">
             <button
               type="button"
-              onClick={onCancel}
-              className="py-3 px-4 rounded-xl bg-bg-secondary border border-border text-xs font-bold text-text-secondary flex-1 active:scale-95 transition-all cursor-pointer"
+              onClick={requestExit}
+              className="py-3 px-4 min-h-[44px] rounded-xl bg-bg-secondary border border-border text-xs font-bold text-text-secondary flex-1 active:scale-95 transition-all cursor-pointer"
             >
               {t('common.delete')}
             </button>
             <button
               type="button"
               onClick={handleSave}
-              className="py-3 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold flex-1 active:scale-95 transition-all cursor-pointer"
+              className="py-3 min-h-[44px] px-4 rounded-xl bg-accent text-accent-on text-xs font-bold flex-1 active:scale-95 transition-all cursor-pointer"
             >
               {t('run.saveRun')}
             </button>
           </div>
         </div>
       )}
+      <ConfirmationModal
+        isOpen={showDiscardConfirm}
+        onClose={() => setShowDiscardConfirm(false)}
+        onConfirm={() => {
+          setShowDiscardConfirm(false);
+          onCancel();
+        }}
+        title={t('run.discardTitle')}
+        message={t('run.discardMsg')}
+        confirmText={t('run.discardConfirm')}
+        cancelText={t('run.keepRunning')}
+        variant="danger"
+        icon="alert"
+      />
     </div>
   );
 }

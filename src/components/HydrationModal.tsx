@@ -136,7 +136,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border pb-3">
-          <div className="flex items-center gap-2 text-sky-500">
+          <div className="flex items-center gap-2 text-sky-800 dark:text-sky-400">
             <div className="w-8 h-8 rounded-xl bg-sky-500/15 flex items-center justify-center">
               <Droplet className="w-5 h-5 fill-sky-500/20 stroke-sky-500" />
             </div>
@@ -164,7 +164,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
             onClick={() => setSelectedDay('today')}
             className={`flex-1 py-1.5 rounded-xl font-bold transition-all text-center flex items-center justify-center gap-1.5 ${
               selectedDay === 'today'
-                ? 'bg-sky-500 text-white shadow-xs'
+                ? 'bg-sky-500 text-black shadow-xs'
                 : 'text-text-muted hover:text-text-primary'
             }`}
           >
@@ -176,7 +176,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
             onClick={() => setSelectedDay('yesterday')}
             className={`flex-1 py-1.5 rounded-xl font-bold transition-all text-center flex items-center justify-center gap-1.5 ${
               selectedDay === 'yesterday'
-                ? 'bg-sky-500 text-white shadow-xs'
+                ? 'bg-sky-500 text-black shadow-xs'
                 : 'text-text-muted hover:text-text-primary'
             }`}
           >
@@ -188,7 +188,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
         {/* Target & Current Progress Display */}
         <div className="card p-4 bg-gradient-to-br from-bg-card to-sky-500/5 border border-sky-500/20 space-y-3">
           <div className="flex items-baseline justify-between">
-            <span className="section-title text-[0.625rem] text-sky-600 block mb-0">
+            <span className="section-title text-2xs text-sky-800 dark:text-sky-400 block mb-0">
               {selectedDay === 'today' ? t('hydration.todayTarget') : t('hydration.yesterdayTarget')}
             </span>
             <span className="text-xs font-semibold text-text-muted">
@@ -205,7 +205,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                 / {formatWater(currentTargetMl)}
               </span>
             </div>
-            <span className="text-xs font-bold text-sky-600 bg-sky-500/10 px-2 py-0.5 rounded-full">
+            <span className="text-xs font-bold text-sky-800 dark:text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded-full">
               {remainingMl === 0 ? t('hydration.targetHit') : t('hydration.remaining', { amount: formatWater(remainingMl) })}
             </span>
           </div>
@@ -218,7 +218,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                 style={{ width: `${pct}%` }}
               />
             </div>
-            <div className="flex justify-between items-center text-[0.625rem] text-text-muted font-mono font-medium">
+            <div className="flex justify-between items-center text-2xs text-text-muted font-mono font-medium">
               <span>0 ml</span>
               <span>{t('hydration.saturated', { pct })}</span>
               <span>{formatWater(currentTargetMl)}</span>
@@ -228,7 +228,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
 
         {/* 1-Tap Quick Log Strip */}
         <div className="space-y-1.5">
-          <span className="text-[0.625rem] uppercase font-bold text-text-muted tracking-wider block px-1">
+          <span className="text-2xs uppercase font-bold text-text-muted tracking-wider block px-1">
             {t('hydration.quickLog')}
           </span>
           <div className="grid grid-cols-4 gap-2">
@@ -237,12 +237,12 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                 key={amt}
                 type="button"
                 onClick={() => handleQuickAdd(amt)}
-                className="py-2.5 px-2 rounded-xl bg-bg-secondary hover:bg-sky-500/10 hover:border-sky-500/30 border border-transparent font-bold text-text-primary transition-all active:scale-95 text-center group"
+                className="py-2.5 min-h-[44px] px-2 rounded-xl bg-bg-secondary hover:bg-sky-500/10 hover:border-sky-500/30 border border-transparent font-bold text-text-primary transition-all active:scale-95 text-center group"
               >
-                <span className="text-xs group-hover:text-sky-600 block leading-tight">
+                <span className="text-xs group-hover:text-sky-800 dark:group-hover:text-sky-400 block leading-tight">
                   +{amt}
                 </span>
-                <span className="text-[0.625rem] text-text-muted font-normal">ml</span>
+                <span className="text-2xs text-text-muted font-normal">ml</span>
               </button>
             ))}
           </div>
@@ -256,6 +256,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
             max="3000"
             step="10"
             placeholder={t('hydration.customPlaceholder')}
+            aria-label={t('hydration.customPlaceholder')}
             value={manualLogAmount}
             onChange={(e) => setManualLogAmount(e.target.value)}
             className="flex-1 px-3 py-2 rounded-xl bg-bg-secondary border border-border text-xs text-text-primary focus:outline-none focus:border-accent"
@@ -271,7 +272,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
             type="button"
             onClick={handleReset}
             title={t('hydration.resetTitle')}
-            className="p-2 rounded-xl border border-border text-text-muted hover:text-red-500 hover:border-red-500/30 transition-colors"
+            className="p-2 rounded-xl border border-border text-text-muted hover:text-red-800 dark:hover:text-red-300 hover:border-red-500/30 transition-colors"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -288,45 +289,48 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
               <Sliders className="w-3.5 h-3.5 text-accent" />
               <span>{t('hydration.estimator')}</span>
             </div>
-            <span className="text-[0.6875rem] text-accent-text font-medium">
+            <span className="text-2xs text-accent-text font-medium">
               {showConfig ? t('hydration.hide') : t('hydration.customize')}
             </span>
           </button>
 
           {showConfig && (
             <div className="mt-3 p-3 rounded-xl bg-bg-secondary space-y-3 text-xs animate-fade-in">
-              <div className="flex items-center justify-between">
+              <label className="flex items-center justify-between min-h-[44px] cursor-pointer">
                 <div>
                   <span className="font-semibold text-text-primary block">{t('hydration.hotEnv')}</span>
-                  <span className="text-[0.6875rem] text-text-muted">{t('hydration.hotEnvHint')}</span>
+                  <span className="text-xs text-text-muted">{t('hydration.hotEnvHint')}</span>
                 </div>
                 <input
                   type="checkbox"
                   checked={isHotEnvironment}
                   onChange={(e) => setIsHotEnvironment(e.target.checked)}
-                  className="rounded border-border text-accent focus:ring-accent w-4 h-4"
+                  aria-label={t('hydration.hotEnv')}
+                  className="rounded border-border text-accent focus:ring-accent w-5 h-5 shrink-0"
                 />
-              </div>
+              </label>
 
-              <div className="flex items-center justify-between">
+              <label className="flex items-center justify-between min-h-[44px] cursor-pointer">
                 <div>
                   <span className="font-semibold text-text-primary block">{t('hydration.manualTarget')}</span>
-                  <span className="text-[0.6875rem] text-text-muted">{t('hydration.manualTargetHint')}</span>
+                  <span className="text-xs text-text-muted">{t('hydration.manualTargetHint')}</span>
                 </div>
                 <input
                   type="checkbox"
                   checked={isCustom}
                   onChange={(e) => setIsCustom(e.target.checked)}
-                  className="rounded border-border text-accent focus:ring-accent w-4 h-4"
+                  aria-label={t('hydration.manualTarget')}
+                  className="rounded border-border text-accent focus:ring-accent w-5 h-5 shrink-0"
                 />
-              </div>
+              </label>
 
               {isCustom && (
                 <div className="space-y-1">
-                  <label className="text-[0.6875rem] font-semibold text-text-secondary block">
+                  <label className="text-xs font-semibold text-text-secondary block">
                     {t('hydration.dailyTargetMl')}
                   </label>
                   <input
+                    aria-label={t('hydration.dailyTargetMl')}
                     type="number"
                     min="1000"
                     max="8000"
@@ -353,7 +357,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
         {/* Log Batches */}
         {waterBatches.length > 0 && (
           <div className="border-t border-border pt-3 space-y-2">
-            <span className="text-[0.625rem] uppercase font-bold text-text-muted tracking-wider block">
+            <span className="text-2xs uppercase font-bold text-text-muted tracking-wider block">
               {selectedDay === 'today' ? t('hydration.todayEntries') : t('hydration.yesterdayEntries')} ({waterBatches.length})
             </span>
             <div className="max-h-28 overflow-y-auto space-y-1 text-xs pr-1">
@@ -370,11 +374,11 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                     key={b.id}
                     className="flex justify-between items-center py-1 px-2 rounded-lg bg-bg-secondary text-text-primary"
                   >
-                    <span className="text-text-muted flex items-center gap-1 text-[0.6875rem]">
+                    <span className="text-text-muted flex items-center gap-1 text-2xs">
                       <Clock className="w-3 h-3" />
                       {timeStr}
                     </span>
-                    <span className="font-bold text-sky-600">+{b.amountMl} ml</span>
+                    <span className="font-bold text-sky-800 dark:text-sky-400">+{b.amountMl} ml</span>
                   </div>
                 );
               })}

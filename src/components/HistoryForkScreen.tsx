@@ -48,7 +48,7 @@ export default function HistoryForkScreen({ counts, onContinue, onStartFresh, st
             className="btn-secondary w-full py-3 px-4 text-left space-y-0.5 cursor-pointer"
           >
             <span className="block text-sm font-bold text-text-primary">{t('historyFork.continue')}</span>
-            <span className="block text-2xs text-text-muted">
+            <span className="block text-xs text-text-muted">
               {t('historyFork.continueHint', {
                 sessions: counts.sessions,
                 meals: counts.meals,
@@ -63,10 +63,10 @@ export default function HistoryForkScreen({ counts, onContinue, onStartFresh, st
             className="btn-secondary w-full py-3 px-4 text-left space-y-0.5 cursor-pointer"
           >
             <span className="block text-sm font-bold text-text-primary">{t('historyFork.startFresh')}</span>
-            <span className="block text-2xs text-text-muted">{t('historyFork.startFreshHint')}</span>
+            <span className="block text-xs text-text-muted">{t('historyFork.startFreshHint')}</span>
           </button>
           {startFreshError ? (
-            <p role="alert" className="text-xs font-bold text-red-500">
+            <p role="alert" className="text-xs font-bold text-red-800 dark:text-red-300">
               {startFreshError}
             </p>
           ) : null}
