@@ -63,7 +63,7 @@ describe('5.1(b/f) — already-correct items stay correct', () => {
   });
 
   it('Train tab icon is the dumbbell glyph', () => {
-    const page = read('src/app/page.tsx');
+    const page = read('src/components/ClientApp.tsx');
     // U3 (bug program Phase 5): the tab uses the redrawn front-on
     // barbell (TrainIcon) instead of lucide's diagonal Dumbbell,
     // which collapsed into a blob at 20 px. The pin follows the
@@ -207,7 +207,7 @@ describe('5.1(l) — sign-in polish', () => {
   });
 
   it('the ASCEND logo mark shows on the sign-in screen', () => {
-    expect(read('src/components/onboarding/LoginScreen.tsx')).toContain('src="/ascend-logo.png"');
+    expect(read('src/components/onboarding/LoginScreen.tsx')).toContain('src="/ascend-logo-128.png"');
   });
 });
 
@@ -219,7 +219,7 @@ describe('5.1(m/n) — workout-screen gap + Train skeleton timing', () => {
   });
 
   it('tab chunks preload during idle time after first paint', () => {
-    const page = read('src/app/page.tsx');
+    const page = read('src/components/ClientApp.tsx');
     expect(page).toContain('requestIdleCallback');
     expect(page).toContain("import('@/components/WorkoutPage')");
     expect(page).toContain("import('@/components/MealsPage')");

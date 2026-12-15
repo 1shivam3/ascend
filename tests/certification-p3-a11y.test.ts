@@ -96,7 +96,7 @@ describe('certification P3 a11y/design sweep', () => {
     expect(src).toContain('<Fragment key={section.id}>{sectionNodes[section.id]}</Fragment>');
     for (const id of [
       'nutrition-strip', 'habit-matrix', 'quick-actions', 'hydration',
-      'readiness', 'level', 'steps', 'challenge', 'weekly-review-detail', 'quote',
+      'readiness', 'level', 'challenge', 'weekly-review-detail', 'quote',
     ]) {
       expect(src).toContain(`'${id}': (`);
     }

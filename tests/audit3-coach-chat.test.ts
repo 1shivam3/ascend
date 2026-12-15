@@ -26,7 +26,6 @@ import {
 
 function userWithPainHistory(): CoachChatUserData {
   return {
-    userName: 'Test',
     bodyweightKg: 80,
     unit: 'kg',
     goal: 'strength',
@@ -195,6 +194,7 @@ vi.mock('@/lib/ai-provider', () => ({
     return { data: { reply: 'Keep the same weight this week.' }, provider: 'groq', model: 'llama-test' };
   }),
   AiGlobalCapExceededError: class extends Error {},
+  AiGlobalCapUnavailableError: class AiGlobalCapUnavailableError extends Error {},
 }));
 
 vi.mock('@/lib/server-security', () => {

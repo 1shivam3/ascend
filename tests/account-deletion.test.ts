@@ -133,6 +133,14 @@ function resetMocks() {
   mockSupabase.auth.signOut.mockReset();
   mockSupabase.auth.signOut.mockResolvedValue({ error: null });
 
+  // SEC-16: delete-account limiter is failClosed, so a leaked
+  // failing rpc mock would 503 every later test. Restore it here.
+  mockSupabase.rpc.mockReset();
+  mockSupabase.rpc.mockResolvedValue({
+    data: { allowed: true, count: 1, reset_ms: 60000 },
+    error: null,
+  });
+
   mockSupabase.from.mockReset();
   mockSupabase.from.mockImplementation((tableName: string) => {
     if (tableName === 'consumed_deletion_nonces') {
@@ -742,7 +750,10 @@ describe('Account Deletion & Data Safety Specification', () => {
     const res = await route.POST(req);
     expect(res.status).toBe(503);
     const data = await res.json();
-    expect(data.error).toBe('CONFIGURATION_ERROR');
+    // SEC-16: the failClosed rate limiter rejects first when the
+    // service key is absent (SERVICE_UNAVAILABLE); either way the
+    // route fails closed with 503 and deletes nothing.
+    expect(['CONFIGURATION_ERROR', 'SERVICE_UNAVAILABLE']).toContain(data.error);
 
     if (origNodeEnv) ENV.NODE_ENV = origNodeEnv;
     if (origVercelEnv) ENV.VERCEL_ENV = origVercelEnv;
@@ -930,27 +941,44 @@ describe('Account Deletion & Data Safety Specification', () => {
 
   it('enforces rate limiting on verification requests (blocks after 5 attempts)', async () => {
     const route = await import('../src/app/api/auth/delete-account/route');
-    // Ensure rate limiter runs in-memory anchored fixed window
-    mockSupabase.rpc.mockResolvedValue({ data: null, error: new Error('RPC unavailable') });
+    // SEC-16: limiter is failClosed, so the distributed RPC must
+    // answer. Model its fixed-window counting per key (P2-S1 added
+    // per-email/global claims alongside the per-IP one): each key
+    // allows up to its own max, then blocks.
+    const rpcCounts = new Map<string, number>();
+    mockSupabase.rpc.mockImplementation(async (_fn: string, args: any) => {
+      const key = String(args.p_key);
+      const count = (rpcCounts.get(key) ?? 0) + 1;
+      rpcCounts.set(key, count);
+      return {
+        data: { allowed: count <= args.p_max_requests, count, reset_ms: 60000 },
+        error: null,
+      };
+    });
 
-    const makeReq = () =>
+    // Distinct emails so the P2-S1 per-email 3/day cap does not bind
+    // first; this test pins the per-IP 5/15min limit.
+    const makeReq = (i: number) =>
       new Request('https://ascendtonext.vercel.app/api/auth/delete-account', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-forwarded-for': '203.0.113.195',
         },
-        body: JSON.stringify({ action: 'request_verification', email: 'external@example.com' }),
+        body: JSON.stringify({
+          action: 'request_verification',
+          email: `external${i}@example.com`,
+        }),
       });
 
     // 5 requests allowed
     for (let i = 0; i < 5; i++) {
-      const res = await route.POST(makeReq());
+      const res = await route.POST(makeReq(i));
       expect(res.status).toBe(200);
     }
 
     // 6th request must be rate limited with 429 Too Many Requests
-    const resBlocked = await route.POST(makeReq());
+    const resBlocked = await route.POST(makeReq(5));
     expect(resBlocked.status).toBe(429);
     expect(resBlocked.headers.get('Retry-After')).toBeDefined();
     const dataBlocked = await resBlocked.json();

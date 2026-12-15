@@ -122,7 +122,10 @@ describe('effectiveMacroGoals gating', () => {
   const storedGoals = { calories: 2400, proteinG: 150, carbsG: 260, fatG: 75 };
 
   it('stored goals always win — even over placeholder stats', () => {
-    const p = profileWith({ bodyweightSource: 'default', heightSource: 'default' });
+    // Batch 17 P4-K1S: known-age adult pinned explicitly — a
+    // minor/unknown-age profile with placeholder stats now enters
+    // the blocked state instead (covered in batch17b).
+    const p = profileWith({ age: 30, bodyweightSource: 'default', heightSource: 'default' });
     expect(effectiveMacroGoals(storedGoals, p)).toEqual(storedGoals);
   });
 
@@ -183,7 +186,9 @@ describe('coach macro draft apply gating (executor)', () => {
   });
 
   it('draft naming calories + protein applies with ONLY the named fields', () => {
-    seedState(profileWith({ bodyweightSource: 'default', heightSource: 'default' }), null);
+    // P3-K1: known-age adult — unknown-age placeholder profiles now
+    // block calorie-target writes outright (batch15c covers that).
+    seedState(profileWith({ bodyweightSource: 'default', heightSource: 'default', age: 25 }), null);
     const result = applyMacroGoalsAction(
       { type: 'set_macro_goals', calories: 2600, proteinG: 160 },
       null

@@ -45,14 +45,16 @@ describe('Phase 4.6 — non-error reds moved', () => {
   it('the reports-pain flag is warning; delete hovers stay red', () => {
     const lp = read('src/components/LogPastWorkoutModal.tsx');
     expect(lp).toContain("ex.reportsPain ? 'text-warning bg-warning/10'");
-    expect(lp).toContain('hover:text-red-400'); // exercise/set delete — destructive
+    // Batch 13c (P2-U2): AA light shade, red kept in both themes.
+    expect(lp).toContain('hover:text-red-800 dark:hover:text-red-300'); // exercise/set delete — destructive
   });
 
   it('recording is accent; only the mic-denied error icons stay rose', () => {
     const vw = read('src/components/VoiceWorkoutLoggerModal.tsx');
     expect(vw).toContain('bg-accent text-accent-on shadow-lg shadow-accent/40');
     expect(vw).not.toContain('bg-rose-500');
-    const roseLines = vw.split('\n').filter((l) => l.includes('text-rose-400'));
+    // Batch 13c (P2-U2): rose-800 light / rose-300 dark (AA both).
+    const roseLines = vw.split('\n').filter((l) => l.includes('text-rose-800 dark:text-rose-300'));
     expect(roseLines).toHaveLength(2);
     for (const l of roseLines) expect(l).toContain('MicOff');
   });
@@ -67,14 +69,14 @@ describe('Phase 4.6 — non-error reds moved', () => {
 
 describe('Phase 4.6 — error/destructive reds kept', () => {
   it('error surfaces stay red', () => {
-    expect(read('src/components/CoachChatSection.tsx')).toContain("text-red-500");
+    expect(read('src/components/CoachChatSection.tsx')).toContain("text-red-800 dark:text-red-300");
     expect(read('src/components/SyncErrorBanner.tsx')).toContain('bg-red-600');
     expect(read('src/components/ScanMealModal.tsx')).toContain('bg-red-500/10');
-    expect(read('src/components/HistoryForkScreen.tsx')).toContain('text-red-500');
+    expect(read('src/components/HistoryForkScreen.tsx')).toContain('text-red-800 dark:text-red-300');
   });
 
   it('destructive surfaces stay red/rose', () => {
-    expect(read('src/components/SettingsView.tsx')).toContain('text-rose-400');
+    expect(read('src/components/SettingsView.tsx')).toContain('text-rose-800 dark:text-rose-300');
     expect(read('src/components/DataVaultModal.tsx')).toContain('bg-rose-500/10');
     expect(read('src/components/PolicyDecisionCard.tsx')).toContain('bg-rose-500/10');
     expect(read('src/components/ActiveWorkoutScreen.tsx')).toContain('bg-danger/15 text-danger');
