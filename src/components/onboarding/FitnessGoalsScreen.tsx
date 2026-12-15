@@ -114,7 +114,7 @@ export default function FitnessGoalsScreen({
                     <h2 className="text-sm font-bold text-text-primary leading-snug">
                       {item.title}
                     </h2>
-                    <p className="text-2xs text-text-muted leading-snug mt-0.5">
+                    <p className="text-xs text-text-muted leading-snug mt-0.5">
                       {item.subtitle}
                     </p>
                   </div>

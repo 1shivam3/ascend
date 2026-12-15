@@ -456,8 +456,56 @@ export function exportFullBackupJSON(
   }
 }
 
-/** Gauntlet R12: hard cap for backup imports + recorded reason. */
-export const MAX_BACKUP_IMPORT_BYTES = 10 * 1024 * 1024; // 10 MB
+/**
+ * FUNC-73: ONE backup size cap everywhere. The import parser capped
+ * at 10 MB while DataVault/Settings/Onboarding file pickers allowed
+ * 20 MB — a photo-heavy backup the app itself exported could not be
+ * restored on a fresh install. Every picker, the parser, and the
+ * export warning now share this constant.
+ */
+export const MAX_BACKUP_IMPORT_BYTES = 20 * 1024 * 1024; // 20 MB
+
+/** True when an exported backup is too large to ever re-import. */
+export function backupExceedsImportCap(jsonString: string): boolean {
+  return typeof jsonString === 'string' && jsonString.length > MAX_BACKUP_IMPORT_BYTES;
+}
+
+export interface BackupRestoreSummary {
+  /** YYYY-MM-DD the backup was exported, or null when absent/invalid. */
+  exportedDate: string | null;
+  workouts: number;
+  meals: number;
+  prs: number;
+  progressPhotos: number;
+}
+
+/**
+ * REL-11: what the overwrite-confirmation dialog shows before a
+ * restore replaces current data — backup date + record counts.
+ * Pure and defensive: a malformed payload summarizes as zeros/null
+ * rather than throwing (the import path itself validates).
+ */
+export function summarizeBackupForRestore(data: unknown): BackupRestoreSummary {
+  const obj =
+    data && typeof data === 'object' && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : {};
+  const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+  let exportedDate: string | null = null;
+  if (typeof obj.exportedAt === 'string') {
+    const parsed = new Date(obj.exportedAt);
+    if (!Number.isNaN(parsed.getTime())) {
+      exportedDate = parsed.toISOString().slice(0, 10);
+    }
+  }
+  return {
+    exportedDate,
+    workouts: count(obj.workouts),
+    meals: count(obj.meals),
+    prs: count(obj.prs),
+    progressPhotos: count(obj.progressPhotos),
+  };
+}
 
 let lastImportError: string | null = null;
 
@@ -495,15 +543,22 @@ export function getLastBackupSkippedCount(): number {
  * safe). Mutates the passed object the way the original inline code
  * did: progressPhotos is removed so it never lands in the store blob.
  */
-export function restoreBackupSideData(data: Record<string, any>): void {
-  if (typeof window === 'undefined' || !data || typeof data !== 'object') return;
+export function restoreBackupSideData(data: Record<string, any>): boolean {
+  if (typeof window === 'undefined' || !data || typeof data !== 'object') return false;
+  let ok = true;
 
-  // Restore custom barcodes if present
+  // Restore custom barcodes if present. FUNC-74: write directly and
+  // report failure — save() swallows quota errors, which let a
+  // half-restored backup toast success.
   if (data.customBarcodes && typeof data.customBarcodes === 'object') {
     const current = getCustomBarcodes();
     const safeBarcodes = sanitizeImportObject(data.customBarcodes);
     const merged = { ...current, ...safeBarcodes };
-    save('custom_barcodes', merged);
+    try {
+      window.localStorage.setItem(PREFIX + 'custom_barcodes', JSON.stringify(merged));
+    } catch {
+      ok = false;
+    }
   }
 
   // Restore progress photos to their dedicated key if present (they
@@ -522,9 +577,12 @@ export function restoreBackupSideData(data: Record<string, any>): void {
         PROGRESS_PHOTOS_STORAGE_KEY,
         JSON.stringify(validPhotos.slice(0, 24))
       );
-    } catch {}
+    } catch {
+      ok = false;
+    }
     delete data.progressPhotos;
   }
+  return ok;
 }
 
 export function importFullBackupJSON(jsonString: string): boolean {
@@ -535,10 +593,8 @@ export function importFullBackupJSON(jsonString: string): boolean {
       lastImportError = 'That backup file is empty or unreadable.';
       return false;
     }
-    // Gauntlet R12: the cap was 50 MB — no real backup is anywhere
-    // near that, and a hostile or corrupted file that large can hang
-    // a phone during JSON.parse. 10 MB is still far above any real
-    // backup, and the rejection reason is recorded for the caller.
+    // Gauntlet R12 + FUNC-73: cap shared with every file picker and
+    // the export warning (MAX_BACKUP_IMPORT_BYTES).
     if (jsonString.length > MAX_BACKUP_IMPORT_BYTES) {
       lastImportError = `Backup file is too large (max ${Math.round(
         MAX_BACKUP_IMPORT_BYTES / (1024 * 1024),
@@ -574,11 +630,35 @@ export function importFullBackupJSON(jsonString: string): boolean {
     const data = sanitized.state;
     lastBackupSanitizeReport = sanitized.report;
 
-    // Restore the parts that live outside the store blob (custom
-    // barcodes, progress photos) — shared with the Settings restore
-    // path (re-audit DI-R4). Mutates `data` as the original inline
-    // code did (progressPhotos removed before the blob build below).
-    restoreBackupSideData(data);
+    // FUNC-74: side data (custom barcodes, progress photos) used to
+    // be overwritten BEFORE the main blob write — a quota failure on
+    // the main write left a half-restored state behind an error.
+    // Now: snapshot everything, write main first, side second, and
+    // roll all three keys back if either write fails.
+    const snapshot: Record<string, string | null> = {
+      ascend_store: window.localStorage.getItem('ascend_store'),
+      [PREFIX + 'custom_barcodes']: window.localStorage.getItem(PREFIX + 'custom_barcodes'),
+      [PROGRESS_PHOTOS_STORAGE_KEY]: window.localStorage.getItem(PROGRESS_PHOTOS_STORAGE_KEY),
+    };
+    const rollback = () => {
+      // Two-phase: clear first so the (previously fitting) snapshot
+      // is not competing for quota with the failed restore's bytes.
+      for (const key of Object.keys(snapshot)) {
+        try {
+          window.localStorage.removeItem(key);
+        } catch {
+          // Best effort — storage is already failing.
+        }
+      }
+      for (const [key, raw] of Object.entries(snapshot)) {
+        if (raw === null) continue;
+        try {
+          window.localStorage.setItem(key, raw);
+        } catch {
+          // Best effort — storage is already failing.
+        }
+      }
+    };
 
     // Restore main ascend_store
     const rawStore = window.localStorage.getItem('ascend_store');
@@ -618,6 +698,7 @@ export function importFullBackupJSON(jsonString: string): boolean {
       nextState.bodyMetrics = rows;
     }
     delete nextState.customBarcodes;
+    delete nextState.progressPhotos;
     delete nextState.version;
     delete nextState.exportedAt;
     delete nextState.source;
@@ -635,16 +716,32 @@ export function importFullBackupJSON(jsonString: string): boolean {
     // debounced persist of the pre-import state flushing afterwards
     // would silently undo the import.
     cancelMainStorePersist();
-    window.localStorage.setItem(
-      'ascend_store',
-      JSON.stringify({
-        state: finalState,
-        // FUNC-40: current version, not the replaced blob's — the
-        // payload was shape-sanitized above and merge re-sanitizes
-        // on boot, so no migration is being skipped unsafely.
-        version: CURRENT_PERSIST_VERSION,
-      })
-    );
+    try {
+      window.localStorage.setItem(
+        'ascend_store',
+        JSON.stringify({
+          state: finalState,
+          // FUNC-40: current version, not the replaced blob's — the
+          // payload was shape-sanitized above and merge re-sanitizes
+          // on boot, so no migration is being skipped unsafely.
+          version: CURRENT_PERSIST_VERSION,
+        })
+      );
+    } catch {
+      rollback();
+      lastImportError =
+        'Restore failed: not enough storage space on this device. Nothing was changed.';
+      return false;
+    }
+
+    // Main blob landed — now the side keys. A failure here rolls
+    // the whole restore back rather than leaving it half-applied.
+    if (!restoreBackupSideData(data)) {
+      rollback();
+      lastImportError =
+        'Restore failed: not enough storage space on this device. Nothing was changed.';
+      return false;
+    }
 
     return true;
   } catch (err) {

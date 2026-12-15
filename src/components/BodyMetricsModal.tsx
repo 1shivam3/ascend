@@ -383,7 +383,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
               <h2 className="font-bold text-base text-text-primary leading-tight">
                 {t('progress.logMeasurement')}
               </h2>
-              <p className="text-2xs text-text-muted font-mono">{t('bodyMetrics.subtitle')}</p>
+              <p className="text-xs text-text-muted font-mono">{t('bodyMetrics.subtitle')}</p>
             </div>
           </div>
           <button
@@ -400,7 +400,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
             grey placeholder examples are never mistaken for saved
             values. Weight/height come from the profile; a blank field
             means "not measured", not zero. */}
-        <p className="text-2xs text-text-muted leading-relaxed">
+        <p className="text-xs text-text-muted leading-relaxed">
           {t('bodyMetrics.prefillHint')}
         </p>
 
@@ -441,7 +441,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                 and never writes profile.unit (unlike the Settings /
                 Progress Tools switches, which look identical) — say so
                 on screen so users don't expect an app-wide change. */}
-            <p className="text-2xs text-text-muted mb-1.5">
+            <p className="text-xs text-text-muted mb-1.5">
               {t('bodyMetrics.entryUnitNote', { unit: preferredUnit.toUpperCase() })}
             </p>
             <div className="relative">
@@ -490,7 +490,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                 {unit === 'lbs' ? 'IN' : 'CM'}
               </span>
             </div>
-            <p className="text-2xs text-text-muted mt-1 font-mono">
+            <p className="text-xs text-text-muted mt-1 font-mono">
               {t('bodyMetrics.heightHint')}
             </p>
             {errors.height && <p id="modal-height-error" className="text-danger text-xs mt-1.5 font-medium">{errors.height}</p>}
@@ -624,7 +624,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
           </div>
 
           {sortedMetrics.length === 0 ? (
-            <p className="text-2xs text-text-muted font-mono italic text-center py-3 bg-bg-secondary/40 rounded-xl">
+            <p className="text-xs text-text-muted font-mono italic text-center py-3 bg-bg-secondary/40 rounded-xl">
               {t('bodyMetrics.noEntries')}
             </p>
           ) : (
@@ -663,7 +663,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                           </span>
                         )}
                       </div>
-                      <span className="text-2xs font-mono text-text-muted block mt-0.5">
+                      <span className="text-xs font-mono text-text-muted block mt-0.5">
                         {entry.date}
                       </span>
                     </div>

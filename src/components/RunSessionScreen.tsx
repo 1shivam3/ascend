@@ -178,14 +178,18 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
   return (
     <div className="fixed inset-0 z-50 bg-bg-primary text-text-primary flex flex-col overflow-hidden select-none animate-fade-in font-sans">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+      <div
+        // AND-11: full-screen shell header clears the status bar.
+        style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}
+        className="flex items-center justify-between px-4 py-3 border-b border-border"
+      >
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-8 h-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
             <Footprints className="w-4 h-4" />
           </span>
           <div className="min-w-0">
             <p className="text-sm font-bold truncate">{t('run.programName')}</p>
-            <p className="text-2xs text-text-muted">
+            <p className="text-xs text-text-muted">
               {t('run.sessionLabel', { week: session.week, day: session.day })}
             </p>
           </div>
@@ -217,7 +221,7 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
                 style={{ width: `${overallPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-2xs text-text-muted font-mono tabular-nums">
+            <div className="flex items-center justify-between text-xs text-text-muted font-mono tabular-nums">
               <span>{fmtClock(elapsed)}</span>
               <span>{fmtClock(totalSeconds)}</span>
             </div>
@@ -256,7 +260,7 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
               {t('run.endRun')}
             </button>
           </div>
-          <p className="text-2xs text-text-muted">
+          <p className="text-xs text-text-muted">
             {t('run.intervalsDone', { done: player.intervalsCompleted, total: bodyTotal })}
           </p>
         </div>
@@ -268,11 +272,11 @@ export default function RunSessionScreen({ session, runProgram, onFinish, onCanc
           <p className="text-xl font-black">{t('run.runComplete')}</p>
           <div className="card p-4 w-full max-w-xs space-y-2 text-center">
             <p className="text-3xl font-black font-mono tabular-nums">{fmtClock(elapsed)}</p>
-            <p className="text-2xs text-text-muted">
+            <p className="text-xs text-text-muted">
               {t('run.intervalsDone', { done: player.intervalsCompleted, total: bodyTotal })}
             </p>
             <label className="block text-left pt-1">
-              <span className="text-2xs font-semibold text-text-secondary">{t('run.distanceLabel')}</span>
+              <span className="text-xs font-semibold text-text-secondary">{t('run.distanceLabel')}</span>
               <input
                 type="number"
                 inputMode="decimal"

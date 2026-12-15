@@ -24,7 +24,7 @@ import { round1, formatCalories } from '@/lib/formatters';
 import { localizedUserMessage } from '@/lib/user-error';
 import { fetchProductByBarcodeResult, ScannedProduct, scannedProductToFoodItem } from '@/lib/openfoodfacts';
 import { getFoodSuggestions, estimateMacros } from '@/lib/macros';
-import { selectScannerEngine, NATIVE_BARCODE_FORMATS, isValidManualBarcode, validatePer100gMacros } from '@/lib/barcode-scanner';
+import { selectScannerEngine, NATIVE_BARCODE_FORMATS, isValidManualBarcode, validatePer100gMacros, isZeroMacroItem } from '@/lib/barcode-scanner';
 import { saveCustomBarcode } from '@/lib/storage';
 import { analyzeMealPhoto } from '@/lib/ai-scan-meal';
 import { useStore } from '@/lib/store';
@@ -92,6 +92,10 @@ export default function BarcodeScannerModal({
   const customQty = parseFloat(qtyText) || 0;
   const setCustomQty = (q: number) => setQtyText(String(q));
   const [isFavorite, setIsFavorite] = useState(false);
+  // FUNC-75: name of a zero-macro catalog product awaiting explicit
+  // second confirmation (creatine is legitimately 0 kcal; a broken
+  // catalog row must not log silently either way).
+  const [zeroConfirmName, setZeroConfirmName] = useState<string | null>(null);
 
   // Manual fallback editable values if not found in DB
   const [manualName, setManualName] = useState('');
@@ -422,6 +426,7 @@ export default function BarcodeScannerModal({
       stopCamera();
       setScannedProduct(null);
       setManualBarcode('');
+      setZeroConfirmName(null);
       isProcessingRef.current = false;
     }
     return () => {
@@ -524,6 +529,17 @@ export default function BarcodeScannerModal({
       }
     }
 
+    // FUNC-75: zero-macro catalog item — first tap arms an explicit
+    // confirmation naming the product; only the second tap logs it.
+    if (
+      !isNotFoundInDB &&
+      isZeroMacroItem(currentFoodItem) &&
+      zeroConfirmName !== currentFoodItem.name
+    ) {
+      setZeroConfirmName(currentFoodItem.name);
+      return;
+    }
+
     // FUNC-64: rejection (absurd quantity) must not toast success,
     // pin a favorite, remember the barcode, or close the modal.
     if (!onAddFood(currentFoodItem)) return;
@@ -561,6 +577,7 @@ export default function BarcodeScannerModal({
       });
     }
 
+    setZeroConfirmName(null);
     handleClose();
   };
 
@@ -633,6 +650,7 @@ export default function BarcodeScannerModal({
     setManualFat('');
     setIsScanningLabel(false);
     setLookupFailed(false);
+    setZeroConfirmName(null);
     dirtyMacroFieldsRef.current.clear();
     setAiLabelSnippet(null);
     setShowSuggestions(false);
@@ -679,7 +697,7 @@ export default function BarcodeScannerModal({
             </div>
             <div>
               <h2 className="text-base font-bold text-text-primary leading-tight">{t('scan2.title')}</h2>
-              <span className="text-2xs text-text-muted font-mono">{t('scan2.subtitle')}</span>
+              <span className="text-xs text-text-muted font-mono">{t('scan2.subtitle')}</span>
             </div>
           </div>
           <button
@@ -781,6 +799,7 @@ export default function BarcodeScannerModal({
                     <input
                       type="text"
                       placeholder="e.g. 8901491101907"
+                      aria-label={t('scan2.manualTitle')}
                       value={manualBarcode}
                       onChange={(e) => setManualBarcode(e.target.value)}
                       onKeyDown={(e) => {
@@ -807,7 +826,7 @@ export default function BarcodeScannerModal({
             <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
               <Loader2 className="w-8 h-8 text-accent animate-spin" />
               <p className="text-sm font-semibold text-text-primary">{t('scan2.searching')}</p>
-              <p className="text-2xs text-text-muted font-mono">{t('scan2.verifying')}</p>
+              <p className="text-xs text-text-muted font-mono">{t('scan2.verifying')}</p>
             </div>
           )}
 
@@ -830,7 +849,7 @@ export default function BarcodeScannerModal({
                   <button
                     type="button"
                     onClick={handleScanAgain}
-                    className="text-2xs font-mono text-text-muted hover:text-accent-text flex items-center gap-1 px-2 py-1 rounded-lg bg-bg-card border border-border cursor-pointer transition-colors"
+                    className="text-xs font-mono text-text-muted hover:text-accent-text flex items-center gap-1 px-2 py-1 rounded-lg bg-bg-card border border-border cursor-pointer transition-colors"
                   >
                     <RefreshCw className="w-3 h-3" /> {t('scan2.scanAnother')}
                   </button>
@@ -845,7 +864,7 @@ export default function BarcodeScannerModal({
                           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                           {lookupFailed ? t('scan2.lookupFailed') : t('scan2.notInDb')}
                         </p>
-                        <p className="text-2xs text-text-muted leading-relaxed mt-0.5">
+                        <p className="text-xs text-text-muted leading-relaxed mt-0.5">
                           {lookupFailed ? t('scan2.lookupFailedBody') : t('scan2.notInDbBody')}
                         </p>
                       </div>
@@ -875,6 +894,7 @@ export default function BarcodeScannerModal({
                         accept="image/*"
                         capture="environment"
                         className="hidden"
+                        aria-label={t('scan2.scanLabel')}
                         onChange={handleLabelImageSelected}
                       />
                       {aiLabelSnippet && (
@@ -884,7 +904,7 @@ export default function BarcodeScannerModal({
                           aria-label={t('common.reportAiContent')}
                           title="Report AI content"
                           data-testid="report-ai-label-scan"
-                          className="inline-flex items-center gap-1 text-2xs font-semibold text-text-muted hover:text-danger transition-colors"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-text-muted hover:text-danger transition-colors"
                         >
                           <Flag className="w-3 h-3" />
                           <span>Report this AI extraction</span>
@@ -948,7 +968,7 @@ export default function BarcodeScannerModal({
                       </div>
                       <div className="grid grid-cols-4 gap-2">
                         <div className="bg-bg-card p-1.5 rounded-xl border border-border text-center">
-                          <span className="text-2xs font-mono text-text-muted block mb-0.5">{t('meals.calories')}</span>
+                          <span className="text-xs font-mono text-text-muted block mb-0.5">{t('meals.calories')}</span>
                           <input
                             type="text"
                             inputMode="decimal"
@@ -960,7 +980,7 @@ export default function BarcodeScannerModal({
                           />
                         </div>
                         <div className="bg-bg-card p-1.5 rounded-xl border border-border text-center">
-                          <span className="text-2xs font-mono text-text-muted block mb-0.5">{t('meals.protein')}</span>
+                          <span className="text-xs font-mono text-text-muted block mb-0.5">{t('meals.protein')}</span>
                           <input
                             type="text"
                             inputMode="decimal"
@@ -972,7 +992,7 @@ export default function BarcodeScannerModal({
                           />
                         </div>
                         <div className="bg-bg-card p-1.5 rounded-xl border border-border text-center">
-                          <span className="text-2xs font-mono text-text-muted block mb-0.5">{t('meals.carbs')}</span>
+                          <span className="text-xs font-mono text-text-muted block mb-0.5">{t('meals.carbs')}</span>
                           <input
                             type="text"
                             inputMode="decimal"
@@ -984,7 +1004,7 @@ export default function BarcodeScannerModal({
                           />
                         </div>
                         <div className="bg-bg-card p-1.5 rounded-xl border border-border text-center">
-                          <span className="text-2xs font-mono text-text-muted block mb-0.5">{t('meals.fat')}</span>
+                          <span className="text-xs font-mono text-text-muted block mb-0.5">{t('meals.fat')}</span>
                           <input
                             type="text"
                             inputMode="decimal"
@@ -1009,11 +1029,11 @@ export default function BarcodeScannerModal({
                     <h3 className="text-base font-bold text-text-primary leading-snug">
                       {scannedProduct.name}
                     </h3>
-                    <span className="text-2xs text-text-muted font-mono block mt-0.5">
+                    <span className="text-xs text-text-muted font-mono block mt-0.5">
                       {t('scan2.barcodeLabel')} {scannedProduct.barcode}
                     </span>
                     {scannedProduct.source === 'open-food-facts' && (
-                      <span className="text-2xs text-text-muted block mt-0.5">
+                      <span className="text-xs text-text-muted block mt-0.5">
                         {t('scan2.offCredit')}
                       </span>
                     )}
@@ -1062,6 +1082,7 @@ export default function BarcodeScannerModal({
                       type="text"
                       inputMode="decimal"
                       value={qtyText}
+                      aria-label={t('scan2.yourPortion')}
                       onChange={(e) => {
                         const v = e.target.value;
                         if (v === '' || /^\d*\.?\d*$/.test(v)) setQtyText(v);
@@ -1103,7 +1124,7 @@ export default function BarcodeScannerModal({
                 </div>
 
                 {/* Pin to Favorites Checkbox */}
-                <label className="flex items-center gap-2 pt-1 cursor-pointer select-none">
+                <label className="flex items-center gap-2 pt-1 min-h-[44px] cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={isFavorite}
@@ -1122,10 +1143,22 @@ export default function BarcodeScannerModal({
                 <p className="text-xs font-bold text-text-primary">
                   {t('scan2.addQuestion', { name: currentFoodItem.name })}
                 </p>
-                <p className="text-2xs text-text-muted">
+                <p className="text-xs text-text-muted">
                   {t('scan2.addDetail', { cal: currentFoodItem.calories, protein: currentFoodItem.proteinG })}
                 </p>
               </div>
+
+              {zeroConfirmName && zeroConfirmName === currentFoodItem.name && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-center space-y-1"
+                >
+                  <p className="text-xs font-bold text-text-primary">
+                    {t('scan2.zeroMacroTitle', { name: currentFoodItem.name })}
+                  </p>
+                  <p className="text-xs text-text-muted">{t('scan2.zeroMacroMsg')}</p>
+                </div>
+              )}
 
               {/* Action Buttons: Explicit User Confirmation */}
               <div className="flex gap-2.5 pt-1">
@@ -1142,7 +1175,7 @@ export default function BarcodeScannerModal({
                   className="btn-primary flex-1 py-2.5 text-xs font-bold flex items-center justify-center gap-2 rounded-xl shadow-lg shadow-accent/20 cursor-pointer"
                 >
                   <Check className="w-4 h-4 stroke-[3]" />
-                  <span>{t('scan2.addToMeals')}</span>
+                  <span>{zeroConfirmName === currentFoodItem.name ? t('scan2.addAnyway') : t('scan2.addToMeals')}</span>
                 </button>
               </div>
             </div>

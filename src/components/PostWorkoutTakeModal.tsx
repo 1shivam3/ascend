@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
 import { useStore } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import { AIPostWorkoutTake, isSetCompleted, type WorkoutEntry } from '@/lib/types';
 import { calculateWorkoutVolumeKg } from '@/lib/volume';
 import { fetchPostWorkoutTake, generateDeterministicPostWorkoutTake } from '@/lib/ai-coach';
@@ -58,7 +59,16 @@ export default function PostWorkoutTakeModal({
   const modalRef = useRef<HTMLDivElement>(null);
   const { dialogProps } = useModalA11y(modalRef, isOpen, onClose);
   const { t } = useTranslation();
-  const store = useStore();
+  const { plannedWorkouts, coachBlocks, profile, prs } = useStore(
+    // PERF-10: selector + shallow compare — no re-render on
+    // unrelated store writes.
+    useShallow((s) => ({
+      plannedWorkouts: s.plannedWorkouts,
+      coachBlocks: s.coachBlocks,
+      profile: s.profile,
+      prs: s.prs,
+    })),
+  );
   // "Vs your block" (PR-C): deterministic, local, and only present when
   // this workout belongs to a coach-managed plan. Never blocks the take.
   const blockDebrief = useMemo(() => {
@@ -67,10 +77,10 @@ export default function PostWorkoutTakeModal({
       return buildSessionDebrief({
         workoutName: completedWorkout.name,
         exercises: completedWorkout.exercises,
-        plannedWorkouts: store.plannedWorkouts,
-        coachBlocks: store.coachBlocks,
+        plannedWorkouts,
+        coachBlocks,
         dateStr: getLocalTodayStr(),
-        unit: store.profile?.unit ?? 'kg',
+        unit: profile?.unit ?? 'kg',
       });
     } catch {
       return null;
@@ -108,7 +118,7 @@ export default function PostWorkoutTakeModal({
           reps: parseInt(String(s.reps), 10) || 0,
           rpe: typeof s.rpe === 'number' ? s.rpe : undefined,
           isWarmup: !!(s as any).isWarmup,
-          unit: (s.unit as 'kg' | 'lbs') || store.profile?.unit || 'kg',
+          unit: (s.unit as 'kg' | 'lbs') || profile?.unit || 'kg',
         }));
       const canonicalTarget =
         primaryExercise && primarySets.length > 0
@@ -126,7 +136,10 @@ export default function PostWorkoutTakeModal({
       const timeoutPromise = new Promise<never>((_, reject) => {
         timeoutId = setTimeout(() => reject(new Error('Coach take timed out')), 20000);
       });
-      Promise.race([fetchPostWorkoutTake(store, completedWorkout), timeoutPromise])
+      // PERF-10: fetchPostWorkoutTake builds the AI user context from
+      // the whole state — read it imperatively at call time instead
+      // of subscribing this modal to every store write.
+      Promise.race([fetchPostWorkoutTake(useStore.getState(), completedWorkout), timeoutPromise])
         .then((res) => {
           if (isMounted) {
             // The next-session target always comes from the canonical
@@ -169,7 +182,7 @@ export default function PostWorkoutTakeModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, coachEnabled]);
 
-  const userUnit = store.profile?.unit || 'kg';
+  const userUnit = profile?.unit || 'kg';
   const totalSets = useMemo(() => {
     return completedWorkout.exercises.reduce((acc, e) => acc + e.sets.filter((s) => isSetCompleted(s as any)).length, 0);
   }, [completedWorkout.exercises]);
@@ -180,10 +193,10 @@ export default function PostWorkoutTakeModal({
     // pull-ups-only session displayed 0 kg instead of 2400 kg.
     const volKg = calculateWorkoutVolumeKg(
       completedWorkout as unknown as WorkoutEntry,
-      store.profile?.bodyweightKg,
+      profile?.bodyweightKg,
     );
     return formatVolume(volKg, userUnit);
-  }, [completedWorkout, store.profile?.bodyweightKg, userUnit]);
+  }, [completedWorkout, profile?.bodyweightKg, userUnit]);
 
   // QA-hardening R2: the banner reads the ONE session-PR detection
   // (lib/session-pr-detection) — records attributable to the session
@@ -192,11 +205,11 @@ export default function PostWorkoutTakeModal({
   // filter let the banner and the headline celebrate different PRs.
   const todayStr = useMemo(() => getLocalTodayStr(), []);
   const todayPRs = useMemo(() => {
-    return detectSessionPRs(store.prs || [], {
+    return detectSessionPRs(prs || [], {
       date: todayStr,
       exercises: completedWorkout.exercises || [],
     });
-  }, [store.prs, todayStr, completedWorkout]);
+  }, [prs, todayStr, completedWorkout]);
 
   if (!isOpen) return null;
 
@@ -221,7 +234,7 @@ export default function PostWorkoutTakeModal({
               <h3 className="font-black text-base text-text-primary leading-tight">
                 {t('take.title')}
               </h3>
-              <p className="text-2xs text-text-muted break-words">
+              <p className="text-xs text-text-muted break-words">
                 {t('take.loggedTo', { name: completedWorkout.name || t('take.workoutFallback') })}
               </p>
             </div>
@@ -296,7 +309,7 @@ export default function PostWorkoutTakeModal({
                       </div>
                       <div>
                         <span className="font-bold text-text-primary block">{pr.exercise}</span>
-                        <span className="text-2xs text-text-muted font-mono">
+                        <span className="text-xs text-text-muted font-mono">
                           {isRepPR ? (pr.notes || t('take.repMilestone')) : `1RM: ${userUnit === 'lbs' ? Math.round(kgToLbs(pr.oneRepMax)) : pr.oneRepMax} ${userUnit}`}
                         </span>
                       </div>

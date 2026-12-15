@@ -31,7 +31,7 @@ export default function WelcomeScreen({
         </span>
         {/* Language choice — first screen, optional, English by default */}
         <div className="w-52">
-          <span className="block text-center text-2xs font-semibold text-text-muted mb-1.5">
+          <span className="block text-center text-xs font-semibold text-text-muted mb-1.5">
             {t('onboarding.language')} · भाषा
           </span>
           <LanguagePicker variant="light" />
@@ -57,7 +57,7 @@ export default function WelcomeScreen({
               <p className="text-xs font-semibold text-text-primary">
                 Previous training history found on this device
               </p>
-              <p className="text-2xs text-text-muted mt-0.5">
+              <p className="text-xs text-text-muted mt-0.5">
                 Restore your previous logs, split, and strength PRs instantly.
               </p>
               <button
@@ -101,7 +101,7 @@ export default function WelcomeScreen({
         {/* Task 1.2: the guest copy is the COMPUTED device-only status
             line (this button's path is guest by construction), not a
             hardcoded claim that could drift from behavior. */}
-        <p className="text-2xs text-text-muted text-center">
+        <p className="text-xs text-text-muted text-center">
           {t(dataLocationMessageKey(getDataLocationStatus(false)))}
         </p>
       </div>

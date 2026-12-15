@@ -61,8 +61,15 @@ export async function POST(req: Request) {
   try {
     // Hard body cap (QA4-033): the transcript is bounded to 1,000 chars.
     const body = await readJsonBodyWithLimit(req, 4 * 1024);
-    const rawTranscript = body?.transcript?.trim();
-    const fallbackExercise = String(body?.currentExercise || 'Unknown').slice(0, 100);
+    // FUNC-55: a non-string transcript (number/object/array from a
+    // malformed client) used to throw on .trim() and 500. It is a
+    // client error: 400, same shape as a missing transcript.
+    const rawTranscript =
+      typeof body?.transcript === 'string' ? body.transcript.trim() : '';
+    const fallbackExercise =
+      typeof body?.currentExercise === 'string' && body.currentExercise.trim()
+        ? body.currentExercise.trim().slice(0, 100)
+        : 'Unknown';
     const userUnit = body?.userUnit === 'lbs' ? 'lbs' : 'kg';
 
     if (!rawTranscript) {
@@ -113,27 +120,72 @@ Respond with ONLY raw JSON matching this schema:
       lastError = err;
     }
 
-    if (!parsed || typeof parsed.reps !== 'number' || parsed.reps <= 0) {
+    const parseFailed = () => {
       // Task 2.3: a fleet-cap outage is not a parse failure — return
       // the same 429 AI_DAILY_CAP shape as coach-chat instead of
       // mislabelling it 422 PARSE_FAILED.
       if (lastError instanceof AiGlobalCapExceededError) {
         return NextResponse.json({ error: 'AI_DAILY_CAP' }, { status: 429 });
       }
+      // SEC-6 (supersedes gauntlet SEC-15's redacted echo): no
+      // provider text reaches the client at all — generic message,
+      // stable code. The redacted detail is logged server-side.
+      if (lastError) {
+        console.warn('parse-voice provider failure:', redactSecrets(lastError?.message || String(lastError)));
+      }
       return NextResponse.json({
         error: 'PARSE_FAILED',
-        // Gauntlet SEC-15: the 500 path below redacts, but this path
-        // returned the raw provider error verbatim.
-        message: redactSecrets(lastError?.message || 'Could not extract valid weight and reps'),
+        message: 'Could not extract valid weight and reps. Please try again.',
       }, { status: 422 });
+    };
+
+    // FUNC-55: reps must be a positive INTEGER. Fractional reps used
+    // to round/clamp into an invented count (0.4 -> 1, 5.6 -> 6) on a
+    // result the client auto-applies hands-free.
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.reps !== 'number' ||
+      !Number.isInteger(parsed.reps) ||
+      parsed.reps < 1
+    ) {
+      return parseFailed();
+    }
+
+    // FUNC-55: exerciseName is model output — validate it is a bounded
+    // string before it reaches the client (objects/numbers/huge
+    // strings previously passed through verbatim). Invalid -> the
+    // caller's current exercise, which the apply path exact-matches.
+    const exerciseName =
+      typeof parsed.exerciseName === 'string' && parsed.exerciseName.trim()
+        ? parsed.exerciseName.trim().slice(0, 100)
+        : fallbackExercise;
+
+    // FUNC-55: a missing/invalid weight is NOT 0 for a loaded lift —
+    // that silently logged a 0 kg bench set. Weight 0 is only honest
+    // for bodyweight work: the model returning an explicit 0, a
+    // bodyweight exercise, or a transcript that says bodyweight.
+    const bodyweightContext =
+      /body\s?weight|pull[-\s]?ups?|chin[-\s]?ups?|dips?|push[-\s]?ups?/i.test(
+        `${exerciseName} ${transcript}`
+      );
+    if (
+      typeof parsed.weight !== 'number' ||
+      !Number.isFinite(parsed.weight) ||
+      parsed.weight < 0 ||
+      (parsed.weight === 0 && !bodyweightContext)
+    ) {
+      return parseFailed();
     }
 
     // Audit-3 DI2-3: clamp the model output to the same sane ranges the
     // store applies elsewhere (update-sanitize: weight 0..MAX_PR_WEIGHT_KG,
-    // reps 1..1000, RPE on its 1..10 scale). The client auto-applies this
+    // RPE on its 1..10 scale). The client auto-applies this
     // result on a 4-second hands-free timer, so an unclamped hallucination
     // (99999 kg, RPE 999) would land in the log — and in PR/e1RM math —
     // unless the user cancels in time.
+    // FUNC-55: reps cap is 100 (MAX_SET_REPS, the apply path's own
+    // ceiling), not 1000 — a 500-rep result could never apply.
     // FUNC-15: carry the spoken unit through. Invalid/absent unit
     // falls back to the profile default; the weight clamp ceiling is
     // in the SPOKEN unit so a legit 600 lbs is not clamped as 600 kg.
@@ -145,19 +197,23 @@ Respond with ONLY raw JSON matching this schema:
       return Math.min(max, Math.max(min, v));
     };
     const weight = clampNum(parsed.weight, 0, maxWeight) ?? 0;
-    const reps = Math.round(clampNum(parsed.reps, 1, 1000) ?? 0);
+    const reps = Math.min(100, parsed.reps);
     const rpe = clampNum(parsed.rpe, 1, 10);
-    // setIndex is a 1-based ordinal: 0/negative is meaningless input, so
-    // it is dropped (undefined) rather than clamped up to an invented 1.
+    // setIndex is a 1-based ordinal: 0/negative/fractional is
+    // meaningless input, so it is dropped (undefined) rather than
+    // rounded/clamped into an invented set.
     const setIndex =
-      typeof parsed.setIndex === 'number' && Number.isFinite(parsed.setIndex) && parsed.setIndex >= 1
-        ? Math.round(Math.min(100, parsed.setIndex))
+      typeof parsed.setIndex === 'number' &&
+      Number.isInteger(parsed.setIndex) &&
+      parsed.setIndex >= 1 &&
+      parsed.setIndex <= 20
+        ? parsed.setIndex
         : undefined;
 
     return NextResponse.json({
       success: true,
       result: {
-        exerciseName: parsed.exerciseName || fallbackExercise,
+        exerciseName,
         weight,
         unit,
         reps,
@@ -172,8 +228,11 @@ Respond with ONLY raw JSON matching this schema:
     if (err instanceof MalformedJsonBodyError) {
       return malformedJsonBodyResponse();
     }
+    // SEC-6: generic client message; detail in server logs only.
     reportServerError(req, '/api/ai/parse-voice', err); // REL-5
-    const rawMsg = err?.message || 'Failed to parse voice';
-    return NextResponse.json({ error: 'AI_PARSE_FAILED', message: redactSecrets(rawMsg) }, { status: 500 });
+    return NextResponse.json(
+      { error: 'AI_PARSE_FAILED', message: 'Could not parse that voice entry. Please try again.' },
+      { status: 500 },
+    );
   }
 }

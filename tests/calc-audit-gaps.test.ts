@@ -1,9 +1,8 @@
 import { describe, it, expect } from 'vitest';
 // Batch 5b: exact-value pins from the pre-Play audit
-// (section-1-functionality.md, "Missing tests"). The report's second
-// describe holds regressions for FUNC-79/80/81/104/105/106/107,
-// which belong to Batches 11/12 — those tests are added with their
-// fixes, not here, so this file stays green on current code.
+// (section-1-functionality.md, "Missing tests").
+// Batch 11a: FUNC-79/80/81 regressions added with their fixes below
+// (FUNC-104/105/106/107 remain Batch 12).
 import { calculateDOTS, getDOTSClassification, getBigThreeStats } from '../src/lib/dots';
 import {
   calculateOneRepMax, suggestLoad, getLiftLevel, getNextLevelInfo,
@@ -141,5 +140,67 @@ describe('exact-value pins (pass on current code)', () => {
   it('week range across year boundary', () => {
     expect(getWeekRange(new Date(2027, 0, 1, 12)))
       .toEqual({ start: '2026-12-28', end: '2027-01-03' });
+  });
+});
+
+describe('Batch 11a calculator regressions (FUNC-79/80/81)', () => {
+  it('FUNC-79: freeze bridges yesterday while today is still grace', () => {
+    // Active 16+17, missed 18, today 19 inactive, 1 freeze.
+    // Was: streak 0, and tomorrow unrecoverable (two misses).
+    const r = calculateStreak({
+      dailyActivity: ['2026-10-16', '2026-10-17'],
+      freezesAvailable: 1,
+      todayStr: '2026-10-19',
+    });
+    expect(r.freezeConsumed).toBe(true);
+    expect(r.freezeAppliedTo).toBe('2026-10-18');
+    expect(r.freezesAvailable).toBe(0);
+    // 16, 17 + bridged 18 = 3 (today not counted, not yet active).
+    expect(r.currentStreak).toBe(3);
+  });
+
+  it('FUNC-79: no freeze is burned when there is nothing to bridge to', () => {
+    const r = calculateStreak({
+      dailyActivity: ['2026-10-15'],
+      freezesAvailable: 1,
+      todayStr: '2026-10-19',
+    });
+    expect(r.currentStreak).toBe(0);
+    expect(r.freezeConsumed).toBe(false);
+    expect(r.freezesAvailable).toBe(1);
+  });
+
+  it('FUNC-80: carb floor cannot turn a deficit into a surplus', () => {
+    // Audit case: 180 kg female, lose_fat. Maintenance 2792,
+    // target 2342; protein 396 g alone is 1584 kcal. The old 50 g
+    // carb floor prescribed 2369 (> target).
+    const g = calculateRecommendedMacroGoals(180, 'lose_fat', 'female', 170, 75, 'sedentary');
+    expect(g.maintenanceCalories).toBe(2792);
+    expect(g.calories).toBeLessThanOrEqual(2342);
+    expect(g.calorieDelta).toBeLessThan(0);
+    // Atwater consistency preserved.
+    expect(g.calories).toBe(g.proteinG * 4 + g.carbsG! * 4 + g.fatG! * 9);
+  });
+
+  it('FUNC-80: extreme case stays below maintenance, labelled deficit', () => {
+    // 250 kg (clamp), short, old, sedentary: protein 550 g = 2200
+    // kcal; old math prescribed ~2994 > maintenance 2837 as "fat loss".
+    const g = calculateRecommendedMacroGoals(250, 'lose_fat', 'female', 100, 120, 'sedentary');
+    expect(g.calories).toBeLessThan(g.maintenanceCalories!);
+    expect(g.calorieDelta).toBeLessThan(0);
+    expect(g.carbsG).toBeGreaterThanOrEqual(0);
+    expect(g.fatG).toBeGreaterThanOrEqual(40);
+  });
+
+  it('FUNC-81: age over 90 is costed at that age, not as 25', () => {
+    // M 80/178/95 light: BMR = 800+1112.5-475+5 = 1442.5; x1.375 = 1983.
+    // (Costed as 25 it was 2465.)
+    expect(calculateMaintenanceCalories(80, 'male', 178, 95, 'light')).toBe(1983);
+    // Clamp band 13-120.
+    expect(calculateMaintenanceCalories(80, 'male', 178, 150, 'light')).toBe(1812);
+    expect(calculateMaintenanceCalories(80, 'male', 178, 10, 'light')).toBe(2547);
+    // Default 25 only when missing/non-finite.
+    expect(calculateMaintenanceCalories(80, 'male', 178, undefined, 'light')).toBe(2465);
+    expect(calculateMaintenanceCalories(80, 'male', 178, NaN, 'light')).toBe(2465);
   });
 });

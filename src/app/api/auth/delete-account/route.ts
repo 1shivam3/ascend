@@ -517,19 +517,27 @@ export async function POST(req: Request) {
     // ------------------------------------------------------------------
     // 5. Build response with accurate success semantics (Requirement 5)
     // ------------------------------------------------------------------
+    // SEC-6: failure detail to server logs only (redacted).
+    if (authPurgeError) {
+      console.error('Account deletion auth purge error:', redactSecrets(authPurgeError));
+    }
+    for (const [table, result] of Object.entries(deleteResults)) {
+      if (!result.deleted) {
+        console.error(`Account deletion table ${table} error:`, redactSecrets(result.error || 'unknown error'));
+      }
+    }
     return NextResponse.json(
       {
         cloudDeleted: fullyDeleted,
         authPurged: authUserDeleted,
-        authPurgeError: authPurgeError ? redactSecrets(authPurgeError) : null,
+        // SEC-6 (supersedes QA4-032's redacted echo): per-table and
+        // auth-purge DB detail stays in server logs; the client gets
+        // only deleted/failed status per table.
+        authPurgeError: authPurgeError ? 'failed' : null,
         tableResults: Object.fromEntries(
           Object.entries(deleteResults).map(([table, result]) => [
             table,
-            // QA4-032: per-table DB errors went out RAW while
-            // authPurgeError beside them was redacted — redact both.
-            result.deleted
-              ? 'deleted'
-              : `failed: ${redactSecrets(result.error || 'unknown error')}`,
+            result.deleted ? 'deleted' : 'failed',
           ])
         ),
         userId,
@@ -569,11 +577,13 @@ export async function POST(req: Request) {
         { status: 503, headers: SECURITY_HEADERS }
       );
     }
+    // SEC-6: generic client message; safeError detail was already
+    // logged via reportServerError above.
     return NextResponse.json(
       {
         cloudDeleted: false,
         error: 'DELETION_FAILED',
-        message: safeError,
+        message: 'Account deletion failed. Please try again or contact support.',
       },
       { status: 500, headers: SECURITY_HEADERS }
     );

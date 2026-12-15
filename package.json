@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:integration": "ASCEND_REQUIRE_LOCAL_DB=1 vitest run tests/security-integration-gate.test.ts",
-    "build:native": "node scripts/build-native.mjs"
+    "build:native": "node scripts/build-native.mjs",
+    "check:sinks": "! grep -rnE 'dangerouslySetInnerHTML|\\beval\\(|new Function|\\.innerHTML\\s*=' src --include='*.ts' --include='*.tsx' | grep -vE ':[0-9]+:[[:space:]]*(\\*|//)'"
   },
   "dependencies": {
     "@capacitor-community/speech-recognition": "^7.0.1",

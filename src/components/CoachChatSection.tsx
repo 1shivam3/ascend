@@ -92,11 +92,11 @@ function OldActionCard({
   if (!expanded) {
     return (
       <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-bg-secondary/60 px-3 py-2">
-        <p className="text-2xs text-text-secondary">{t('coachChat.oldActionNote', { date: dateLabel })}</p>
+        <p className="text-xs text-text-secondary">{t('coachChat.oldActionNote', { date: dateLabel })}</p>
         <button
           type="button"
           onClick={() => setExpanded(true)}
-          className="text-2xs font-bold text-accent-text cursor-pointer shrink-0"
+          className="text-xs font-bold text-accent-text cursor-pointer shrink-0"
         >
           {t('coachChat.showAction')}
         </button>
@@ -109,7 +109,7 @@ function OldActionCard({
       <button
         type="button"
         onClick={() => setExpanded(false)}
-        className="text-2xs font-bold text-text-muted cursor-pointer"
+        className="text-xs font-bold text-text-muted cursor-pointer"
       >
         {t('coachChat.hideAction')}
       </button>
@@ -503,11 +503,11 @@ export default function CoachChatSection() {
       aria-label={t('coachChat.sectionAria')}
     >
       <div className="flex items-center gap-2">
-        <h2 className="section-title text-[0.6875rem] mb-0">{t('coachChat.title')}</h2>
+        <h2 className="section-title text-2xs mb-0">{t('coachChat.title')}</h2>
         {messages.length > 0 && (
           <button
             type="button"
-            className="ml-auto text-2xs font-bold text-accent-text cursor-pointer"
+            className="ml-auto text-xs font-bold text-accent-text cursor-pointer"
             onClick={() => {
               if (confirmClear) {
                 clearCoachChat();
@@ -522,7 +522,7 @@ export default function CoachChatSection() {
           </button>
         )}
       </div>
-      <p className="text-2xs text-text-muted">{t('coachChat.subtitle')}</p>
+      <p className="text-xs text-text-muted">{t('coachChat.subtitle')}</p>
 
       {/* Task 1.2: first-use AI disclosure (once, local, non-blocking) */}
       <AiNoticeBanner feature="coach-chat" />
@@ -578,7 +578,7 @@ export default function CoachChatSection() {
                 </div>
               )}
               <div className="flex items-center justify-between gap-2">
-                <p className="text-2xs font-bold text-text-secondary">
+                <p className="text-xs font-bold text-text-secondary">
                   {m.role === 'user' ? t('coachChat.you') : t('coachChat.coach')}
                 </p>
                 {m.role === 'assistant' && (
@@ -617,7 +617,7 @@ export default function CoachChatSection() {
                 )
               )}
               {m.role === 'assistant' && m.evidence && m.evidence.length > 0 && (
-                <div className="text-2xs text-text-muted">
+                <div className="text-xs text-text-muted">
                   <p className="font-bold">{t('coachChat.basedOn')}</p>
                   <ul className="list-disc list-inside">
                     {m.evidence.slice(0, 4).map((e, j) => (
@@ -632,7 +632,7 @@ export default function CoachChatSection() {
           ))}
           {sending && (
             <div className="space-y-1">
-              <p className="text-2xs font-bold text-text-secondary">{t('coachChat.coach')}</p>
+              <p className="text-xs font-bold text-text-secondary">{t('coachChat.coach')}</p>
               <div className="flex items-center gap-2" role="status">
                 <span className="flex items-end gap-1" aria-hidden="true">
                   <span className="w-1.5 h-1.5 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: '0ms' }} />
@@ -650,7 +650,7 @@ export default function CoachChatSection() {
       {error === 'cap' && <p role="alert" className="text-xs text-red-500">{t('coachChat.errorCap')}</p>}
       {error === 'rate' && <p role="alert" className="text-xs text-red-500">{t('coachChat.errorRateLimit')}</p>}
       {dailyLeft !== null && (
-        <p className="text-2xs text-text-muted">{t('coachChat.dailyLeft', { n: dailyLeft })}</p>
+        <p className="text-xs text-text-muted">{t('coachChat.dailyLeft', { n: dailyLeft })}</p>
       )}
 
       <div className="flex gap-2">

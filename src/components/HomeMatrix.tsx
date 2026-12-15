@@ -162,14 +162,14 @@ export default function HomeMatrix({
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <span className="text-2xs font-bold text-text-secondary tabular-nums">
+        <span className="text-xs font-bold text-text-secondary tabular-nums">
           {view === 'weekly' ? weekLabel : monthLabel}
         </span>
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={goToday}
-            className="px-2 py-1 rounded-lg text-2xs font-bold text-accent-text hover:bg-bg-secondary transition-colors cursor-pointer"
+            className="px-2 py-1 rounded-lg text-xs font-bold text-accent-text hover:bg-bg-secondary transition-colors cursor-pointer"
           >
             {t('homeMatrix.today')}
           </button>
@@ -210,7 +210,7 @@ export default function HomeMatrix({
                     type="button"
                     onClick={() => toggleDate(ds)}
                     aria-pressed={isSelected}
-                    className={`flex-1 text-center text-[0.5625rem] rounded py-0.5 cursor-pointer ${
+                    className={`flex-1 text-center text-xs rounded py-0.5 cursor-pointer ${
                       isSelected
                         ? 'bg-accent/15 text-accent-text font-bold ring-1 ring-accent/60'
                         : isToday
@@ -265,7 +265,7 @@ export default function HomeMatrix({
         <div className="space-y-1">
           <div className="grid grid-cols-7 gap-1">
             {dayLetters.map((letter, i) => (
-              <div key={i} className="text-center text-[0.5625rem] text-text-muted font-mono">
+              <div key={i} className="text-center text-2xs text-text-muted font-mono">
                 {letter}
               </div>
             ))}
@@ -334,7 +334,7 @@ export default function HomeMatrix({
             </button>
           </div>
           {summary.empty ? (
-            <p className="text-2xs text-text-muted">{plannedLine || t('homeMatrix.emptyDay')}</p>
+            <p className="text-xs text-text-muted">{plannedLine || t('homeMatrix.emptyDay')}</p>
           ) : (
             <>
               <div>
@@ -342,13 +342,13 @@ export default function HomeMatrix({
                   {t('homeMatrix.workouts')}
                 </p>
                 {summary.workouts.length === 0 ? (
-                  <p className="text-2xs text-text-muted">{plannedLine || t('homeMatrix.noWorkout')}</p>
+                  <p className="text-xs text-text-muted">{plannedLine || t('homeMatrix.noWorkout')}</p>
                 ) : (
                   <ul className="space-y-1.5">
                     {summary.workouts.map((w) => (
                       <li key={w.id}>
                         <p className="text-xs font-semibold text-text-primary">{w.name || t('homeMatrix.workout')}</p>
-                        <p className="text-2xs text-text-muted">
+                        <p className="text-xs text-text-muted">
                           {(w.exercises ?? [])
                             .map((ex) => `${ex.name} · ${(ex.sets ?? []).length} sets`)
                             .join(' • ') || t('homeMatrix.noWorkout')}
@@ -363,20 +363,20 @@ export default function HomeMatrix({
                   {t('homeMatrix.meals')}
                 </p>
                 {summary.meals.length === 0 ? (
-                  <p className="text-2xs text-text-muted">{t('homeMatrix.noMeals')}</p>
+                  <p className="text-xs text-text-muted">{t('homeMatrix.noMeals')}</p>
                 ) : (
                   <>
                     <ul className="space-y-1.5">
                       {summary.meals.map((m) => (
                         <li key={m.id}>
                           <p className="text-xs font-semibold text-text-primary">{m.name}</p>
-                          <p className="text-2xs text-text-muted">
+                          <p className="text-xs text-text-muted">
                             {(m.foods ?? []).map((f) => f.name).join(', ')}
                           </p>
                         </li>
                       ))}
                     </ul>
-                    <p className="text-2xs font-mono text-text-secondary mt-1.5">
+                    <p className="text-xs font-mono text-text-secondary mt-1.5">
                       {Math.round(summary.macros.calories)} kcal · P {Math.round(summary.macros.proteinG)}g · C{' '}
                       {Math.round(summary.macros.carbsG)}g · F {Math.round(summary.macros.fatG)}g
                     </p>
@@ -389,7 +389,7 @@ export default function HomeMatrix({
                 </p>
                 <ul className="space-y-1">
                   {summary.habits.map((h) => (
-                    <li key={h.id} className="flex items-center gap-2 text-2xs">
+                    <li key={h.id} className="flex items-center gap-2 text-xs">
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
                         style={{ backgroundColor: h.done ? HABIT_FILL[h.id] : 'transparent' }}

@@ -426,12 +426,18 @@ describe('QA4-002 AI global daily circuit breaker', () => {
   };
 
   beforeEach(() => {
-    // No provider keys: executions fail fast with "all providers failed",
-    // which still proves the breaker counted them.
-    delete process.env.GROQ_API_KEY;
+    // SEC-3 (Batch 11b): the cap counts provider ATTEMPTS, not
+    // requests — with no keys configured nothing is attempted and
+    // nothing counts (no spend). One Groq key + a failing fetch
+    // gives exactly one counted attempt per execution (the 500
+    // breaks the Groq stage; other stages have no keys).
+    process.env.GROQ_API_KEY = 'test-groq-key';
     delete process.env.OPENROUTER_API_KEY;
     delete process.env.GEMINI_API_KEY;
     delete process.env.GOOGLE_API_KEY;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('provider down', { status: 500 }),
+    );
   });
 
   afterEach(() => {

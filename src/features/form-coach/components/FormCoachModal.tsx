@@ -390,7 +390,7 @@ export default function FormCoachModal({
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-text-primary">{t('tools.formCoachTitle')}</h2>
-                  <p className="text-2xs text-text-secondary">On-device video movement & rep analysis</p>
+                  <p className="text-xs text-text-secondary">On-device video movement & rep analysis</p>
                 </div>
               </div>
               <button
@@ -420,7 +420,7 @@ export default function FormCoachModal({
                       {presetExerciseId ? 'Active' : t('formCoach.autoCardBadge')}
                     </span>
                   </div>
-                  <p className="text-2xs text-text-muted">
+                  <p className="text-xs text-text-muted">
                     {presetExerciseId
                       ? t(EXERCISE_SCOPE_KEYS[presetExerciseId])
                       : t('formCoach.autoScope')}
@@ -445,6 +445,7 @@ export default function FormCoachModal({
                 ref={fileInputRef}
                 type="file"
                 accept="video/mp4,video/quicktime,video/webm,video/*"
+                aria-label={t('formCoach.chooseVideo')}
                 onChange={handleInputChange}
                 className="hidden"
               />
@@ -475,7 +476,7 @@ export default function FormCoachModal({
                 privacy line no longer names the tech (WebAssembly):
                 it says what the user cares about — the video is
                 analyzed on their phone and never uploaded. */}
-            <div className="p-3.5 rounded-xl bg-surface-elevated border border-border-subtle space-y-2.5 text-2xs text-text-secondary">
+            <div className="p-3.5 rounded-xl bg-surface-elevated border border-border-subtle space-y-2.5 text-xs text-text-secondary">
               <div className="flex items-start gap-2.5">
                 <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-text-secondary" />
                 <p className="leading-relaxed">

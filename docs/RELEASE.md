@@ -5,6 +5,19 @@ passwords are **owner-only**: they are never committed, never shared
 in chat, and no automation creates them. `android/keystore.properties`,
 `*.jks`, and `*.keystore` are gitignored.
 
+## 0. Toolchain (AND-9)
+
+- **JDK 21 is required** — Capacitor 8's `capacitor.build.gradle`
+  forces Java 21 source/target compatibility, and AGP 8.13 needs
+  JDK 17+ to run. JDK 17 alone will not build this project. Verify
+  with `java -version` (must report 21.x) and point `JAVA_HOME` at
+  the JDK 21 install before running any Gradle/build script.
+- Android Gradle Plugin **8.13.0** (root `android/build.gradle`),
+  matching the Capacitor 8.5.3 template and its plugins.
+- Gradle wrapper **8.14.3** (`android/gradle/wrapper/`), the version
+  the Capacitor 8.5 template ships; AGP 8.13 requires Gradle 8.13+.
+- Android SDK with platform 36 (`compileSdk`/`targetSdk` 36).
+
 ## 1. One-time: create the upload keystore (owner runs this)
 
 Requires JDK 21 (`keytool` ships with the JDK). Run from the repo root:
@@ -120,6 +133,24 @@ Keep the existing web entries (`https://ascendtonext.vercel.app`
 and any preview URLs you use). Without this entry Supabase refuses
 the redirect and native sign-in cannot complete. Also confirm
 **Site URL** is `https://ascendtonext.vercel.app`.
+
+Web auth (`src/lib/supabase/sync.ts`) deliberately uses
+`redirectTo: window.location.origin` — the origin the user is
+actually on — rather than forcing the canonical origin: forcing
+canonical would land preview-deployment sign-ins on production and
+lose the preview session, and Supabase only honors redirect URLs
+on this allowlist anyway, so a non-allowlisted origin cannot be
+abused. Consequence: every origin you sign in from must be listed
+here. Exact entries to have:
+
+```
+https://ascendtonext.vercel.app
+com.ascend.training://auth-callback
+```
+
+Add a preview wildcard (e.g. `https://*-<vercel-scope>.vercel.app`)
+only if you actually test OAuth/magic-link on preview deployments —
+each wildcard widens where session tokens can be delivered.
 
 ### Canonical domain (old Vercel alias)
 

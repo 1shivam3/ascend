@@ -384,12 +384,15 @@ Return ONLY valid, parseable JSON matching this schema with NO markdown ticks or
     if (error instanceof MalformedJsonBodyError) {
       return malformedJsonBodyResponse();
     }
-    const rawMsg = error?.message || 'Failed to analyze food image with Gemini.';
+    // SEC-6: generic client message + stable code; the redacted
+    // provider/DB detail stays in server logs only (reportServerError
+    // logs the scrubbed message) so the provider chain and schema
+    // cannot be fingerprinted from responses.
     reportServerError(req, '/api/ai/scan-meal', error); // REL-5
     return NextResponse.json(
       {
         error: 'SCAN_FAILED',
-        message: redactSecrets(rawMsg),
+        message: 'Meal scan failed. Please try again.',
       },
       { status: 500 }
     );

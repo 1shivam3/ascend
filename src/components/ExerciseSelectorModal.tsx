@@ -93,7 +93,7 @@ export default function ExerciseSelectorModal({
             </div>
             <div>
               <h3 className="font-bold text-sm text-text-primary">{title ?? t('exsel.addExercise')}</h3>
-              <p className="text-2xs text-text-muted">{t('exsel.subtitle')}</p>
+              <p className="text-xs text-text-muted">{t('exsel.subtitle')}</p>
             </div>
           </div>
           <button
@@ -113,6 +113,7 @@ export default function ExerciseSelectorModal({
             <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <TextInput
               placeholder={t('exsel.searchPlaceholder')}
+              aria-label={t('exsel.searchPlaceholder')}
               value={searchQuery}
               onChange={setSearchQuery}
               autoFocus

@@ -75,6 +75,9 @@ const providerResult: { current: any } = { current: null };
 
 vi.mock('@/lib/ai-provider', () => ({
   executeMultiProviderText: (...args: any[]) => providerFn(...args),
+  // FUNC-55: parse-voice's PARSE_FAILED path instanceof-checks this;
+  // the mock must mirror the real export or it throws a 500.
+  AiGlobalCapExceededError: class AiGlobalCapExceededError extends Error {},
 }));
 
 vi.mock('@/lib/rate-limit', () => ({
@@ -215,12 +218,13 @@ describe('audit3 DI2-3: parse-voice clamps model output', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.result.weight).toBe(500);
-    expect(body.result.reps).toBe(1000);
+    // FUNC-55: reps cap is the apply path's 100, not 1000.
+    expect(body.result.reps).toBe(100);
     expect(body.result.rpe).toBe(10);
     expect(body.result.setIndex).toBeUndefined();
   });
 
-  it('negative weight clamps to 0; normal values pass through', async () => {
+  it('negative weight is a parse failure, not a silent 0 kg set (FUNC-55)', async () => {
     providerResult.current = {
       provider: 'test',
       model: 'm',
@@ -229,8 +233,22 @@ describe('audit3 DI2-3: parse-voice clamps model output', () => {
     const res = await parseVoicePOST(
       jsonReq('https://ascend.app/api/ai/parse-voice', { transcript: 'bench 80 pe 5', currentExercise: 'Bench Press' }),
     );
+    expect(res.status).toBe(422);
     const body = await res.json();
-    expect(body.result.weight).toBe(0);
+    expect(body.error).toBe('PARSE_FAILED');
+  });
+
+  it('normal values pass through', async () => {
+    providerResult.current = {
+      provider: 'test',
+      model: 'm',
+      data: { exerciseName: 'Bench Press', weight: 80, reps: 5, rpe: 8, setIndex: 2 },
+    };
+    const res = await parseVoicePOST(
+      jsonReq('https://ascend.app/api/ai/parse-voice', { transcript: 'bench 80 pe 5', currentExercise: 'Bench Press' }),
+    );
+    const body = await res.json();
+    expect(body.result.weight).toBe(80);
     expect(body.result.reps).toBe(5);
     expect(body.result.rpe).toBe(8);
     expect(body.result.setIndex).toBe(2);

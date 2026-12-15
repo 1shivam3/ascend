@@ -113,9 +113,13 @@ module.exports = {
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       fontSize: {
-        // Label floor raised (UX redesign): 3xs (10px) is REMOVED; 2xs
-        // is redefined to 11px. All former text-3xs usages were bumped
-        // to text-2xs (341 sites) — 10px text no longer exists.
+        // Label floor (UX-8, Batch 11b): 2xs is 11px and is reserved for
+        // pure meta — eyebrow/uppercase labels, badges/chips, timestamps,
+        // units and dense-row counts. Content a user must read to act
+        // (paragraphs, instructions, field labels, button labels/subtext,
+        // list content, values) uses text-xs (12px) or larger. No text
+        // below 11px: the former 9px/10px arbitrary sizes were raised to
+        // this floor; do not reintroduce text-[0.5625rem]/[0.625rem].
         '2xs': ['0.6875rem', { lineHeight: '0.875rem' }],
         label:   ['12px', '16px'],
         body:    ['14px', '20px'],

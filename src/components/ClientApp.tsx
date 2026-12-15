@@ -71,6 +71,7 @@ import { decodeProgramFromHash, DecodedProgram } from '@/lib/program-sharing';
 import { PlannedWorkout } from '@/lib/types';
 import { useAppNavigation, TabId } from '@/lib/navigation';
 import { useTranslation, useLanguageReady } from '@/lib/i18n';
+import { useToast } from '@/components/ui/Toast';
 import type { StringKey } from '@/lib/i18n/en';
 
 const tabs = [
@@ -97,6 +98,7 @@ export default function AppPage() {
   } = useAppNavigation();
 
   const { t, language } = useTranslation();
+  const toast = useToast();
   // PERF-2: the Hindi dictionary is lazy-loaded. Hold the splash for a
   // stored Hindi preference until that load settles, so a cold start in
   // Hindi paints Hindi — never an English flash that flips afterwards.
@@ -204,10 +206,14 @@ export default function AppPage() {
       const hash = window.location.hash;
       if (hash && (hash.includes('plan=') || hash.startsWith('#v1_'))) {
         const decoded = decodeProgramFromHash(hash);
+        // FUNC-67: strip the hash either way — a corrupt link used
+        // to fail silently and leave the dead hash in the URL.
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
         if (decoded) {
           setSharedProgram(decoded);
           setIsImportModalOpen(true);
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        } else {
+          toast.error(t('share.invalidLinkMsg'), t('share.invalidLinkTitle'));
         }
       }
     };
@@ -215,7 +221,7 @@ export default function AppPage() {
     checkHash();
     window.addEventListener('hashchange', checkHash);
     return () => window.removeEventListener('hashchange', checkHash);
-  }, []);
+  }, [toast, t]);
 
   // Listen for service worker push notification clicks
   useEffect(() => {
@@ -466,7 +472,18 @@ export default function AppPage() {
               // saved-navigation restore may otherwise reopen the tab
               // the user was last on (e.g. Settings, where logout
               // lives).
-              const { syncEngine } = await import('@/lib/supabase/sync');
+              // FUNC-43: dynamic import retried once, then an
+              // honest error on the fork screen — never an
+              // unhandled rejection with no feedback.
+              let syncEngine: typeof import('@/lib/supabase/sync').syncEngine;
+              try {
+                ({ syncEngine } = await import('@/lib/supabase/sync').catch(() =>
+                  import('@/lib/supabase/sync'),
+                ));
+              } catch {
+                setStartFreshError('Start-fresh could not be applied. Please try again.');
+                return;
+              }
               const result = await syncEngine.startFreshAfterVerifiedSignOut();
               if (result.ok) {
                 setStartFreshError(null);
@@ -571,6 +588,8 @@ export default function AppPage() {
                       setShowOfflineModal(true);
                     }
                   }}
+                  // AND-11: sticky-at-top shell keeps clear of the status bar.
+                  style={{ paddingTop: 'calc(0.375rem + env(safe-area-inset-top, 0px))' }}
                   className="sticky top-0 z-50 flex cursor-pointer items-center justify-center border-b border-amber-500/30 bg-amber-950/70 px-3 py-1.5 text-center text-xs text-amber-200 backdrop-blur transition-colors hover:bg-amber-950/90"
                 >
                   <span className="mr-2 h-1.5 w-1.5 rounded-full bg-amber-400" />
@@ -579,7 +598,11 @@ export default function AppPage() {
               )}
               <main id="main-content" className="w-full">
                 {isYouTab && (
-                  <div className="sticky top-0 z-30 mx-auto w-full max-w-md bg-bg-primary/95 px-5 pt-3 backdrop-blur">
+                  <div
+                    // AND-11: sticky header shell — top inset on top of pt-3.
+                    style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}
+                    className="sticky top-0 z-30 mx-auto w-full max-w-md bg-bg-primary/95 px-5 pt-3 backdrop-blur"
+                  >
                     <SegmentedControl
                       ariaLabel={t('nav.you')}
                       value={activeTab === 'settings' ? 'settings' : 'profile'}

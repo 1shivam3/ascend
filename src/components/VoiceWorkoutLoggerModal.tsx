@@ -386,7 +386,7 @@ export default function VoiceWorkoutLoggerModal({
               <h3 className="font-bold text-sm text-text-primary leading-tight">
                 {t('voice.title')}
               </h3>
-              <p className="text-2xs text-text-muted font-mono break-words">
+              <p className="text-xs text-text-muted font-mono break-words">
                 {currentExerciseName || t('voice.activeWorkout')}
               </p>
             </div>
@@ -400,7 +400,7 @@ export default function VoiceWorkoutLoggerModal({
                 const nextLang = speechLang === 'en-IN' ? 'hi-IN' : 'en-IN';
                 setSpeechLang(nextLang);
               }}
-              className="py-1 px-2 rounded-lg bg-bg-secondary border border-border/80 text-2xs font-mono font-bold text-text-secondary hover:text-accent-text hover:border-accent/40 flex items-center gap-1 transition-colors"
+              className="py-1 px-2 rounded-lg bg-bg-secondary border border-border/80 text-xs font-mono font-bold text-text-secondary hover:text-accent-text hover:border-accent/40 flex items-center gap-1 transition-colors"
               title={t('voice.toggleLang')}
             >
               <Globe className="w-2.5 h-2.5 text-accent" />
@@ -424,7 +424,7 @@ export default function VoiceWorkoutLoggerModal({
             <p className="text-xs font-mono font-semibold text-text-primary">
               {t('voice.notAvailable')}
             </p>
-            <p className="text-2xs font-mono text-text-secondary">
+            <p className="text-xs font-mono text-text-secondary">
               {t('voice.unsupported')}
             </p>
           </div>
@@ -442,7 +442,7 @@ export default function VoiceWorkoutLoggerModal({
             <p className="text-xs font-mono font-semibold text-text-primary">
               {t('voice.notOnDevice')}
             </p>
-            <p className="text-2xs font-mono text-text-secondary leading-relaxed">
+            <p className="text-xs font-mono text-text-secondary leading-relaxed">
               {t('voice.noService')}
             </p>
           </div>
@@ -487,11 +487,11 @@ export default function VoiceWorkoutLoggerModal({
                   &quot;{transcript}&quot;
                 </p>
               ) : isListening ? (
-                <p className="text-2xs font-mono text-text-muted">
+                <p className="text-xs font-mono text-text-muted">
                   {t('voice.sayExample')}
                 </p>
               ) : (
-                <p className="text-2xs font-mono text-text-muted">
+                <p className="text-xs font-mono text-text-muted">
                   {t('voice.ready')}
                 </p>
               )}
@@ -507,7 +507,7 @@ export default function VoiceWorkoutLoggerModal({
 
             {/* Parse Error Notification */}
             {parseError && !parsedResult && !isAiParsing && (
-              <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 text-2xs font-mono text-left">
+              <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono text-left">
                 {parseError}
               </div>
             )}
@@ -542,7 +542,7 @@ export default function VoiceWorkoutLoggerModal({
 
                 {/* Target Exercise */}
                 {parsedResult.exerciseName && (
-                  <p className="text-2xs text-text-secondary font-mono break-words">
+                  <p className="text-xs text-text-secondary font-mono break-words">
                     {t('voice.target')} <strong className="text-text-primary">{parsedResult.exerciseName}</strong>
                   </p>
                 )}
@@ -623,7 +623,7 @@ export default function VoiceWorkoutLoggerModal({
                         key={val}
                         type="button"
                         onClick={() => setRpe(val)}
-                        className={`flex-1 py-2 min-h-[44px] rounded text-2xs font-mono font-bold transition-all ${
+                        className={`flex-1 py-2 min-h-[44px] rounded text-xs font-mono font-bold transition-all ${
                           parsedResult.rpe === val
                             ? 'bg-accent text-accent-on shadow-xs'
                             : 'bg-bg-card hover:bg-bg-secondary border border-border/70 text-text-secondary'

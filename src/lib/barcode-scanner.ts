@@ -102,6 +102,22 @@ export function validatePer100gMacros(m: {
   return null;
 }
 
+/**
+ * FUNC-75 remainder: a catalog product whose nutrition is entirely
+ * zero (creatine legitimately is; a broken catalog row also is)
+ * must never confirm-add silently as a 0-kcal meal. The modal asks
+ * an explicit second confirmation naming the product.
+ */
+export function isZeroMacroItem(m: {
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}): boolean {
+  const zero = (v: number) => !Number.isFinite(v) || Math.round(v * 10) === 0;
+  return zero(m.calories) && zero(m.proteinG) && zero(m.carbsG) && zero(m.fatG);
+}
+
 /** True when the OS-level detector is available in this browser. */
 export function supportsNativeBarcodeDetector(): boolean {
   return typeof window !== 'undefined' && 'BarcodeDetector' in window;

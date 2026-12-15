@@ -191,7 +191,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
               <h2 className="text-sm font-bold text-text-primary tracking-tight font-sans">
                 {isPermanentUser && view !== 'merge' ? t('auth.cloudAccount') : t('auth.linkAccount')}
               </h2>
-              <p className="text-2xs text-text-muted font-mono">
+              <p className="text-xs text-text-muted font-mono">
                 {isPermanentUser ? t('auth.backupActive') : t('auth.neverLose')}
               </p>
             </div>
@@ -213,10 +213,10 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
           <div className="space-y-3.5 py-1">
             <div className="space-y-1.5">
               <p className="text-xs font-bold text-text-primary">{t('auth.mergeTitle')}</p>
-              <p className="text-2xs text-text-secondary leading-relaxed">{t('auth.mergeBody')}</p>
+              <p className="text-xs text-text-secondary leading-relaxed">{t('auth.mergeBody')}</p>
             </div>
             {formError && (
-              <p className="flex items-center gap-1.5 text-2xs text-danger font-semibold">
+              <p className="flex items-center gap-1.5 text-xs text-danger font-semibold">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {formError}
               </p>
             )}
@@ -234,10 +234,10 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span className="text-xs font-bold">{t('auth.connected')}</span>
               </div>
-              <p className="text-2xs text-text-primary font-mono break-all">
+              <p className="text-xs text-text-primary font-mono break-all">
                 {user.email}
               </p>
-              <p className="text-2xs text-text-muted leading-relaxed">
+              <p className="text-xs text-text-muted leading-relaxed">
                 {t('auth.syncedBody')}
               </p>
             </div>
@@ -258,11 +258,11 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
         ) : (
           /* Sign-In With Google */
           <div className="space-y-4 pt-1">
-            <p className="text-2xs text-text-secondary leading-relaxed">
+            <p className="text-xs text-text-secondary leading-relaxed">
               {t('auth.linkBody')}
             </p>
 
-            <div className="space-y-2 p-3 rounded-xl bg-bg-secondary/40 border border-border/60 text-2xs text-text-muted">
+            <div className="space-y-2 p-3 rounded-xl bg-bg-secondary/40 border border-border/60 text-xs text-text-muted">
               <div className="flex items-center gap-2 text-text-primary">
                 <CheckCircle2 className="w-3.5 h-3.5 text-accent shrink-0" />
                 <span>{t('auth.benefitSync')}</span>
@@ -319,7 +319,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 onboarding screens; failures are generic, F-10). */}
             <div className="flex items-center gap-3 pt-1" aria-hidden="true">
               <span className="flex-1 h-px bg-border" />
-              <span className="text-2xs text-text-muted font-semibold">{t('auth.orContinue')}</span>
+              <span className="text-xs text-text-muted font-semibold">{t('auth.orContinue')}</span>
               <span className="flex-1 h-px bg-border" />
             </div>
 
@@ -342,7 +342,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
             <form onSubmit={handleEmailSubmit} noValidate className="space-y-2.5">
               {mode === 'signup' && (
                 <div className="space-y-1">
-                  <label htmlFor="auth-name" className="text-2xs font-bold text-text-secondary">{t('auth.fullName')}</label>
+                  <label htmlFor="auth-name" className="text-xs font-bold text-text-secondary">{t('auth.fullName')}</label>
                   <input
                     id="auth-name"
                     type="text"
@@ -355,7 +355,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 </div>
               )}
               <div className="space-y-1">
-                <label htmlFor="auth-email" className="text-2xs font-bold text-text-secondary">{t('auth.email')}</label>
+                <label htmlFor="auth-email" className="text-xs font-bold text-text-secondary">{t('auth.email')}</label>
                 <input
                   id="auth-email"
                   type="email"
@@ -367,7 +367,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="auth-password" className="text-2xs font-bold text-text-secondary">{t('auth.password')}</label>
+                <label htmlFor="auth-password" className="text-xs font-bold text-text-secondary">{t('auth.password')}</label>
                 <div className="relative">
                   <input
                     id="auth-password"
@@ -388,12 +388,12 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                   </button>
                 </div>
                 {mode === 'signup' && (
-                  <p className="text-2xs text-text-muted">{t('auth.passwordLength')}</p>
+                  <p className="text-xs text-text-muted">{t('auth.passwordLength')}</p>
                 )}
               </div>
 
               {formError && (
-                <p className="flex items-center gap-1.5 text-2xs text-danger font-semibold">
+                <p className="flex items-center gap-1.5 text-xs text-danger font-semibold">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {formError}
                 </p>
               )}
@@ -408,7 +408,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 <button
                   type="button"
                   onClick={() => setForgotOpen(true)}
-                  className="w-full text-center text-2xs font-bold text-accent-text hover:underline cursor-pointer"
+                  className="w-full text-center text-xs font-bold text-accent-text hover:underline cursor-pointer"
                 >
                   {t('auth.forgot')}
                 </button>

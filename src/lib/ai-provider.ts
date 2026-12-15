@@ -6,12 +6,15 @@ import {
   redactSecrets,
 } from './server-security';
 import { checkGlobalRateLimit } from './rate-limit';
+import { reportServerError } from './server-error-report';
 
 /**
  * Global daily AI circuit breaker (QA4-002 / RB-2).
  *
  * Per-IP route limits alone cannot stop distributed quota burn (many IPs,
- * each under its own limit). This breaker counts EVERY provider execution
+ * each under its own limit). This breaker counts EVERY provider ATTEMPT
+ * (SEC-3, Batch 11b: assertAiDailyBudget runs before each stage attempt,
+ * so a Groq → OpenRouter → Gemini fallthrough bills 3 units, not 1)
  * against one fleet-wide key in the shared rate-limit store, over a 24h
  * window. When the cap trips, AI calls fail fast with a clear error until
  * the window resets — no provider is contacted, so no quota is spent.
@@ -45,6 +48,16 @@ export function getAiDailyGlobalCap(): number {
   return DEFAULT_AI_DAILY_GLOBAL_CAP;
 }
 
+// SEC-3: cap-exhaustion alerting. reportServerError with no request
+// is structured-log only (Sentry needs the client's diagnostics
+// consent header, which the provider layer never sees) — the log
+// line is the alert surface. Throttled to once per hour per instance
+// so a distributed caller sitting on the cap cannot flood the logs.
+let lastAiCapAlertAt = 0;
+export function resetAiCapAlertForTests(): void {
+  lastAiCapAlertAt = 0;
+}
+
 async function assertAiDailyBudget(): Promise<void> {
   const cap = getAiDailyGlobalCap();
   if (cap <= 0) return; // breaker explicitly disabled via env
@@ -59,7 +72,13 @@ async function assertAiDailyBudget(): Promise<void> {
     failClosed: false,
   });
   if (!result.success) {
-    throw new AiGlobalCapExceededError(cap);
+    const err = new AiGlobalCapExceededError(cap);
+    const now = Date.now();
+    if (now - lastAiCapAlertAt >= 60 * 60 * 1000) {
+      lastAiCapAlertAt = now;
+      reportServerError(null, 'ai-global-cap', err);
+    }
+    throw err;
   }
 }
 
@@ -411,7 +430,11 @@ async function callOpenRouterVision<T>(
 export async function executeMultiProviderVision<T>(
   opts: VisionOptions
 ): Promise<ProviderExecutionResult<T>> {
-  await assertAiDailyBudget();
+  // SEC-3: no wrapper-level budget assert — each provider attempt
+  // asserts (and counts) individually below, so the daily cap counts
+  // provider calls, not requests. A cap trip mid-chain throws
+  // AiGlobalCapExceededError out of the chain; it is never caught by
+  // an attempt handler and never falls through to bill another stage.
   const errors: string[] = [];
   const overallTimeoutMs = opts.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS;
   const startTime = Date.now();
@@ -455,6 +478,7 @@ export async function executeMultiProviderVision<T>(
         const stageRemaining = aiStageEndMs(0, startTime, overallTimeoutMs) - Date.now();
         if (stageRemaining <= 50) break;
         const attemptTimeout = Math.min(GROQ_STAGE_TIMEOUT_MS, remaining, stageRemaining);
+        await assertAiDailyBudget(); // SEC-3: count this provider call
         try {
           const data = await callGroqVision<T>(groqKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'groq', model };
@@ -480,6 +504,7 @@ export async function executeMultiProviderVision<T>(
         const stageRemaining = aiStageEndMs(1, startTime, overallTimeoutMs) - Date.now();
         if (stageRemaining <= 50) break;
         const attemptTimeout = Math.min(OPENROUTER_STAGE_TIMEOUT_MS, remaining, stageRemaining);
+        await assertAiDailyBudget(); // SEC-3: count this provider call
         try {
           const data = await callOpenRouterVision<T>(openRouterKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'openrouter', model };
@@ -503,6 +528,7 @@ export async function executeMultiProviderVision<T>(
         const stageRemaining = aiStageEndMs(2, startTime, overallTimeoutMs) - Date.now();
         if (stageRemaining <= 50) break;
         const attemptTimeout = Math.min(GEMINI_STAGE_TIMEOUT_MS, remaining, stageRemaining);
+        await assertAiDailyBudget(); // SEC-3: count this provider call
         try {
           const data = await callGeminiVision<T>(geminiKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'gemini', model };
@@ -683,7 +709,7 @@ async function callOpenRouterText<T>(
 export async function executeMultiProviderText<T>(
   opts: TextOptions
 ): Promise<ProviderExecutionResult<T>> {
-  await assertAiDailyBudget();
+  // SEC-3: per-attempt budget asserts below (see vision wrapper).
   const errors: string[] = [];
   const overallTimeoutMs = opts.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS;
   const startTime = Date.now();
@@ -727,6 +753,7 @@ export async function executeMultiProviderText<T>(
         const stageRemaining = aiStageEndMs(0, startTime, overallTimeoutMs) - Date.now();
         if (stageRemaining <= 50) break;
         const attemptTimeout = Math.min(GROQ_STAGE_TIMEOUT_MS, remaining, stageRemaining);
+        await assertAiDailyBudget(); // SEC-3: count this provider call
         try {
           const data = await callGroqText<T>(groqKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'groq', model };
@@ -752,6 +779,7 @@ export async function executeMultiProviderText<T>(
         const stageRemaining = aiStageEndMs(1, startTime, overallTimeoutMs) - Date.now();
         if (stageRemaining <= 50) break;
         const attemptTimeout = Math.min(OPENROUTER_STAGE_TIMEOUT_MS, remaining, stageRemaining);
+        await assertAiDailyBudget(); // SEC-3: count this provider call
         try {
           const data = await callOpenRouterText<T>(openRouterKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'openrouter', model };
@@ -777,6 +805,7 @@ export async function executeMultiProviderText<T>(
         const stageRemaining = aiStageEndMs(2, startTime, overallTimeoutMs) - Date.now();
         if (stageRemaining <= 50) break;
         const attemptTimeout = Math.min(GEMINI_STAGE_TIMEOUT_MS, remaining, stageRemaining);
+        await assertAiDailyBudget(); // SEC-3: count this provider call
         try {
           const data = await callGeminiText<T>(geminiKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'gemini', model };

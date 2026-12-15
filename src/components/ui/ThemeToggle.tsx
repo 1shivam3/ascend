@@ -3,6 +3,7 @@
 import React from 'react';
 import { Sun, Moon } from 'lucide-react';
 import { useStore } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '@/lib/i18n';
 
 /**
@@ -15,7 +16,14 @@ import { useTranslation } from '@/lib/i18n';
  * "{mode} मोड पर जाएं"); no visible text remains.
  */
 export default function ThemeToggle() {
-  const { theme, toggleTheme } = useStore();
+  const { theme, toggleTheme } = useStore(
+    // PERF-10: selector + shallow compare — no re-render on
+    // unrelated store writes.
+    useShallow((s) => ({
+      theme: s.theme,
+      toggleTheme: s.toggleTheme,
+    })),
+  );
   const { t } = useTranslation();
 
   const targetMode = theme === 'dark' ? t('ui.light') : t('ui.dark');

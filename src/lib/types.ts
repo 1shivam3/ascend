@@ -56,7 +56,17 @@ export function resolvePrimaryGoal(goals?: AthleteGoal[] | null): AthleteGoal {
   for (const g of priority) {
     if (goals.includes(g)) return g;
   }
-  return goals[0];
+  // FUNC-56: an unknown goal string (legacy/imported profile) must
+  // never flow through — ATHLETE_GOAL_CONFIGS[unknown] crashed the
+  // onboarding summary. Unknown-only lists resolve to the default.
+  return DEFAULT_GOALS[0];
+}
+
+/** FUNC-56: keep only goals this build knows (summary label lists). */
+export function knownAthleteGoals(goals?: readonly string[] | null): AthleteGoal[] {
+  if (!goals) return [];
+  const known: AthleteGoal[] = ['build_muscle', 'get_stronger', 'lose_fat', 'stamina', 'general_fitness'];
+  return goals.filter((g): g is AthleteGoal => (known as string[]).includes(g));
 }
 
 export interface AthleteGoalConfig {
@@ -279,6 +289,9 @@ export interface WorkoutSet {
   // the one replay (computeSessionPRMarks / isPRSet in
   // pr-reevaluation.ts). Do not re-add a stored flag.
   isWarmup?: boolean;
+  /** FUNC-49: athlete explicitly cleared the weight — prefill must not
+   *  resurrect a history weight over a deliberate clear. Draft-only. */
+  weightCleared?: boolean;
 
   // Prescribed / target values (optional for backwards compatibility with legacy records)
   prescribedWeight?: number;

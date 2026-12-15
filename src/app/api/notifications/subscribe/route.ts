@@ -218,8 +218,10 @@ export async function POST(req: Request) {
     }
 
     if (error) {
+      // SEC-6: detail in server logs only, generic client message.
+      console.error('Push subscription save error:', redactSecrets(error.message));
       return NextResponse.json(
-        { error: 'DATABASE_ERROR', message: redactSecrets(error.message) },
+        { error: 'DATABASE_ERROR', message: 'Could not save the push subscription.' },
         { status: 500 }
       );
     }
@@ -231,8 +233,9 @@ export async function POST(req: Request) {
       ...(deleteToken ? { deleteToken } : {}),
     });
   } catch (err: any) {
+    console.error('Push subscription error:', redactSecrets(err?.message || 'Failed'));
     return NextResponse.json(
-      { error: 'SUBSCRIPTION_ERROR', message: redactSecrets(err?.message || 'Failed') },
+      { error: 'SUBSCRIPTION_ERROR', message: 'Could not save the push subscription.' },
       { status: 500 }
     );
   }
@@ -312,16 +315,19 @@ export async function DELETE(req: Request) {
 
     const { error } = await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint);
     if (error) {
+      // SEC-6: detail in server logs only, generic client message.
+      console.error('Push subscription delete error:', redactSecrets(error.message));
       return NextResponse.json(
-        { error: 'DATABASE_ERROR', message: redactSecrets(error.message) },
+        { error: 'DATABASE_ERROR', message: 'Could not remove the push subscription.' },
         { status: 500 }
       );
     }
 
     return NextResponse.json({ success: true, message: 'Unsubscribed from push' });
   } catch (err: any) {
+    console.error('Push subscription delete error:', redactSecrets(err?.message || 'Failed'));
     return NextResponse.json(
-      { error: 'DELETE_ERROR', message: redactSecrets(err?.message || 'Failed') },
+      { error: 'DELETE_ERROR', message: 'Could not remove the push subscription.' },
       { status: 500 }
     );
   }

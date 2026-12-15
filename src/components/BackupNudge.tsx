@@ -23,7 +23,7 @@ import { useSupabaseSync } from '@/lib/supabase/useSupabaseSync';
 import { isPermanentAccount } from '@/lib/data-location';
 import { useTranslation } from '@/lib/i18n';
 import { useToast } from '@/components/ui/Toast';
-import { exportFullBackupJSON } from '@/lib/storage';
+import { exportFullBackupJSON, backupExceedsImportCap } from '@/lib/storage';
 import { getLocalTodayStr } from '@/lib/formatters';
 import {
   decideBackupNudge,
@@ -100,6 +100,9 @@ export default function BackupNudge() {
       }
       recordBackupExported();
       toast.success(t('settings.backupSavedMsg'), t('settings.backupSavedTitle'));
+      if (backupExceedsImportCap(jsonStr)) {
+        toast.info(t('vault.exportTooLargeMsg'), t('vault.exportTooLargeTitle'));
+      }
     } catch {
       toast.error(t('settings.exportErrorMsg'), t('settings.exportErrorTitle'));
       return;

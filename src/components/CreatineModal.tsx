@@ -198,7 +198,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
                 style={{ width: `${stats.consistencyPct}%` }}
               />
             </div>
-            <p className="text-[0.6875rem] text-text-secondary leading-tight mt-1 font-medium">
+            <p className="text-xs text-text-secondary leading-tight mt-1 font-medium">
               {stats.message}
             </p>
           </div>
@@ -266,7 +266,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
               <Sliders className="w-3.5 h-3.5 text-accent" />
               <span>{t('creatine.configure')}</span>
             </div>
-            <span className="text-[0.6875rem] text-accent-text font-medium">
+            <span className="text-2xs text-accent-text font-medium">
               {showConfig ? t('creatine.hide') : t('creatine.editSettings')}
             </span>
           </button>
@@ -275,7 +275,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
             <div className="mt-3 p-3 rounded-xl bg-bg-secondary space-y-3 text-xs animate-fade-in">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[0.6875rem] font-semibold text-text-secondary block mb-1">
+                  <label className="text-xs font-semibold text-text-secondary block mb-1">
                     {t('creatine.dailyDose')}
                   </label>
                   <input
@@ -290,10 +290,10 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
                   />
                 </div>
                 <div>
-                  <label className="text-[0.6875rem] font-semibold text-text-secondary block mb-1">
+                  <label className="text-xs font-semibold text-text-secondary block mb-1">
                     {t('creatine.doseReminder')}
                   </label>
-                  <p className="text-[0.6875rem] text-text-muted leading-relaxed pt-1.5">
+                  <p className="text-xs text-text-muted leading-relaxed pt-1.5">
                     {t('creatine.reminderNote')}
                   </p>
                 </div>
@@ -301,7 +301,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[0.6875rem] font-semibold text-text-secondary block mb-1">
+                  <label className="text-xs font-semibold text-text-secondary block mb-1">
                     {t('creatine.containerSize')}
                   </label>
                   <input
@@ -316,7 +316,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
                   />
                 </div>
                 <div>
-                  <label className="text-[0.6875rem] font-semibold text-text-secondary block mb-1">
+                  <label className="text-xs font-semibold text-text-secondary block mb-1">
                     {t('creatine.currentRemaining')}
                   </label>
                   <input

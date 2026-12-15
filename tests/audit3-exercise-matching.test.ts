@@ -46,9 +46,16 @@ describe('audit-3 FE-03: getExerciseHistorySessions exact mode', () => {
     expect(sessions[0].bestWeight).toBe(120);
   });
 
-  it('default (fuzzy) matching is unchanged for coach-engine callers', () => {
+  it('default matching is exact-name too (FUNC-52)', () => {
+    // FUNC-52 superseded the FE-03 fuzzy default: substring matching
+    // merged variant lifts into coach/profile lookups as well, so
+    // exact-name is now the contract for every caller, with or
+    // without opts.exact. The 120 kg incline session stays out.
     const sessions = getExerciseHistorySessions('Bench Press', workouts, 'kg');
-    expect(sessions).toHaveLength(3);
+    expect(sessions.map((s) => s.date)).toEqual(['2026-10-05', '2026-10-09']);
+    expect(Math.max(...sessions.map((s) => s.bestWeight))).toBe(102);
+    // …and the variant's own default history is still its own.
+    expect(getExerciseHistorySessions('Incline Bench Press', workouts, 'kg')).toHaveLength(1);
   });
 
   it('PR filtering with the predicate keeps variants out', () => {

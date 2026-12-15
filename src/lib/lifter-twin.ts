@@ -33,45 +33,49 @@ export function calculateSetEffortDrift(sets: WorkoutSet[]): {
   rpeDriftPerSet: number;
   repDrop: number;
   hasEffortSpike: boolean;
+  /** Mean of RECORDED RPEs only; 0 when none recorded (see hasRpeData). */
   averageRpe: number;
+  /** FUNC-52: missing RPE is unknown — never fabricated as 8. */
+  hasRpeData: boolean;
   withinSessionEffortTrend: 'low' | 'moderate' | 'high';
 } {
-  const validSets = sets.filter((s) => s.reps > 0);
-  if (validSets.length <= 1) {
-    const singleRpe = validSets[0]?.rpe ?? 8;
+  // FUNC-52: warm-ups are not effort evidence.
+  const validSets = (sets || []).filter((s) => s.reps > 0 && !s.isWarmup);
+  const recorded = validSets
+    .map((s) => s.rpe)
+    .filter((r): r is number => typeof r === 'number' && Number.isFinite(r));
+  const hasRpeData = recorded.length > 0;
+  const averageRpe = hasRpeData
+    ? Math.round((recorded.reduce((a, b) => a + b, 0) / recorded.length) * 10) / 10
+    : 0;
+  const repDrop = validSets.length > 1
+    ? Math.max(0, validSets[0].reps - validSets[validSets.length - 1].reps)
+    : 0;
+  if (validSets.length <= 1 || recorded.length <= 1) {
+    const singleRpe = recorded[0];
     return {
       rpeDriftTotal: 0,
       rpeDriftPerSet: 0,
-      repDrop: 0,
-      hasEffortSpike: singleRpe >= 9.5,
-      averageRpe: singleRpe,
-      withinSessionEffortTrend: singleRpe >= 9 ? 'high' : singleRpe >= 8 ? 'moderate' : 'low',
+      repDrop,
+      hasEffortSpike: singleRpe !== undefined && singleRpe >= 9.5,
+      averageRpe,
+      hasRpeData,
+      withinSessionEffortTrend:
+        singleRpe === undefined ? 'low' : singleRpe >= 9 ? 'high' : singleRpe >= 8 ? 'moderate' : 'low',
     };
   }
-
-  const rpes = validSets.map((s) => s.rpe ?? 8);
-  const firstRpe = rpes[0];
-  const lastRpe = rpes[rpes.length - 1];
+  const firstRpe = recorded[0];
+  const lastRpe = recorded[recorded.length - 1];
   const rpeDriftTotal = Math.round((lastRpe - firstRpe) * 10) / 10;
-  const rpeDriftPerSet = Math.round((rpeDriftTotal / (validSets.length - 1)) * 10) / 10;
-
-  const firstReps = validSets[0].reps;
-  const lastReps = validSets[validSets.length - 1].reps;
-  const repDrop = Math.max(0, firstReps - lastReps);
-
-  const avgRpe = Math.round((rpes.reduce((a, b) => a + b, 0) / rpes.length) * 10) / 10;
-  const hasEffortSpike = lastRpe >= 9.5 || rpeDriftTotal >= 1.5;
-
-  const withinSessionEffortTrend: 'low' | 'moderate' | 'high' =
-    rpeDriftPerSet > 0.4 ? 'high' : rpeDriftPerSet > 0.15 ? 'moderate' : 'low';
-
+  const rpeDriftPerSet = Math.round((rpeDriftTotal / (recorded.length - 1)) * 10) / 10;
   return {
     rpeDriftTotal,
     rpeDriftPerSet,
     repDrop,
-    hasEffortSpike,
-    averageRpe: avgRpe,
-    withinSessionEffortTrend,
+    hasEffortSpike: lastRpe >= 9.5 || rpeDriftTotal >= 1.5,
+    averageRpe,
+    hasRpeData,
+    withinSessionEffortTrend: rpeDriftPerSet > 0.4 ? 'high' : rpeDriftPerSet > 0.15 ? 'moderate' : 'low',
   };
 }
 
@@ -90,16 +94,12 @@ export function exerciseNamesEqual(a: string, b: string): boolean {
 /**
  * Extracts and chronologically sorts past sessions for a specific exercise.
  *
- * Matching defaults to the historical fuzzy rule (exact, or substring
- * in either direction). Callers that must never merge variant lifts pass
- * { exact: true } (normalized name equality via exerciseNamesEqual):
- * progress surfaces (FE-03 — a variant lift never pollutes the selected
- * exercise's chart) and coach-engine's stall detection, whose names come
- * from the logs themselves, so substring matching there only ever merged
- * different lifts' histories into false stall flags. The fuzzy default
- * remains for the previous-session / training-decision / profile
- * lookups, which bridge plan-vs-log name drift and were deliberately
- * kept fuzzy by the FE-03 audit — audited again 2026-11-03, preserved.
+ * Matching is exact-name (normalized equality via exerciseNamesEqual)
+ * for ALL callers (FUNC-52): the old fuzzy substring default merged
+ * variant lifts ('Incline Bench Press' into 'Bench Press') into the
+ * previous-session / training-decision / profile lookups too, not
+ * just the progress surfaces FE-03 fixed. opts.exact is kept for
+ * call-site compatibility and no longer changes matching.
  */
 export function getExerciseHistorySessions(
   exerciseName: string,
@@ -117,7 +117,6 @@ export function getExerciseHistorySessions(
 }[] {
   if (!exerciseName || !workouts || workouts.length === 0) return [];
 
-  const targetLower = exerciseName.trim().toLowerCase();
   const history: {
     date: string;
     sets: WorkoutSet[];
@@ -134,15 +133,13 @@ export function getExerciseHistorySessions(
   );
 
   for (const w of sorted) {
-    const match = w.exercises.find((e) => {
-      if (opts?.exact) return exerciseNamesEqual(e.name, exerciseName);
-      const nameLower = e.name.trim().toLowerCase();
-      return nameLower === targetLower || nameLower.includes(targetLower) || targetLower.includes(nameLower);
-    });
+    // FUNC-52: exact-name matching for ALL callers (opts.exact kept
+    // for compatibility) — fuzzy substring merged variant lifts.
+    const match = w.exercises.find((e) => exerciseNamesEqual(e.name, exerciseName));
 
     if (match && match.sets.length > 0) {
       const validSets = match.sets
-        .filter((s) => s.reps > 0 && isSetCompleted(s))
+        .filter((s) => s.reps > 0 && isSetCompleted(s) && !s.isWarmup)
         .map((s) => {
           let normalizedWeight = s.weight;
           if (typeof s.weight === 'number' && !isNaN(s.weight) && s.unit && s.unit !== userUnit) {
@@ -261,7 +258,7 @@ export function generateTrainingDecision(
       : 'calibrating';
 
   // ── CASE A: Exceeded Target RPE / Elevated Effort Drift ─────────────────────
-  if (effort.hasEffortSpike || effort.averageRpe >= 9.2) {
+  if (effort.hasEffortSpike || (effort.hasRpeData && effort.averageRpe >= 9.2)) {
     const reduction = Math.max(increment, Math.round((lastWeight * 0.035) / increment) * increment);
     // FUNC-18: a fatigue REDUCTION must never prescribe more than the
     // last load. The old barbell floor (20kg/45lbs) applied to every
@@ -293,7 +290,7 @@ export function generateTrainingDecision(
       previousPerformance: {
         weight: lastWeight,
         reps: lastReps,
-        rpe: effort.averageRpe,
+        rpe: effort.hasRpeData ? effort.averageRpe : undefined,
         sets: lastSetsCount,
       },
       nextPrescription: {
@@ -329,7 +326,7 @@ export function generateTrainingDecision(
       previousPerformance: {
         weight: lastWeight,
         reps: lastReps,
-        rpe: effort.averageRpe,
+        rpe: effort.hasRpeData ? effort.averageRpe : undefined,
         sets: lastSetsCount,
       },
       nextPrescription: {
@@ -352,8 +349,8 @@ export function generateTrainingDecision(
   }
 
   // ── CASE C: Positive Overload (Reserve confirmed) ───────────────────────────
-  const allSetsClean = lastSets.every((s) => (s.rpe ?? 8) <= 8.0 && s.reps >= 4);
-  if (allSetsClean || (evidenceCount >= 2 && effort.averageRpe <= 8.0)) {
+  const allSetsClean = lastSets.every((s) => typeof s.rpe === 'number' && s.rpe <= 8.0 && s.reps >= 4);
+  if (allSetsClean || (evidenceCount >= 2 && effort.hasRpeData && effort.averageRpe <= 8.0)) {
     const nextWeight = lastWeight + increment;
     // FUNC-17: deltaKg is true kilograms (increment is in userUnit).
     const deltaKg = Math.round(convertWeight(increment, userUnit, 'kg') * 10) / 10;
@@ -418,7 +415,7 @@ export function generateTrainingDecision(
       previousPerformance: {
         weight: lastWeight,
         reps: lastReps,
-        rpe: effort.averageRpe,
+        rpe: effort.hasRpeData ? effort.averageRpe : undefined,
         sets: lastSetsCount,
       },
       nextPrescription: {
@@ -463,7 +460,7 @@ export function generateTrainingDecision(
     previousPerformance: {
       weight: lastWeight,
       reps: lastReps,
-      rpe: effort.averageRpe,
+      rpe: effort.hasRpeData ? effort.averageRpe : undefined,
       sets: lastSetsCount,
     },
     nextPrescription: {
@@ -749,9 +746,29 @@ export function getStimulusPreservingSwaps(exerciseName: string): StimulusPreser
 }
 
 /**
+ * FUNC-53: honest session-duration estimate for Adapt — per set ~45s
+ * work + rest (heavy compounds 180s, accessories 90s), 60s between
+ * exercises. No floor: a 2-set session estimates short.
+ */
+export function estimateAdaptedMinutes(exercises: WorkoutExercise[]): number {
+  const list = (exercises || []).filter((e) => e && (e.sets?.length ?? 0) > 0);
+  if (list.length === 0) return 0;
+  let seconds = 0;
+  for (const ex of list) {
+    const restSec = isMainCompoundLift(ex.name) ? 180 : 90;
+    seconds += ex.sets.length * (45 + restSec);
+  }
+  seconds += Math.max(0, list.length - 1) * 60;
+  return Math.round(seconds / 60);
+}
+
+/**
  * Real-world constraint adaptation engine:
  * Adapts workout session when life happens (time short, equipment busy, low readiness),
  * preserving training intent without fake biomechanical load conversions.
+ * FUNC-53: reports the ACTUAL estimate after trimming (never claims a
+ * limit it missed), timeSaved is the real estimate delta (no floor),
+ * and `changed` lets the UI toast honestly when nothing adapted.
  */
 export function adaptWorkoutForConstraints(
   exercises: WorkoutExercise[],
@@ -761,171 +778,175 @@ export function adaptWorkoutForConstraints(
   adaptedExercises: WorkoutExercise[];
   changesSummary: string[];
   timeSavedMinutes: number;
+  changed: boolean;
+  estimatedMinutes: number;
 } {
+  const beforeMinutes = estimateAdaptedMinutes(exercises || []);
   if (!exercises || exercises.length === 0) {
-    return { adaptedExercises: [], changesSummary: [], timeSavedMinutes: 0 };
+    return { adaptedExercises: [], changesSummary: [], timeSavedMinutes: 0, changed: false, estimatedMinutes: 0 };
   }
 
   const adapted: WorkoutExercise[] = JSON.parse(JSON.stringify(exercises));
   const changesSummary: string[] = [];
-  let timeSavedMinutes = 0;
 
-  // FUNC-11: completed/skipped work is the user's logged history —
-  // Adapt may only trim or rewrite sets not yet attempted. Draft
-  // semantics: typed reps alone never count as completed.
   const isLogged = (s: WorkoutSet) => isActiveSetCompleted(s) || s.status === 'skipped';
-  const trimToCap = (sets: WorkoutSet[], cap: number): { sets: WorkoutSet[]; removed: number } => {
-    const loggedCount = sets.filter(isLogged).length;
-    let pendingBudget = Math.max(0, cap - loggedCount);
-    const kept = sets.filter((s) => {
-      if (isLogged(s)) return true;
-      if (pendingBudget > 0) { pendingBudget--; return true; }
-      return false;
-    });
-    return { sets: kept, removed: sets.length - kept.length };
+  const finish = () => {
+    const estimatedMinutes = estimateAdaptedMinutes(adapted);
+    return {
+      adaptedExercises: adapted,
+      changesSummary,
+      timeSavedMinutes: Math.max(0, beforeMinutes - estimatedMinutes),
+      changed: JSON.stringify(adapted) !== JSON.stringify(exercises),
+      estimatedMinutes,
+    };
   };
 
-  // ── 1. TIME CONSTRAINT (e.g. 30m, 45m quick mode) ──────────────────────────
+  // ── 1. TIME CONSTRAINT ─────────────────────────────────────────────────────
   if (constraint.type === 'time') {
-    const limit = constraint.availableMinutes || 45;
-
-    // A. Keep Exercise 0 (Main Compound) with full intensity, cap working sets at 3
-    if (adapted[0] && adapted[0].sets.length > 3) {
-      const { sets, removed } = trimToCap(adapted[0].sets, 3);
-      if (removed > 0) {
-        adapted[0].sets = sets;
-        timeSavedMinutes += removed * 3;
-        changesSummary.push(`Capped ${adapted[0].name} at 3 primary sets (saved ~${removed * 3}m)`);
-      }
-    }
-
-    // B. Trim lowest-priority accessory if session is long — never
-    // one the user has already logged work on.
-    if (adapted.length > 3 && !adapted[adapted.length - 1].sets.some(isLogged)) {
-      const removedEx = adapted.pop()!;
-      timeSavedMinutes += 10;
-      changesSummary.push(`Dropped accessory (${removedEx.name}) to protect core compound volume (saved ~10m)`);
-    }
-
-    // C. Streamline remaining accessories to 2 focused sets, protect compound lifts
-    for (let i = 1; i < adapted.length; i++) {
-      const isCompound = isMainCompoundLift(adapted[i].name);
-      const capSets = isCompound ? 3 : 2;
-      if (adapted[i].sets.length > capSets) {
-        const { sets, removed } = trimToCap(adapted[i].sets, capSets);
-        if (removed > 0) {
-          adapted[i].sets = sets;
-          timeSavedMinutes += removed * 2.5;
-          changesSummary.push(`Streamlined ${adapted[i].name} to ${capSets} focused sets (saved ~${Math.round(removed * 2.5)}m)`);
+    const limit = Math.max(5, Math.floor(constraint.availableMinutes || 45));
+    // Trim pending sets from the lowest-priority end (last exercise,
+    // last pending set) until the estimate fits or every exercise is
+    // at its floor (primary 2 sets total, accessories 1) / only
+    // logged work remains. Logged sets never trim. The floor is a
+    // TOTAL-set floor for every exercise: the primary's pending sets
+    // trim too once logged sets already meet the floor (keeping 2
+    // pending regardless left the estimate above the limit while the
+    // summary claimed nothing more could be trimmed).
+    let guard = 0;
+    while (estimateAdaptedMinutes(adapted) > limit && guard++ < 500) {
+      let trimmed = false;
+      for (let i = adapted.length - 1; i >= 0; i--) {
+        const sets = adapted[i].sets;
+        const pendingIdx = sets.map((s, idx) => ({ s, idx })).filter(({ s }) => !isLogged(s));
+        const minKeep = i === 0 ? 2 : 1;
+        if (pendingIdx.length > 0 && sets.length > minKeep) {
+          adapted[i].sets = sets.filter((_, idx) => idx !== pendingIdx[pendingIdx.length - 1].idx);
+          trimmed = true;
+          break;
         }
       }
+      if (!trimmed) {
+        // Drop a whole trailing accessory with no logged work.
+        const last = adapted[adapted.length - 1];
+        if (adapted.length > 1 && last && !last.sets.some(isLogged)) {
+          adapted.pop();
+          changesSummary.push(`Dropped accessory (${last.name}) to protect core compound volume`);
+          continue;
+        }
+        break;
+      }
     }
-
-    changesSummary.push(`Session adjusted to fit within ~${limit}m`);
-    return { adaptedExercises: adapted, changesSummary, timeSavedMinutes: Math.max(8, Math.round(timeSavedMinutes)) };
+    const est = estimateAdaptedMinutes(adapted);
+    if (est <= limit) {
+      changesSummary.push(`Session adjusted to fit within ~${limit}m (estimated ~${est}m)`);
+    } else {
+      changesSummary.push(
+        `Trimmed to the minimum session — estimated ~${est}m, still above your ${limit}m limit`
+      );
+    }
+    return finish();
   }
 
-  // ── 2. EQUIPMENT OCCUPIED / UNAVAILABLE ──────────────────────────────────────
+  // ── 2. EQUIPMENT OCCUPIED / UNAVAILABLE ─────────────────────────────────────
   if (constraint.type === 'equipment') {
     const targetExName = constraint.targetExerciseName || adapted[0]?.name;
     const substituteName = constraint.substituteExerciseName;
-
     const exIndex = adapted.findIndex(
-      (e) => e.name.toLowerCase() === targetExName.toLowerCase()
+      (e) => e.name.toLowerCase() === (targetExName || '').toLowerCase()
     );
-
-    if (exIndex !== -1) {
-      const currentEx = adapted[exIndex];
-      const swapOptions = getStimulusPreservingSwaps(currentEx.name);
-
-      let newName = substituteName;
-      let targetSets = currentEx.sets.length > 0 ? currentEx.sets.length : 3;
-      let targetReps = currentEx.sets[0]?.reps || 8;
-      let targetRpe = 8.0;
-      let stimulusReason = 'Preserved primary movement stimulus on alternative apparatus';
-
-      if (swapOptions && swapOptions.length > 0) {
-        const matched = substituteName
-          ? swapOptions.find((o) => o.target.toLowerCase() === substituteName.toLowerCase())
-          : undefined;
-        const chosen = matched || swapOptions[0];
-        // An explicit substitute choice is honored even when it is
-        // not one of the authored swap targets.
-        newName = substituteName || chosen.target;
-        targetSets = currentEx.sets.length > 0 ? currentEx.sets.length : chosen.targetSets;
-        targetReps = chosen.targetReps;
-        targetRpe = chosen.targetRpe;
-        stimulusReason = chosen.stimulusReason;
-      } else {
-        newName = substituteName || `${currentEx.name} (DB / Machine)`;
-      }
-
-      // Safe, evidence-based load handling:
-      // Do NOT copy a 100kg barbell load onto dumbbells or bodyweight movements!
-      const isNewBodyweight = isBodyweightExercise(newName);
-      const isNewDumbbell = isDumbbellExercise(newName);
-      const isOldDumbbell = isDumbbellExercise(currentEx.name);
-
-      let targetWeight: number | undefined = currentEx.sets[0]?.weight;
-      if (isNewBodyweight) {
-        targetWeight = 0; // Pure bodyweight baseline
-      } else if (typeof targetWeight === 'number' && isNewDumbbell && !isOldDumbbell) {
-        // Barbell to dumbbell conversion without personal history:
-        // Set safe exploratory calibration weight (~35% of barbell weight per hand)
-        targetWeight = Math.max(userUnit === 'kg' ? 12 : 25, Math.round(targetWeight * 0.35));
-      }
-
-      const loggedSets = currentEx.sets.filter(isLogged);
-      const pendingCount = currentEx.sets.length - loggedSets.length;
-      const nextSets: WorkoutSet[] = Array.from(
-        { length: loggedSets.length > 0 ? pendingCount : targetSets },
-        () => ({
-          weight: targetWeight,
-          reps: targetReps,
-          rpe: targetRpe,
-          unit: currentEx.sets[0]?.unit || userUnit,
-          completed: false,
-        }),
-      );
-
-      if (loggedSets.length > 0 && pendingCount === 0) {
-        // Everything already logged: swapping would falsify history.
-        changesSummary.push(`"${currentEx.name}" is already fully logged — left unchanged`);
-        return { adaptedExercises: adapted, changesSummary, timeSavedMinutes: 0 };
-      }
-      if (loggedSets.length > 0) {
-        // Completed work stays under the original movement name; only
-        // the remaining sets move to the substitute.
-        adapted[exIndex] = { ...currentEx, sets: loggedSets };
-        adapted.splice(exIndex + 1, 0, {
-          ...currentEx,
-          name: newName,
-          planExerciseId: undefined,
-          appliedDecisionId: undefined,
-          sets: nextSets,
-        });
-      } else {
-        adapted[exIndex] = {
-          ...currentEx,
-          name: newName,
-          planExerciseId: undefined,
-          appliedDecisionId: undefined,
-          sets: nextSets,
-        };
-      }
-
-      changesSummary.push(`Swapped "${currentEx.name}" → "${newName}" (${stimulusReason})`);
-      changesSummary.push(`Prescribed: ${nextSets.length} sets × ${targetReps} reps @ target RPE ${targetRpe}. Select working load by feel on the new apparatus.`);
-      return { adaptedExercises: adapted, changesSummary, timeSavedMinutes: 8 };
+    if (exIndex === -1) {
+      // FUNC-53: unknown target — say so, change nothing.
+      changesSummary.push(`"${targetExName}" is not in this workout — nothing changed`);
+      return finish();
     }
+    const currentEx = adapted[exIndex];
+    const swapOptions = getStimulusPreservingSwaps(currentEx.name);
+    const matched = substituteName
+      ? swapOptions.find((o) => o.target.toLowerCase() === substituteName.toLowerCase())
+      : undefined;
+    if (substituteName && swapOptions.length > 0 && !matched) {
+      // FUNC-53: an unknown substitute is not silently swapped for a
+      // different authored option.
+      changesSummary.push(`"${substituteName}" is not a known substitute for "${currentEx.name}" — nothing changed`);
+      return finish();
+    }
+    const chosen = matched || swapOptions[0];
+    if (!chosen && !substituteName) {
+      changesSummary.push(`No known substitute for "${currentEx.name}" — nothing changed`);
+      return finish();
+    }
+    const newName = substituteName || chosen.target;
+    const targetSets = currentEx.sets.length > 0 ? currentEx.sets.length : (chosen?.targetSets ?? 3);
+    const targetReps = chosen?.targetReps ?? currentEx.sets[0]?.reps ?? 8;
+    const targetRpe = chosen?.targetRpe ?? 8.0;
+    const stimulusReason = chosen?.stimulusReason ?? 'Preserved primary movement stimulus on alternative apparatus';
+
+    const isNewBodyweight = isBodyweightExercise(newName);
+    const isNewDumbbell = isDumbbellExercise(newName);
+    const isOldDumbbell = isDumbbellExercise(currentEx.name);
+    const setUnit = currentEx.sets[0]?.unit || userUnit;
+    let targetWeight: number | undefined = currentEx.sets[0]?.weight;
+    if (isNewBodyweight) {
+      targetWeight = 0;
+    } else if (typeof targetWeight === 'number' && Number.isFinite(targetWeight) && isNewDumbbell && !isOldDumbbell) {
+      // Per-hand calibration ~35% of the barbell total, floored for
+      // usability but NEVER above half the original total (FUNC-53:
+      // the old floor could exceed a light original load).
+      const floor = setUnit === 'kg' ? 12 : 25;
+      const cap = Math.floor(targetWeight / 2);
+      targetWeight = Math.max(0, Math.min(cap, Math.max(floor, Math.round(targetWeight * 0.35))));
+    }
+
+    const loggedSets = currentEx.sets.filter(isLogged);
+    const pendingCount = currentEx.sets.length - loggedSets.length;
+    if (loggedSets.length > 0 && pendingCount === 0) {
+      changesSummary.push(`"${currentEx.name}" is already fully logged — left unchanged`);
+      return finish();
+    }
+    const nextSets: WorkoutSet[] = Array.from(
+      { length: loggedSets.length > 0 ? pendingCount : targetSets },
+      () => ({
+        weight: targetWeight,
+        reps: targetReps,
+        rpe: targetRpe,
+        unit: setUnit,
+        completed: false,
+        status: 'pending' as const,
+      }),
+    );
+    if (loggedSets.length > 0) {
+      adapted[exIndex] = { ...currentEx, sets: loggedSets };
+      adapted.splice(exIndex + 1, 0, {
+        ...currentEx,
+        name: newName,
+        planExerciseId: undefined,
+        appliedDecisionId: undefined,
+        reportsPain: undefined,
+        painfulExerciseName: undefined,
+        athleteFlags: undefined,
+        sets: nextSets,
+      });
+    } else {
+      adapted[exIndex] = {
+        ...currentEx,
+        name: newName,
+        planExerciseId: undefined,
+        appliedDecisionId: undefined,
+        reportsPain: undefined,
+        painfulExerciseName: undefined,
+        athleteFlags: undefined,
+        sets: nextSets,
+      };
+    }
+    changesSummary.push(`Swapped "${currentEx.name}" → "${newName}" (${stimulusReason})`);
+    changesSummary.push(`Prescribed: ${nextSets.length} sets × ${targetReps} reps @ target RPE ${targetRpe}. Select working load by feel on the new apparatus.`);
+    return finish();
   }
 
-  // ── 3. LOW READINESS / POOR SLEEP ADJUSTMENT ─────────────────────────────────
+  // ── 3. LOW READINESS / POOR SLEEP ───────────────────────────────────────────
   if (constraint.type === 'readiness' || constraint.type === 'fatigue') {
     let trimmedSets = 0;
     for (let i = 0; i < adapted.length; i++) {
-      // Reduce 1 not-yet-attempted set across secondary exercises;
-      // logged sets are never removed (FUNC-11).
       if (i > 0 && adapted[i].sets.length > 2) {
         const sets = adapted[i].sets;
         const lastPending = sets.map((s, idx) => ({ s, idx })).filter(({ s }) => !isLogged(s)).pop();
@@ -934,19 +955,16 @@ export function adaptWorkoutForConstraints(
           trimmedSets++;
         }
       }
-      // Cap target RPE at 7.5 on pending sets only; a logged RPE is
-      // history, and an absent RPE stays absent (never fabricated).
       adapted[i].sets = adapted[i].sets.map((s) =>
         isLogged(s) || s.rpe === undefined ? s : { ...s, rpe: Math.min(7.5, s.rpe) },
       );
     }
-
-    const calculatedTimeSaved = Math.max(5, Math.round(trimmedSets * 2.5));
     changesSummary.push('Low Readiness Adaptation applied (poor sleep / elevated stress)');
     changesSummary.push(`Trimmed ${trimmedSets} secondary set${trimmedSets === 1 ? '' : 's'} to manage fatigue accumulation`);
     changesSummary.push('Capped target RPE at ≤ 7.5 across sets to preserve technique without excessive fatigue');
-    return { adaptedExercises: adapted, changesSummary, timeSavedMinutes: calculatedTimeSaved };
+    return finish();
   }
 
-  return { adaptedExercises: adapted, changesSummary: ['Workout intact'], timeSavedMinutes: 0 };
+  changesSummary.push('Workout intact');
+  return finish();
 }

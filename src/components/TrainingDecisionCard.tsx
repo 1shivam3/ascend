@@ -115,25 +115,25 @@ export default function TrainingDecisionCard({
       {/* Comparison: Previous vs Next (Understandable in 3 seconds) */}
       <div className="grid grid-cols-2 gap-2.5 font-mono">
         <div className="p-2.5 rounded-xl bg-bg-secondary border border-border/70 text-center">
-          <span className="text-[0.5625rem] uppercase font-bold text-text-muted block">{t('decision.previous')}</span>
+          <span className="text-2xs uppercase font-bold text-text-muted block">{t('decision.previous')}</span>
           <span className="text-sm font-bold text-text-primary block mt-0.5">
             {disp(decision.previousPerformance.weight)} {userUnit} × {decision.previousPerformance.reps}
           </span>
           {decision.previousPerformance.rpe && (
-            <span className="text-2xs text-text-muted block">
+            <span className="text-xs text-text-muted block">
               @{decision.previousPerformance.rpe} RPE
             </span>
           )}
         </div>
 
         <div className="p-2.5 rounded-xl bg-accent/10 border border-accent/30 text-center">
-          <span className="text-[0.5625rem] uppercase font-bold text-accent-text block">{t('decision.next')}</span>
+          <span className="text-2xs uppercase font-bold text-accent-text block">{t('decision.next')}</span>
           <span className="text-sm font-black text-text-primary block mt-0.5">
             {isOverridden
               ? t('decision.manual', { weight: decision.userOverrideWeight !== undefined ? disp(decision.userOverrideWeight) : '', unit: userUnit })
               : `${disp(decision.nextPrescription.weight)} ${userUnit} × ${decision.nextPrescription.reps}`}
           </span>
-          <span className="text-2xs text-accent-text block">
+          <span className="text-xs text-accent-text block">
             {t('decision.target', { rpe: decision.expectedRpe || decision.nextPrescription.targetRpe || 8 })}
           </span>
         </div>
@@ -160,6 +160,7 @@ export default function TrainingDecisionCard({
           </span>
           <div className="flex items-center gap-2">
             <input
+              aria-label={t('decision.customWeight', { unit: userUnit })}
               type="number"
               step={userUnit === 'lbs' ? '5' : '2.5'}
               value={customWeight}

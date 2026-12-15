@@ -182,7 +182,7 @@ export default function WorkoutHeatmap({
       {/* Header with Title and Month Navigation */}
       <div className="flex items-start justify-between">
         <div>
-          <span className="section-title text-[0.6875rem] block">{t('heat.matrix', { month: monthName })}</span>
+          <span className="section-title text-2xs block">{t('heat.matrix', { month: monthName })}</span>
           <div className="mt-0.5">
             <span className="text-xl sm:text-2xl font-black text-text-primary block font-sans">
               {t(monthWorkoutsCount === 1 ? 'heat.dayTrained' : 'heat.daysTrained', { count: monthWorkoutsCount })}
@@ -368,7 +368,7 @@ export default function WorkoutHeatmap({
                     isSelected ? 'scale-105 z-10 ring-2 ring-text-primary shadow-md' : ''
                   }`}
                 >
-                  <span className="text-[0.6875rem] leading-none font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                  <span className="text-xs leading-none font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
                     {dayNum}
                   </span>
 
@@ -487,7 +487,7 @@ export default function WorkoutHeatmap({
                 <Droplet className="w-3.5 h-3.5 text-sky-500" />
                 <span className="font-semibold text-text-primary">{t('heat.hydration')}</span>
               </div>
-              <span className="font-bold text-2xs text-sky-600">
+              <span className="font-bold text-xs text-sky-600">
                 {formatWater(selectedWater)}
               </span>
             </div>
@@ -515,7 +515,7 @@ export default function WorkoutHeatmap({
                 <UtensilsCrossed className="w-3.5 h-3.5 text-orange-500" />
                 <span className="font-semibold text-text-primary">{t('heat.protein')}</span>
               </div>
-              <span className="font-bold text-2xs text-orange-600">
+              <span className="font-bold text-xs text-orange-600">
                 {selectedProtein}g / {proteinTargetG}g
               </span>
             </div>

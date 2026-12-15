@@ -197,7 +197,7 @@ export default function WeeklyScheduleModal({
               <h2 className="text-base sm:text-lg font-bold text-text-primary tracking-tight">
                 {t('sched.title')}
               </h2>
-              <p className="text-2xs sm:text-xs text-text-muted">
+              <p className="text-xs sm:text-xs text-text-muted">
                 {t('sched.subtitle')}
               </p>
             </div>
@@ -321,6 +321,7 @@ export default function WeeklyScheduleModal({
                       </span>
                       <div className="relative flex-1">
                         <select
+                          aria-label={`${t('sched.routine')} ${info.label}`}
                           value={dayPlanRef(dayConfig).kind === 'plan' ? (dayConfig.workoutPlanId || '') : ''}
                           onChange={(e) => handleDayPlanSelect(day, e.target.value)}
                           className="w-full text-xs font-semibold py-1.5 px-3 rounded-lg bg-bg-card border border-border/80 text-text-primary outline-none focus:border-accent appearance-none pr-8 cursor-pointer"
@@ -361,7 +362,7 @@ export default function WeeklyScheduleModal({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2 text-2xs text-text-muted pt-1">
+                  <div className="flex items-center gap-2 text-xs text-text-muted pt-1">
                     <span className="inline-block w-1.5 h-1.5 rounded-full bg-border" />
                     <span>{t('sched.restBody')}</span>
                   </div>

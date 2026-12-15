@@ -16,6 +16,7 @@ import { PlannedWorkout } from '@/lib/types';
 import FormCuesSheet, { hasExerciseFormSurface } from '@/components/FormCuesSheet';
 import Switch from '@/components/ui/Switch';
 import { useStore } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import { getLastExercisePerformance, estimateSessionMinutes } from '@/lib/workout-engine';
 import { buildPercentSuggestions } from '@/lib/percent-1rm';
 import { getWorkoutBodyParts } from '@/lib/workout-schedule';
@@ -40,9 +41,16 @@ export default function WorkoutDetailsView({
   onShare,
   onDelete,
 }: WorkoutDetailsViewProps) {
-  const { profile, workouts } = useStore();
-  const prs = useStore((state) => state.prs);
-  const trainingProfile = useStore((state) => state.trainingProfile);
+  const { profile, workouts, prs, trainingProfile } = useStore(
+    // PERF-10: selector + shallow compare — no re-render on
+    // unrelated store writes.
+    useShallow((s) => ({
+      profile: s.profile,
+      workouts: s.workouts,
+      prs: s.prs,
+      trainingProfile: s.trainingProfile,
+    })),
+  );
   const { t, language } = useTranslation();
   const userUnit = profile?.unit || 'kg';
 
@@ -95,7 +103,11 @@ export default function WorkoutDetailsView({
   return (
     <div className="fixed inset-0 z-[60] bg-bg-primary text-text-primary flex flex-col justify-between max-w-md mx-auto overflow-y-auto animate-fade-in pb-28">
       {/* ── Top Navigation Bar ────────────────────────────────────────────── */}
-      <div className="sticky top-0 z-20 bg-bg-primary/90 backdrop-blur-md px-4 py-3 flex items-center justify-between border-b border-border/60">
+      <div
+        // AND-11: full-screen shell bar clears the status bar.
+        style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}
+        className="sticky top-0 z-20 bg-bg-primary/90 backdrop-blur-md px-4 py-3 flex items-center justify-between border-b border-border/60"
+      >
         <button
           type="button"
           onClick={onBack}
@@ -149,16 +161,19 @@ export default function WorkoutDetailsView({
       <div className="px-4 pt-4 pb-40 space-y-5 flex-1">
         {/* ── Hero Photograph (Reference Screen 11) ───────────────────────── */}
         <div className="relative w-full h-44 rounded-2xl overflow-hidden bg-bg-card border border-border shadow-md">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/images/splash-athlete.jpg"
-            alt={t('train.detailsTitle')}
-            width={768}
-            height={1376}
-            loading="lazy"
-            decoding="async"
-            className="w-full h-full object-cover object-center filter brightness-90"
-          />
+          {/* PERF-12: WebP (31 KB) with the original JPEG as fallback. */}
+          <picture className="block w-full h-full">
+            <source srcSet="/images/splash-athlete.webp" type="image/webp" />
+            <img
+              src="/images/splash-athlete.jpg"
+              alt={t('train.detailsTitle')}
+              width={768}
+              height={1376}
+              loading="lazy"
+              decoding="async"
+              className="w-full h-full object-cover object-center filter brightness-90"
+            />
+          </picture>
           <div className="absolute inset-0 bg-gradient-to-t from-[#171916] via-transparent to-transparent opacity-90" />
           <div className="absolute bottom-3 left-3 flex items-center gap-2">
             <span className="px-2.5 py-1 rounded-full bg-[#171916]/80 backdrop-blur-sm border border-[#2C302B] text-2xs font-semibold text-[#F3F0E7] flex items-center gap-1">
@@ -265,7 +280,7 @@ export default function WorkoutDetailsView({
                         )}
                       </div>
                       {gymPacked && ex.notes && (
-                        <p className="text-2xs text-accent-text mt-0.5">{ex.notes}</p>
+                        <p className="text-xs text-accent-text mt-0.5">{ex.notes}</p>
                       )}
                     </div>
                   </div>

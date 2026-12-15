@@ -97,10 +97,11 @@ export default function ConfirmationModal({
         {/* Typed confirmation input if required */}
         {requireTypedConfirmation && (
           <div className="space-y-1.5 text-left pt-1">
-            <label className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted">
+            <label htmlFor="confirm-typed" className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted">
               {t('confirm.typeToConfirm', { word: requireTypedConfirmation })}
             </label>
             <input
+              id="confirm-typed"
               type="text"
               value={typedValue}
               onChange={(e) => setTypedValue(e.target.value)}

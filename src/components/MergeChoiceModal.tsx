@@ -74,17 +74,17 @@ export default function MergeChoiceModal() {
             <h2 className="text-sm font-bold text-text-primary tracking-tight font-sans">
               {t('auth.linkAccount')}
             </h2>
-            <p className="text-2xs text-text-muted font-mono">{t('auth.neverLose')}</p>
+            <p className="text-xs text-text-muted font-mono">{t('auth.neverLose')}</p>
           </div>
         </div>
 
         <div className="space-y-3.5 py-1">
           <div className="space-y-1.5">
             <p className="text-xs font-bold text-text-primary">{t('auth.mergeTitle')}</p>
-            <p className="text-2xs text-text-secondary leading-relaxed">{t('auth.mergeBody')}</p>
+            <p className="text-xs text-text-secondary leading-relaxed">{t('auth.mergeBody')}</p>
           </div>
           {formError && (
-            <p className="flex items-center gap-1.5 text-2xs text-danger font-semibold">
+            <p className="flex items-center gap-1.5 text-xs text-danger font-semibold">
               <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {formError}
             </p>
           )}

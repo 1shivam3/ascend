@@ -103,7 +103,7 @@ export default function RootLayout({
     <html lang="en" className="dark" data-theme="dark">
       <head>
         {/* P2-4: the theme bootstrap used to be an inline script here
-            (the app's only dangerouslySetInnerHTML). It now lives in
+            (the app's only raw-HTML sink). It now lives in
             public/theme-init.js — same logic, same before-paint timing
             via beforeInteractive — so no app-authored inline script
             remains. See next.config.js for why script-src still lists

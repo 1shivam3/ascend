@@ -338,7 +338,7 @@
   }
 
   .label-nav {
-    @apply font-sans text-[11px] font-medium tracking-normal;
+    @apply font-sans text-2xs font-medium tracking-normal;
   }
 
   /* Sage Supporting Status & Metric Badges (#858076) */
@@ -439,12 +439,18 @@
   .modal-overlay {
     @apply fixed inset-0 bg-black/60 backdrop-blur-sm z-50;
     @apply flex items-end sm:items-center justify-center p-0 sm:p-4;
+    /* AND-11: a tall sheet must not slide under the status bar.
+       !important because the p-0/sm:p-4 utilities above live in the
+       utilities layer and would otherwise override this. */
+    padding-top: env(safe-area-inset-top, 0px) !important;
   }
 
   /* Centered variant: camera-style modals stay centered on all breakpoints */
   .modal-overlay-centered {
     @apply fixed inset-0 bg-black/60 backdrop-blur-sm z-50;
     @apply flex items-center justify-center p-4;
+    /* AND-11: keep the 1rem floor, grow past the status bar. */
+    padding-top: max(1rem, env(safe-area-inset-top, 0px)) !important;
   }
 
   .modal-content {

@@ -334,7 +334,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
           <ShieldAlert className="size-4" />
           <span>{t('del.policyTitle')}</span>
         </div>
-        <p className="text-2xs text-text-secondary leading-relaxed">
+        <p className="text-xs text-text-secondary leading-relaxed">
           {t('del.policyBody')}
         </p>
       </div>
@@ -345,7 +345,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
           <CloudOff className="size-4 text-accent" />
           {t('del.destroyedTitle')}
         </h2>
-        <div className="p-3.5 rounded-xl bg-bg-secondary border border-border/70 space-y-2 text-2xs text-text-secondary">
+        <div className="p-3.5 rounded-xl bg-bg-secondary border border-border/70 space-y-2 text-xs text-text-secondary">
           <ul className="list-disc list-inside space-y-1.5">
             <li>
               <strong>{t('del.identityLead')}</strong> {t('del.identityBody')}
@@ -377,7 +377,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
           <HardDrive className="size-4 text-accent" />
           {t('del.method1Title')}
         </h2>
-        <div className="p-3.5 rounded-xl bg-bg-secondary border border-border/70 space-y-2 text-2xs text-text-secondary">
+        <div className="p-3.5 rounded-xl bg-bg-secondary border border-border/70 space-y-2 text-xs text-text-secondary">
           <p className="font-semibold text-text-primary">{t('del.method1Intro')}</p>
           <ol className="list-decimal list-inside space-y-1.5 pl-1">
             <li>
@@ -403,13 +403,13 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
           {t('del.method2Title')}
         </h2>
         <div className="p-4 rounded-xl bg-bg-secondary border border-border/70 space-y-4">
-          <p className="text-2xs text-text-secondary leading-relaxed">
+          <p className="text-xs text-text-secondary leading-relaxed">
             {t('del.method2Intro')}
           </p>
 
           {/* ACTIVE SESSION BADGE */}
           {flow.session.kind === 'signed-in' && sessionUser && (
-            <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-2xs flex items-center gap-2">
+            <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2">
               <UserCheck className="size-4 shrink-0" />
               <span>
                 {t('del.authedAs', { email: sessionUser.email })}
@@ -427,7 +427,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
                 <CheckCircle2 className="size-4 shrink-0" />
                 <span>{t('del.purgedTitle')}</span>
               </div>
-              <p className="text-2xs leading-relaxed opacity-90">{statusDetails}</p>
+              <p className="text-xs leading-relaxed opacity-90">{statusDetails}</p>
               <div className="pt-2">
                 <Link
                   href="/"
@@ -449,18 +449,18 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
                 <AlertTriangle className="size-4 shrink-0" />
                 <span>{t('del.partialTitle')}</span>
               </div>
-              <p className="text-2xs leading-relaxed opacity-90">{statusDetails}</p>
+              <p className="text-xs leading-relaxed opacity-90">{statusDetails}</p>
               <div className="pt-1">
                 <button
                   type="button"
                   data-testid="retry-cleanup-btn"
                   onClick={handleDeleteAccount}
-                  className="btn-secondary py-1.5 px-3 text-2xs font-mono font-bold"
+                  className="btn-secondary py-1.5 px-3 text-xs font-mono font-bold"
                 >
                   {t('del.resumeCleanup')}
                 </button>
               </div>
-              <p className="text-2xs text-text-muted">
+              <p className="text-xs text-text-muted">
                 {t('del.partialContactA')}{' '}
                 <a href={`mailto:${SUPPORT_EMAIL}`} rel="noreferrer" className="underline font-mono">
                   {SUPPORT_EMAIL}
@@ -479,7 +479,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
                 <CloudOff className="size-4 shrink-0" />
                 <span>{t('del.skippedTitle')}</span>
               </div>
-              <p className="text-2xs leading-relaxed opacity-90">{statusDetails}</p>
+              <p className="text-xs leading-relaxed opacity-90">{statusDetails}</p>
             </div>
           )}
 
@@ -492,7 +492,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
                     <KeyRound className="size-3.5" />
                     <span>{t('del.step1Title')}</span>
                   </div>
-                  <p className="text-2xs text-text-secondary leading-relaxed">
+                  <p className="text-xs text-text-secondary leading-relaxed">
                     {t('del.step1Body')}
                   </p>
                   <form onSubmit={handleRequestToken} className="space-y-2.5">
@@ -535,7 +535,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
                   {status === 'token_requested' && (
                     <div
                       data-testid="token-requested-banner"
-                      className="p-2.5 rounded-lg bg-accent/10 border border-accent/30 text-accent-text text-2xs"
+                      className="p-2.5 rounded-lg bg-accent/10 border border-accent/30 text-accent-text text-xs"
                     >
                       {statusDetails}
                     </div>
@@ -606,7 +606,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
                 {status === 'error' && errorMessage && (
                   <div
                     data-testid="deletion-error"
-                    className="p-2.5 rounded-lg bg-danger/10 border border-danger/30 text-danger text-2xs flex items-start gap-2"
+                    className="p-2.5 rounded-lg bg-danger/10 border border-danger/30 text-danger text-xs flex items-start gap-2"
                   >
                     <AlertTriangle className="size-4 shrink-0 mt-0.5" />
                     <span className="flex-1">{errorMessage}</span>
@@ -649,7 +649,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
             </>
           )}
 
-          <p className="text-2xs text-text-muted">
+          <p className="text-xs text-text-muted">
             {t('del.manualHelpA')}{' '}
             <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent underline font-mono">
               {SUPPORT_EMAIL}
@@ -661,7 +661,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
 
       {/* Footer Links */}
       <div className="pt-4 border-t border-border/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-        <Link href="/privacy" className="text-2xs font-mono text-accent-text hover:underline">
+        <Link href="/privacy" className="text-xs font-mono text-accent-text hover:underline">
           {t('del.viewPolicy')}
         </Link>
         <Link

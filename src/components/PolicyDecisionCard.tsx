@@ -72,6 +72,10 @@ export default function PolicyDecisionCard({
   );
   const [showEvidenceDetails, setShowEvidenceDetails] = useState<boolean>(false);
 
+  // FUNC-51: labels/toasts/override use the PRESCRIPTION's unit —
+  // the numbers were computed in it, not the current display unit.
+  const prescriptionUnit: Unit = decision.proposedPrescription.unit ?? userUnit;
+  const currentUnit: Unit = decision.currentPrescription.unit ?? prescriptionUnit;
   const isPending = decision.status === 'pending';
   const isAccepted = decision.status === 'accepted';
   const isOverridden = decision.status === 'overridden';
@@ -184,7 +188,7 @@ export default function PolicyDecisionCard({
     }
     acceptPolicyDecision(decision.id);
     toast.success(
-      t('pdc.toastAccepted', { name: decision.exerciseName, weight: decision.proposedPrescription.weight, unit: userUnit, reps: decision.proposedPrescription.reps }),
+      t('pdc.toastAccepted', { name: decision.exerciseName, weight: decision.proposedPrescription.weight, unit: prescriptionUnit, reps: decision.proposedPrescription.reps }),
       t('pdc.toastAcceptedT')
     );
     if (onAccepted) {
@@ -203,7 +207,11 @@ export default function PolicyDecisionCard({
       return;
     }
 
-    if (customWeight <= 0 || customReps <= 0) {
+    const maxOverrideWeight = prescriptionUnit === 'lbs' ? 1102 : 500;
+    if (
+      !Number.isFinite(customWeight) || customWeight < 0 || customWeight > maxOverrideWeight ||
+      !Number.isFinite(customReps) || customReps < 1 || customReps > 100
+    ) {
       toast.error(t('pdc.toastInvalid'), t('pdc.toastInvalidT'));
       return;
     }
@@ -215,7 +223,7 @@ export default function PolicyDecisionCard({
     });
 
     toast.info(
-      t('pdc.toastOverridden', { name: decision.exerciseName, weight: customWeight, unit: userUnit, reps: customReps }),
+      t('pdc.toastOverridden', { name: decision.exerciseName, weight: customWeight, unit: prescriptionUnit, reps: customReps }),
       t('pdc.toastOverriddenT')
     );
     setIsOverriding(false);
@@ -321,7 +329,7 @@ export default function PolicyDecisionCard({
           {/* Action Category Badge */}
           {decision.actionCategory === 'candidate_load_progression' && (
             <Badge variant="success" size="sm">
-              {t('pdc.load', { delta: decision.proposedPrescription.deltaWeight ?? 0, unit: userUnit })}
+              {t('pdc.load', { delta: decision.proposedPrescription.deltaWeight ?? 0, unit: prescriptionUnit })}
             </Badge>
           )}
           {decision.actionCategory === 'candidate_rep_progression' && (
@@ -331,7 +339,7 @@ export default function PolicyDecisionCard({
           )}
           {decision.actionCategory === 'candidate_load_reduction' && (
             <Badge variant="warning" size="sm">
-              {t('pdc.deloadBadge', { delta: decision.proposedPrescription.deltaWeight ?? 0, unit: userUnit })}
+              {t('pdc.deloadBadge', { delta: decision.proposedPrescription.deltaWeight ?? 0, unit: prescriptionUnit })}
             </Badge>
           )}
           {decision.actionCategory === 'hold_current_target' && (
@@ -356,16 +364,16 @@ export default function PolicyDecisionCard({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-center">
         {/* Current Target */}
         <div className="p-2.5 rounded-xl bg-bg-secondary border border-border/70">
-          <span className="text-[0.5625rem] uppercase font-bold text-text-muted block">
+          <span className="text-2xs uppercase font-bold text-text-muted block">
             {t('pdc.currentTarget')}
           </span>
           <span className="text-sm font-bold text-text-primary block mt-0.5">
             {hasCurrentTargets
-              ? t('pdc.wxr', { weight: decision.currentPrescription.weight ?? 0, unit: userUnit, reps: decision.currentPrescription.reps ?? 0 })
+              ? t('pdc.wxr', { weight: decision.currentPrescription.weight ?? 0, unit: currentUnit, reps: decision.currentPrescription.reps ?? 0 })
               : t('pdc.unconfigured')}
           </span>
           {decision.currentPrescription.targetRpe && (
-            <span className="text-2xs text-text-muted block">
+            <span className="text-xs text-text-muted block">
               {t('pdc.targetRpe', { rpe: decision.currentPrescription.targetRpe })}
             </span>
           )}
@@ -382,7 +390,7 @@ export default function PolicyDecisionCard({
           }`}
         >
           <span
-            className={`text-[0.5625rem] uppercase font-bold block ${
+            className={`text-2xs uppercase font-bold block ${
               isOverridden ? 'text-accent-text' : isAccepted ? 'text-emerald-400' : 'text-text-muted'
             }`}
           >
@@ -394,15 +402,15 @@ export default function PolicyDecisionCard({
           </span>
           <span className="text-sm font-black text-text-primary block mt-0.5">
             {isOverridden && decision.userOverride
-              ? t('pdc.wxr', { weight: decision.userOverride.customWeight ?? decision.proposedPrescription.weight ?? 0, unit: userUnit, reps: decision.userOverride.customReps ?? decision.proposedPrescription.reps ?? 0 })
-              : t('pdc.wxr', { weight: decision.proposedPrescription.weight ?? 0, unit: userUnit, reps: decision.proposedPrescription.reps ?? 0 })}
+              ? t('pdc.wxr', { weight: decision.userOverride.customWeight ?? decision.proposedPrescription.weight ?? 0, unit: prescriptionUnit, reps: decision.userOverride.customReps ?? decision.proposedPrescription.reps ?? 0 })
+              : t('pdc.wxr', { weight: decision.proposedPrescription.weight ?? 0, unit: prescriptionUnit, reps: decision.proposedPrescription.reps ?? 0 })}
           </span>
           {isOverridden && decision.userOverride?.overrideReason ? (
-            <span className="text-2xs text-accent-text block truncate" title={decision.userOverride.overrideReason}>
+            <span className="text-xs text-accent-text block truncate" title={decision.userOverride.overrideReason}>
               {t('pdc.reason', { reason: decision.userOverride.overrideReason })}
             </span>
           ) : (
-            <span className="text-2xs text-text-muted block">
+            <span className="text-xs text-text-muted block">
               {t('pdc.targetRpe', { rpe: decision.proposedPrescription.targetRpe ?? 8 })}
             </span>
           )}
@@ -430,7 +438,7 @@ export default function PolicyDecisionCard({
         >
           <div className="flex items-center gap-1.5">
             <Info className="w-3.5 h-3.5 text-accent" />
-            <span className="text-[0.6875rem] font-mono font-bold text-text-secondary">
+            <span className="text-xs font-mono font-bold text-text-secondary">
               {t('pdc.evidence', { count: decision.evidenceCount })}
             </span>
           </div>
@@ -472,7 +480,7 @@ export default function PolicyDecisionCard({
             </div>
 
             {/* Technical Rule ID & Policy Version (kept secondary) */}
-            <div className="text-2xs font-mono text-text-muted pt-1 border-t border-border/40 flex items-center justify-between flex-wrap gap-1">
+            <div className="text-xs font-mono text-text-muted pt-1 border-t border-border/40 flex items-center justify-between flex-wrap gap-1">
               <span>{t('pdc.ruleId', { id: decision.ruleId })}</span>
               <span>{t('pdc.model', { model: decision.progressionModel })}</span>
               <span>{t('pdc.schema', { version: decision.policyVersion })}</span>
@@ -485,7 +493,7 @@ export default function PolicyDecisionCard({
                   <AlertTriangle className="w-3 h-3" />
                   <span>{t('pdc.limitations')}</span>
                 </div>
-                <ul className="space-y-1 text-[0.6875rem] text-text-secondary list-disc pl-4">
+                <ul className="space-y-1 text-xs text-text-secondary list-disc pl-4">
                   {decision.evidenceAudit.limitations.map((lim, idx) => (
                     <li key={idx} className="leading-snug">
                       {lim}
@@ -526,14 +534,14 @@ export default function PolicyDecisionCard({
             <div>
               <label
                 htmlFor={`override-weight-${decision.id}`}
-                className="text-2xs font-mono text-text-muted block mb-1"
+                className="text-xs font-mono text-text-muted block mb-1"
               >
-                {t('pdc.weightLabel', { unit: userUnit })}
+                {t('pdc.weightLabel', { unit: prescriptionUnit })}
               </label>
               <input
                 id={`override-weight-${decision.id}`}
                 type="number"
-                step={userUnit === 'lbs' ? '5' : '2.5'}
+                step={prescriptionUnit === 'lbs' ? '5' : '2.5'}
                 min="0"
                 autoFocus
                 value={customWeight}
@@ -544,7 +552,7 @@ export default function PolicyDecisionCard({
             <div>
               <label
                 htmlFor={`override-reps-${decision.id}`}
-                className="text-2xs font-mono text-text-muted block mb-1"
+                className="text-xs font-mono text-text-muted block mb-1"
               >
                 {t('pdc.reps')}
               </label>
@@ -552,9 +560,9 @@ export default function PolicyDecisionCard({
                 id={`override-reps-${decision.id}`}
                 type="number"
                 min="1"
-                max="50"
+                max="100"
                 value={customReps}
-                onChange={(e) => setCustomReps(parseInt(e.target.value, 10) || 1)}
+                onChange={(e) => setCustomReps(Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0)))}
                 className="w-full bg-bg-card border border-border rounded-lg py-1.5 px-2.5 text-xs font-mono font-bold text-text-primary outline-none focus:border-accent"
               />
             </div>
@@ -563,7 +571,7 @@ export default function PolicyDecisionCard({
           <div>
             <label
               htmlFor={`override-reason-${decision.id}`}
-              className="text-2xs font-mono text-text-muted block mb-1"
+              className="text-xs font-mono text-text-muted block mb-1"
             >
               {t('pdc.optionalReason')}
             </label>
@@ -597,7 +605,7 @@ export default function PolicyDecisionCard({
       ) : (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1 border-t border-border/50">
           {/* Resolved State Confirmation Text */}
-          <div className="text-[0.6875rem] font-mono text-text-muted">
+          <div className="text-2xs font-mono text-text-muted">
             {isAccepted && (
               <div className="space-y-0.5">
                 {isApplied ? (
@@ -606,7 +614,7 @@ export default function PolicyDecisionCard({
                       <CheckCheck className="w-3.5 h-3.5 inline shrink-0" />
                       {t('pdc.appliedTo', { plan: appliedPlanName, date: decision.appliedAt?.split('T')[0] ?? '' })}
                     </span>
-                    <span className="text-2xs text-text-muted block">
+                    <span className="text-xs text-text-muted block">
                       {t('pdc.appliedNote')}
                     </span>
                   </>
@@ -616,7 +624,7 @@ export default function PolicyDecisionCard({
                       <CheckCircle2 className="w-3.5 h-3.5 inline shrink-0" />
                       {t('pdc.acceptedOn', { date: decision.acceptedAt ? decision.acceptedAt.split('T')[0] : t('pdc.recentReview') })}
                     </span>
-                    <span className="text-2xs text-text-muted block">
+                    <span className="text-xs text-text-muted block">
                       {t('pdc.acceptedNote')}
                     </span>
                   </>
@@ -629,7 +637,7 @@ export default function PolicyDecisionCard({
                   <Sparkles className="w-3.5 h-3.5 inline shrink-0" />
                   {t('pdc.overriddenMsg')}
                 </span>
-                <span className="text-2xs text-text-muted block">
+                <span className="text-xs text-text-muted block">
                   {t('pdc.overriddenNote')}
                 </span>
               </div>
@@ -640,7 +648,7 @@ export default function PolicyDecisionCard({
                   <XCircle className="w-3.5 h-3.5 inline shrink-0" />
                   {t('pdc.dismissedMsg')}
                 </span>
-                <span className="text-2xs text-text-muted block">
+                <span className="text-xs text-text-muted block">
                   {t('pdc.dismissedNote')}
                 </span>
               </div>
@@ -763,7 +771,7 @@ export default function PolicyDecisionCard({
                 <p className="text-text-secondary leading-relaxed">
                   {t('pdc.noPlansBody', { exercise: decision.exerciseName })}
                 </p>
-                <p className="text-text-muted text-[0.6875rem] leading-relaxed">
+                <p className="text-text-muted text-xs leading-relaxed">
                   {t('pdc.noPlansHint', { exercise: decision.exerciseName })}
                 </p>
                 <div className="pt-2 flex justify-end">
@@ -778,7 +786,7 @@ export default function PolicyDecisionCard({
                 <div className="space-y-1.5">
                   <label
                     htmlFor={`select-plan-${decision.id}`}
-                    className="text-[0.6875rem] font-mono font-bold text-text-secondary block"
+                    className="text-xs font-mono font-bold text-text-secondary block"
                   >
                     {t('pdc.selectPlan')}
                   </label>
@@ -811,7 +819,7 @@ export default function PolicyDecisionCard({
                   <div className="space-y-1.5">
                     <label
                       htmlFor={`select-ex-instance-${decision.id}`}
-                      className="text-[0.6875rem] font-mono font-bold text-text-secondary block"
+                      className="text-xs font-mono font-bold text-text-secondary block"
                     >
                       {t('pdc.selectInstance')}
                     </label>
@@ -833,7 +841,7 @@ export default function PolicyDecisionCard({
                 {/* Side-by-side Targets Comparison */}
                 <div className="grid grid-cols-2 gap-2 font-mono text-center">
                   <div className="p-3 rounded-xl bg-bg-secondary border border-border/80">
-                    <span className="text-[0.5625rem] uppercase font-bold text-text-muted block">
+                    <span className="text-2xs uppercase font-bold text-text-muted block">
                       {t('pdc.currentTemplate')}
                     </span>
                     <span className="text-sm font-bold text-text-primary block mt-1">
@@ -842,14 +850,14 @@ export default function PolicyDecisionCard({
                           : t('pdc.unsetCap')}{' '}
                       × {selectedTargetExercise?.targetReps ?? '—'} {t('pdc.reps').toLowerCase()}
                     </span>
-                    <span className="text-2xs text-text-muted block mt-0.5">
+                    <span className="text-xs text-text-muted block mt-0.5">
                       {t('pdc.sets', { sets: selectedTargetExercise?.targetSets ?? 3 })}
                       {selectedTargetExercise?.targetRpe ? ` @ RPE ${selectedTargetExercise.targetRpe}` : ''}
                     </span>
                   </div>
 
                   <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
-                    <span className="text-[0.5625rem] uppercase font-bold text-emerald-400 block">
+                    <span className="text-2xs uppercase font-bold text-emerald-400 block">
                       {t('pdc.newTemplate')}
                     </span>
                     <span className="text-sm font-black text-text-primary block mt-1">
@@ -862,7 +870,7 @@ export default function PolicyDecisionCard({
                 </div>
 
                 {/* Progression Delta */}
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-bg-secondary/70 border border-border/60 font-mono text-[0.6875rem]">
+                <div className="flex items-center justify-between p-2.5 rounded-xl bg-bg-secondary/70 border border-border/60 font-mono text-2xs">
                   <span className="text-text-muted">{t('pdc.progression')}</span>
                   <span className="font-bold text-accent">
                     {decision.proposedPrescription.deltaWeight && decision.proposedPrescription.deltaWeight > 0
@@ -878,7 +886,7 @@ export default function PolicyDecisionCard({
                   <span className="text-2xs font-mono font-bold text-text-muted uppercase block">
                     {t('pdc.rationale')}
                   </span>
-                  <p className="text-[0.6875rem] text-text-secondary leading-relaxed">
+                  <p className="text-xs text-text-secondary leading-relaxed">
                     {decision.explanation}
                   </p>
                 </div>
@@ -886,11 +894,11 @@ export default function PolicyDecisionCard({
                 {/* Validation Warnings / Blocks */}
                 {validationResult && !validationResult.valid && (
                   <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 space-y-1 text-xs">
-                    <div className="flex items-center gap-1.5 font-bold font-mono text-[0.6875rem]">
+                    <div className="flex items-center gap-1.5 font-bold font-mono text-xs">
                       <AlertTriangle className="w-3.5 h-3.5" />
                       <span>{t('pdc.blocked')}</span>
                     </div>
-                    <p className="text-[0.6875rem] leading-relaxed text-rose-300">
+                    <p className="text-xs leading-relaxed text-rose-300">
                       {validationResult.message}
                     </p>
                   </div>
@@ -899,18 +907,18 @@ export default function PolicyDecisionCard({
                 {/* Already Applied Notice */}
                 {validationResult?.alreadyApplied && (
                   <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 space-y-1 text-xs">
-                    <div className="flex items-center gap-1.5 font-bold font-mono text-[0.6875rem]">
+                    <div className="flex items-center gap-1.5 font-bold font-mono text-xs">
                       <CheckCheck className="w-3.5 h-3.5" />
                       <span>{t('pdc.alreadyApplied')}</span>
                     </div>
-                    <p className="text-[0.6875rem] leading-relaxed text-emerald-300">
+                    <p className="text-xs leading-relaxed text-emerald-300">
                       {t('pdc.alreadyBody')}
                     </p>
                   </div>
                 )}
 
                 {/* Explicit Invariant Disclaimer */}
-                <div className="p-2.5 rounded-xl bg-bg-secondary/30 border border-border/40 text-2xs text-text-muted leading-relaxed font-mono">
+                <div className="p-2.5 rounded-xl bg-bg-secondary/30 border border-border/40 text-xs text-text-muted leading-relaxed font-mono">
                   {t('pdc.guard', { plan: currentSelectedPlan?.name ?? '' })}
                 </div>
 

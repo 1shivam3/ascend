@@ -590,7 +590,10 @@ function reviewInput(over: Partial<WeeklyReviewInput> = {}): WeeklyReviewInput {
   return {
     anyDateInWeek: '2026-10-14',
     workouts: [],
-    plannedWorkouts: [],
+    // FUNC-60: SCHEDULE references p1 — carry the live plan.
+    plannedWorkouts: [
+      { id: 'p1', name: 'Upper', createdAt: '2026-10-05T12:00:00', exercises: [] },
+    ],
     weeklySchedule: SCHEDULE,
     athleteModel: null,
     coachBlocks: getInitialCoachBlocksState(),

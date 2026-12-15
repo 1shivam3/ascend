@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { useStore } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import { TrendingUp, ArrowUpRight, ArrowDownRight, Activity } from 'lucide-react';
 import { calculateOneRepMax } from '@/lib/strength-standards';
 import { getExerciseHistorySessions } from '@/lib/lifter-twin';
@@ -16,7 +17,15 @@ type MetricMode = 'e1rm' | 'volume';
 
 export default function ProgressChart() {
   const { t, language } = useTranslation();
-  const { prs, profile, workouts } = useStore();
+  const { prs, profile, workouts } = useStore(
+    // PERF-10: selector + shallow compare — no re-render on
+    // unrelated store writes.
+    useShallow((s) => ({
+      prs: s.prs,
+      profile: s.profile,
+      workouts: s.workouts,
+    })),
+  );
   const userUnit = profile?.unit || 'kg';
 
   // Find all distinct exercises that have PRs or logged workout sessions
@@ -267,14 +276,14 @@ export default function ProgressChart() {
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <TrendingUp className="w-4 h-4 text-accent" />
-          <h2 className="section-title text-[0.6875rem] mb-0">
+          <h2 className="section-title text-2xs mb-0">
             {metricMode === 'e1rm' ? t('chart.strengthTrend') : t('chart.volumeDrift')}
           </h2>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
           {/* Mode Toggle: 1RM vs Volume & Fatigue */}
-          <div className="flex items-center gap-0.5 bg-bg-secondary p-0.5 rounded-lg border border-border/60 text-2xs font-semibold">
+          <div className="flex items-center gap-0.5 bg-bg-secondary p-0.5 rounded-lg border border-border/60 text-xs font-semibold">
             <button
               type="button"
               onClick={() => {
@@ -306,7 +315,7 @@ export default function ProgressChart() {
           </div>
 
           {/* Timeframe Toggles: 30D | 3M | All Time */}
-          <div className="flex items-center gap-1 bg-bg-secondary p-0.5 rounded-lg border border-border/60 text-2xs font-semibold">
+          <div className="flex items-center gap-1 bg-bg-secondary p-0.5 rounded-lg border border-border/60 text-xs font-semibold">
             {(['30d', '3m', 'all'] as Timeframe[]).map((tf) => (
               <button
                 key={tf}
@@ -370,7 +379,7 @@ export default function ProgressChart() {
                   {userUnit} {metricMode === 'volume' ? t('chart.volume') : '1RM'}
                 </span>
               </div>
-              <p className="text-2xs text-text-muted mt-0.5">
+              <p className="text-xs text-text-muted mt-0.5">
                 {activePoint
                   ? metricMode === 'volume'
                     ? t('chart.pointVolume', {
@@ -407,7 +416,7 @@ export default function ProgressChart() {
               ) : (
                 <span className="text-xs text-text-muted font-medium">{t('chart.consistent')}</span>
               )}
-              <p className="text-2xs text-text-muted mt-0.5">
+              <p className="text-xs text-text-muted mt-0.5">
                 {t('chart.peak', { value: formatNumber(maxVal), unit: userUnit })}
               </p>
             </div>
@@ -504,7 +513,7 @@ export default function ProgressChart() {
           {metricMode === 'volume' && (
             <div className="pt-2 border-t border-border/50 space-y-2">
               {/* RPE & Fatigue Legend */}
-              <div className="flex items-center justify-between text-2xs font-mono text-text-muted flex-wrap gap-2">
+              <div className="flex items-center justify-between text-xs font-mono text-text-muted flex-wrap gap-2">
                 <span className="font-semibold text-text-secondary">{t('chart.autoregStatus')}</span>
                 <div className="flex items-center gap-3">
                   <span className="flex items-center gap-1">
@@ -524,13 +533,13 @@ export default function ProgressChart() {
 
               {/* Dynamic Autoregulation Coaching Insight */}
               {autoregulationInsight && (
-                <div className="p-2.5 rounded-xl bg-bg-secondary/70 border border-border/70 text-2xs space-y-1">
+                <div className="p-2.5 rounded-xl bg-bg-secondary/70 border border-border/70 text-xs space-y-1">
                   <div className="flex items-center gap-1.5 font-bold font-mono text-accent">
                     <Activity className="w-3.5 h-3.5" />
                     <span>{t('chart.insight')}</span>
                     <span className="text-text-primary">{autoregulationInsight.headline}</span>
                   </div>
-                  <p className="text-text-secondary text-2xs leading-relaxed">
+                  <p className="text-text-secondary text-xs leading-relaxed">
                     {autoregulationInsight.explanation}
                   </p>
                 </div>
@@ -545,7 +554,7 @@ export default function ProgressChart() {
               ? t('chart.noRecords', { exercise: selectedExercise })
               : t('chart.notEnough')}
           </p>
-          <p className="text-2xs text-text-muted mt-1">
+          <p className="text-xs text-text-muted mt-1">
             {currentChartData.length === 0
               ? t('chart.logToTrack')
               : t('chart.completeFew')}

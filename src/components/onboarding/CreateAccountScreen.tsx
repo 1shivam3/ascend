@@ -112,12 +112,19 @@ export default function CreateAccountScreen({
             screen carries (audit phase 5, task 5.1(l)) — a brand
             asset with fixed colors, added above the card so both
             auth screens open identically. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/ascend-logo.png"
-          alt="ASCEND"
-          className="w-16 h-16 mx-auto mb-5 rounded-2xl shadow-sm"
-        />
+        {/* PERF-12: 128px variants (displayed at 64px) with the
+            original PNG as fallback. */}
+        <picture className="block">
+          <source srcSet="/ascend-logo-128.webp" type="image/webp" />
+          <source srcSet="/ascend-logo-128.png" type="image/png" />
+          <img
+            src="/ascend-logo.png"
+            alt="ASCEND"
+            width={64}
+            height={64}
+            className="w-16 h-16 mx-auto mb-5 rounded-2xl shadow-sm"
+          />
+        </picture>
         <div className="bg-bg-card rounded-2xl p-6 sm:p-8 border border-border shadow-xs space-y-6">
           {/* Header */}
           <div className="text-left space-y-1">
@@ -221,7 +228,7 @@ export default function CreateAccountScreen({
                   {fieldErrors.password}
                 </p>
               ) : (
-                <p className="mt-1.5 text-2xs text-text-muted">{t('auth.passwordLength')}</p>
+                <p className="mt-1.5 text-xs text-text-muted">{t('auth.passwordLength')}</p>
               )}
             </div>
 

@@ -26,7 +26,7 @@ import { Capacitor } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
 import type { SpeechRecognitionPlugin } from '@capacitor-community/speech-recognition';
 import { convertWeight } from './units';
-import { clampWorkoutWeight } from './workout-engine';
+import { clampWorkoutWeight, clampWorkoutReps } from './workout-engine';
 import {
   isActiveSetCompleted,
   type Unit,
@@ -192,8 +192,45 @@ export function normalizeVoiceTranscript(text: string): string {
   // "80 p 5" or "80 p5" -> "80 pe 5"
   norm = norm.replace(/(\d+)\s*p\s*(\d+)/gi, (_m, g1, g2) => `${g1} pe ${g2}`);
 
-  // 6. Number words replacement
-  for (const [word, val] of Object.entries(NUMBER_WORDS)) {
+  // 6. Number words replacement. FUNC-54: compound numbers must be
+  // folded BEFORE their parts — the old in-order loop replaced "five"
+  // first, so "twenty five" became "20 5" and parsed as 20 kg × 5.
+  // Hyphenated compounds ("twenty-five") normalize to spaced first.
+  norm = norm.replace(/([a-z])-+([a-z])/g, '$1 $2');
+  const ONES: Record<string, number> = {
+    one: 1, two: 2, three: 3, four: 4, five: 5,
+    six: 6, seven: 7, eight: 8, nine: 9,
+  };
+  const TENS: Record<string, number> = {
+    twenty: 20, thirty: 30, forty: 40, fifty: 50,
+    sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  };
+  const onesAlt = Object.keys(ONES).join('|');
+  const tensAlt = Object.keys(TENS).join('|');
+  // "two hundred twenty five" / "one hundred and five" / "hundred"
+  norm = norm.replace(
+    new RegExp(
+      `\\b(?:(${onesAlt})\\s+)?hundred(?:\\s+and)?(?:\\s+(${tensAlt})(?:\\s+(${onesAlt}))?|\\s+(${onesAlt}))?\\b`,
+      'gi'
+    ),
+    (_m, hundreds, tens, tensOnes, ones) =>
+      String(
+        (hundreds ? ONES[hundreds.toLowerCase()] : 1) * 100 +
+          (tens ? TENS[tens.toLowerCase()] : 0) +
+          (tensOnes ? ONES[tensOnes.toLowerCase()] : 0) +
+          (ones ? ONES[ones.toLowerCase()] : 0)
+      )
+  );
+  // "twenty five" .. "ninety nine" (any tens+ones pair, not just x5)
+  norm = norm.replace(
+    new RegExp(`\\b(${tensAlt})\\s+(${onesAlt})\\b`, 'gi'),
+    (_m, tens, ones) => String(TENS[tens.toLowerCase()] + ONES[ones.toLowerCase()])
+  );
+  // Longest first so multi-word entries ("twenty five" in the table)
+  // can never be partially consumed by a shorter entry.
+  for (const [word, val] of Object.entries(NUMBER_WORDS).sort(
+    (a, b) => b[0].length - a[0].length
+  )) {
     norm = norm.replace(new RegExp(`\\b${word}\\b`, 'gi'), String(val));
   }
 
@@ -214,17 +251,22 @@ export function parseHinglishWorkoutVoice(
 
   const normalized = normalizeVoiceTranscript(rawText);
 
-  // 1. Detect Exercise Name if spoken
+  // 1. Detect Exercise Name if spoken. FUNC-54: LONGEST alias wins —
+  // first-alias-wins misidentified variants ("incline bench" matched
+  // Bench Press via "bench", "front squat" matched Squat, "hammer
+  // curl" matched Dumbbell Curl via "curl", "tricep dip" matched
+  // Tricep Pushdown via "tricep"). Ties keep dictionary order.
   let matchedExercise: string | undefined = undefined;
+  let matchedAliasLength = 0;
   for (const [canonical, aliases] of Object.entries(EXERCISE_ALIASES)) {
     for (const alias of aliases) {
+      if (alias.length <= matchedAliasLength) continue;
       const aliasReg = new RegExp(`\\b${alias}\\b`, 'i');
       if (aliasReg.test(normalized)) {
         matchedExercise = canonical;
-        break;
+        matchedAliasLength = alias.length;
       }
     }
-    if (matchedExercise) break;
   }
 
   const effectiveExercise = matchedExercise || fallbackExerciseName;
@@ -234,6 +276,9 @@ export function parseHinglishWorkoutVoice(
   const setMatch = normalized.match(/\b(?:set|st)\s*(\d+)\b/i);
   if (setMatch) {
     setIndex = parseInt(setMatch[1], 10);
+    // FUNC-54: "set 0" (or an absurd set number) is not a real set —
+    // reject the utterance instead of silently logging it somewhere.
+    if (!Number.isInteger(setIndex) || setIndex < 1 || setIndex > 20) return null;
   } else if (/\b(?:pehla|first|1st)\s*set\b/i.test(normalized)) {
     setIndex = 1;
   } else if (/\b(?:doosra|second|2nd)\s*set\b/i.test(normalized)) {
@@ -274,7 +319,7 @@ export function parseHinglishWorkoutVoice(
 
   // Pattern 1: Weight + Connector (pe, x, for, at) + Reps
   // "80 pe 5", "82.5 pe 5", "100 x 3", "80 for 5", "225 lbs for 5"
-  const p1 = cleanForNumbers.match(/(\d+(?:\.\d+)?)\s*(kg|lbs)?\s*(?:pe|x|for|at)\s*(\d+)/i);
+  const p1 = cleanForNumbers.match(/(\d+(?:\.\d+)?)\s*(kg|lbs)?\s*(?:pe|x|for|at)\s*(\d+)(?!\.\d)/i);
   if (p1) {
     weight = parseFloat(p1[1]);
     spokenUnit = asUnit(p1[2]);
@@ -312,9 +357,11 @@ export function parseHinglishWorkoutVoice(
     }
   }
 
-  // Pattern 5: STT heard "80.5" or "80 . 5" where "pe" was misheard as decimal dot
+  // Pattern 5: STT heard "80 . 5" (spaced dot) where "pe" was misheard
+  // as a decimal dot. FUNC-54: an UNSPACED lone decimal ("82.5") is a
+  // weight with no reps spoken — it must NOT become 82 × 5.
   if (weight === null || reps === null) {
-    const p5 = cleanForNumbers.match(/(\d+)\s*\.\s*(\d+)/);
+    const p5 = cleanForNumbers.match(/(\d+)\s+\.\s+(\d+)/);
     if (p5) {
       const wCand = parseFloat(p5[1]);
       const rCand = parseInt(p5[2], 10);
@@ -334,12 +381,15 @@ export function parseHinglishWorkoutVoice(
       const n2 = parseFloat(nums[1]);
       // Intelligent orientation check:
       // If first number is <= 25 and second is >= 35, they said reps first (e.g. "5 80")
+      // FUNC-54: reps must be a whole number — "80 5.5" is not 80 × 5.
       if (n1 <= 25 && n2 >= 35) {
-        reps = parseInt(String(n1), 10);
-        weight = n2;
-      } else {
+        if (Number.isInteger(n1)) {
+          reps = n1;
+          weight = n2;
+        }
+      } else if (Number.isInteger(n2)) {
         weight = n1;
-        reps = parseInt(String(n2), 10);
+        reps = n2;
       }
     }
   }
@@ -361,8 +411,14 @@ export function parseHinglishWorkoutVoice(
   }
   const unit: Unit = spokenUnit ?? defaultUnit;
 
-  // Validate results
-  if (weight !== null && reps !== null && !isNaN(weight) && !isNaN(reps) && weight >= 0 && reps > 0) {
+  // Validate results. FUNC-54: upper bounds — the same ceilings manual
+  // entry applies (500 kg-equivalent, 100 reps), in the SPOKEN unit so
+  // a legit 600 lbs is not clamped as 600 kg. Previously "9999 pe 999"
+  // parsed verbatim and only the apply path's clamp saved the log.
+  if (weight !== null && reps !== null && Number.isFinite(weight) && Number.isFinite(reps) && weight >= 0 && reps > 0) {
+    weight = clampWorkoutWeight(weight, unit);
+    reps = clampWorkoutReps(reps);
+    if (reps < 1) return null;
     const exLabel = effectiveExercise ? `${effectiveExercise}: ` : '';
     const rpeLabel = rpe ? ` • RPE ${rpe}` : '';
     // FUNC-15: label the SPOKEN unit, not the profile default.

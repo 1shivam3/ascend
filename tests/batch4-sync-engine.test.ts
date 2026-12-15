@@ -470,11 +470,15 @@ describe('FUNC-6 coach-blocks push gate', () => {
     const local = withBlock('local-block');
     const remote = withBlock('remote-block');
     seedRow('coach_blocks', { id: 'user_1', user_id: 'user_1', payload: remote, updated_at: T3 });
-    writeCoachBlocksSyncMeta({
-      sig: coachBlocksSignature(local),
-      remoteStamp: T1,
-      localEditedAt: null,
-    });
+    // FUNC-41: baselines are per-user; seed user_1's.
+    writeCoachBlocksSyncMeta(
+      {
+        sig: coachBlocksSignature(local),
+        remoteStamp: T1,
+        localEditedAt: null,
+      },
+      'user_1',
+    );
     seedStore({ coachBlocks: local });
     await engine.syncPush();
     expect(tableRows('coach_blocks')[0].payload).toEqual(remote);
@@ -484,11 +488,14 @@ describe('FUNC-6 coach-blocks push gate', () => {
     const remote = withBlock('remote-block');
     seedRow('coach_blocks', { id: 'user_1', user_id: 'user_1', payload: remote, updated_at: T1 });
     const cleared = getInitialCoachBlocksState();
-    writeCoachBlocksSyncMeta({
-      sig: coachBlocksSignature(remote),
-      remoteStamp: T1,
-      localEditedAt: T2,
-    });
+    writeCoachBlocksSyncMeta(
+      {
+        sig: coachBlocksSignature(remote),
+        remoteStamp: T1,
+        localEditedAt: T2,
+      },
+      'user_1',
+    );
     seedStore({ coachBlocks: cleared });
     await engine.syncPush();
     const payload = tableRows('coach_blocks')[0].payload as any;

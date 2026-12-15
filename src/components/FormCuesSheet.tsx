@@ -70,7 +70,7 @@ export default function FormCuesSheet({
               </p>
               <h3 className="font-bold text-text-primary">{exerciseName}</h3>
               {/* Devanagari name in Hindi mode. */}
-              {hindiName ? <p className="text-2xs text-text-secondary">{hindiName}</p> : null}
+              {hindiName ? <p className="text-xs text-text-secondary">{hindiName}</p> : null}
             </div>
           </div>
           <button
@@ -93,7 +93,7 @@ export default function FormCuesSheet({
                 <button
                   type="button"
                   onClick={() => setDemoPaused((v) => !v)}
-                  className="flex items-center gap-1.5 text-2xs font-bold text-text-secondary hover:text-text-primary px-2 py-1 rounded-lg hover:bg-bg-secondary cursor-pointer"
+                  className="flex items-center gap-1.5 text-xs font-bold text-text-secondary hover:text-text-primary px-2 py-1 rounded-lg hover:bg-bg-secondary cursor-pointer"
                   aria-label={demoPaused ? t('workout.playDemo') : t('workout.pauseDemo')}
                   aria-pressed={demoPaused}
                 >

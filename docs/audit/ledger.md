@@ -70,59 +70,59 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | UX-1 | HIGH | 10 | FIXED-NEEDS-DEVICE | Capacitor backButton listener -> handlers -> closeTopmostModal (all useModalA11y modals) -> stack/home/double-back exit; onboarding step handler; decideBackAction + stack tests |
 | UX-2 | HIGH | 10 | FIXED-VERIFIED | chalk-on-dim override removed; preset accent/on tokens all ≥4.5 (dark 4.77-8.55); batch10 contrast tests |
 | AND-10 | MEDIUM | 11 | FIXED-VERIFIED | SW registration skipped on native (ServiceWorkerRegister Capacitor guard); native export contains no sw.js. |
-| AND-11 | MEDIUM | 11 | OPEN | |
-| AND-12 | MEDIUM | 11 | OPEN | |
+| AND-11 |MEDIUM|11| FIXED-NEEDS-DEVICE | .page safe-area-inset-top (UX-14) + utility overrides removed (Home/Profile/Settings), inset-aware fixed shells (offline banner, sticky headers, workout/run headers, modal overlays, onboarding progress). Android 15/16 edge-to-edge visual pass owed on device. |
+| AND-12 |MEDIUM|11| FIXED-NEEDS-DEVICE | Verified: @capacitor/app backButton listener navigation.tsx (UX-1): handlers -> close topmost modal -> tab stack -> home -> double-back exit; tests/batch10-modal-back.test.ts. Predictive back Android 16 device-owed. |
 | AND-13 | MEDIUM | 11 | FIXED-NEEDS-DEVICE | R8 minify+shrink enabled; Capacitor consumer rules verified in node_modules; app keep rules added. UNVERIFIED until first AAB + device smoke test. |
-| AND-9 | MEDIUM | 11 | OPEN | |
-| FUNC-33 | MEDIUM | 11 | OPEN | |
-| FUNC-34 | MEDIUM | 11 | OPEN | |
-| FUNC-35 | MEDIUM | 11 | OPEN | |
-| FUNC-36 | MEDIUM | 11 | OPEN | |
-| FUNC-37 | MEDIUM | 11 | OPEN | |
-| FUNC-38 | MEDIUM | 11 | OPEN | |
+| AND-9 |MEDIUM|11| FIXED-NEEDS-DEVICE | Root AGP 8.7.2->8.13.0, Gradle wrapper 8.10.2->8.14.3-all (evidence: @capacitor/cli 8.5.3 android-template.tar.gz); JDK 21 documented docs/RELEASE.md §0. No Gradle/JDK21 in VM — owner first bundleRelease verifies. |
+| FUNC-33 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: claimSyncSlot placeholder promise synchronously; concurrent triggers share one promise; tests/batch11a-sync-store.test.ts |
+| FUNC-34 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: generation threaded through push steps/chunks/deletes/setState; stale-gen writes nothing (in-flight request unrecallable, all after it stops); tests |
+| FUNC-35 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: tombstone fetch null only missing-table codes, other errors abort cycle keeping local tombstones; tests |
+| FUNC-36 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: offline returns reschedule backoff retry; visibilitychange-visible triggers sync (Capacitor resume); tests |
+| FUNC-37 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: profile/coach_blocks/user_state permanent errors quarantine like rows (skip until edited, release on success), Settings labels en+hi; tests |
+| FUNC-38 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: missing/non-numeric persist version normalized to 0 (migrate runs); future version backed up verbatim + writes refused for session; tests |
 | FUNC-39 | MEDIUM | 11 | FIXED-VERIFIED | Done early in Batch 3: coach-chat quarantine adapter + version:1 + validating merge; tests. Tab-leadership half remains (follower overwrite) — Batch 11. |
 | FUNC-40 | MEDIUM | 11 | FIXED-VERIFIED | Done early in Batch 3: importFullBackupJSON writes CURRENT_PERSIST_VERSION (mirror pinned by test) after shape-sanitize; DOB/avatar drop half is FUNC-28 (Batch 5). |
-| FUNC-41 | MEDIUM | 11 | OPEN | |
-| FUNC-42 | MEDIUM | 11 | OPEN | |
-| FUNC-43 | MEDIUM | 11 | OPEN | |
-| FUNC-44 | MEDIUM | 11 | OPEN | |
-| FUNC-45 | MEDIUM | 11 | OPEN | |
-| FUNC-46 | MEDIUM | 11 | OPEN | |
-| FUNC-47 | MEDIUM | 11 | OPEN | |
-| FUNC-48 | MEDIUM | 11 | OPEN | |
-| FUNC-49 | MEDIUM | 11 | OPEN | |
-| FUNC-50 | MEDIUM | 11 | OPEN | |
-| FUNC-51 | MEDIUM | 11 | OPEN | |
-| FUNC-52 | MEDIUM | 11 | OPEN | |
-| FUNC-53 | MEDIUM | 11 | OPEN | |
-| FUNC-54 | MEDIUM | 11 | OPEN | |
-| FUNC-55 | MEDIUM | 11 | OPEN | |
-| FUNC-56 | MEDIUM | 11 | OPEN | |
-| FUNC-57 | MEDIUM | 11 | OPEN | |
-| FUNC-58 | MEDIUM | 11 | OPEN | |
-| FUNC-59 | MEDIUM | 11 | OPEN | |
-| FUNC-60 | MEDIUM | 11 | OPEN | |
-| FUNC-61 | MEDIUM | 11 | OPEN | |
-| FUNC-62 | MEDIUM | 11 | OPEN | |
+| FUNC-41 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: coach-blocks (and user_state twin) sync meta keyed per userId, legacy global never adopted; tests |
+| FUNC-42 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: debounce+pagehide (Batch 9) + draft write-failure surfaced on resume bar en+hi. Draft stays local-only by Batch 4 design (activeWorkoutDraft excluded from user_state) — design decision, not defect |
+| FUNC-43 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: sync listeners guarded, placeholder promise never rejects, dynamic sync imports retry once + catch; tests |
+| FUNC-44 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: importAllData preserveStamps for disaster-recovery (row stamps kept, invalid stamp-less); user restore re-stamps; tests |
+| FUNC-45 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: set-entry clamp in set unit, non-finite rejected, propagation converts units, reps sanitized, zero-rep completion blocked; tests/batch11a-workout.test.ts |
+| FUNC-46 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: synchronous completingSetRef guard both modes, reset before weight prompt; tests |
+| FUNC-47 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: renameActiveExercise splits completed/skipped under old name, pending stripped of plan/decision IDs+prescription; tests |
+| FUNC-48 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: add-set copies unit, no fabricated RPE/prescription; remove-set confirm/refuse-last/clamp index; coach target skips done+skipped, converts unit; tests |
+| FUNC-49 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: true empty state (no fabricated Bench), sanitizeActiveWorkoutExercises on resume, weightCleared marker, effort on exercise; tests |
+| FUNC-50 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: working weight = max non-warmup converted, barbell-gated empty-bar set, ramp dedupe, warm-ups out of adherence/planned/live counts; tests |
+| FUNC-51 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: newest pending policy record, card keyed by id, override validated (0 allowed bodyweight), prescription-unit labels; tests |
+| FUNC-52 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: missing RPE = unknown (no fabricated 8, no overload from unrecorded), exact-name history, warm-ups excluded, policy records capped 200; tests |
+| FUNC-53 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: estimateAdaptedMinutes drives trimming + honest summary, real timeSaved, dumbbell cap, unknown substitute no-op + error toast, modal reset; tests |
+| FUNC-54 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: longest-alias match, compound numbers, lone decimal/fractional reps reject, clamps in spoken unit, set 0/>20 reject; tests/batch11a-voice-calc.test.ts |
+| FUNC-55 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: parse-voice validation (non-string 400, fractional reps/missing loaded weight 422, exerciseName capped, reps cap 100); spoken unit already fixed Batch 5b, pinned; tests |
+| FUNC-56 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: onboarding finish try/catch/finally, session-restore catch+unsubscribe, deep-link summary guard, unknown goals filtered, restore failures toast; tests |
+| FUNC-57 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: missing-target early return (no tombstones), clampInsertIndex, derived refresh (streak/model/coach/decisions prune) on delete/update/insert; tests |
+| FUNC-58 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: manual PR reps/date validated, bodyweight e1RM real bodyweight only (no 70kg fabrication), case-insensitive grouping, weightLbs derived, dedup error surfaced, addPR boundary rejects null; tests |
+| FUNC-59 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: progress-analytics.ts same-day best, stored oneRepMax, local-day cutoffs, future excluded, zero-set excluded, prorated current week; tests |
+| FUNC-60 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: invalid dates no roll-forward/fabrication, weekly review deleted-plan/zero-set/local-day, streak bridged day counts + Monday-only refill + NaN sanitize; tests |
+| FUNC-61 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: sanitizeStateSlices shared path repairs draft timestamps, drops id-less rows counted, import clears draft when backup has none; tests |
+| FUNC-62 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: finalize clamps RPE/prescription (Infinity weight unrecorded), meaningful needs completed/skipped, plan targets sanitized; tests |
 | FUNC-63 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): fetchProductByBarcodeResult discriminates found/not-found/error; modal copy distinguishes lookup failure (en+hi) so guesses are not saved as not-found; route OFF timeouts 4s+4s < client 10s. Retry via Scan Another. |
 | FUNC-64 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): onAddFood returns boolean (Meals + Home paths, absurd check both); modal gates success toast/favorite/remember/close on acceptance; quantity input decimal + clearable (half servings), confirm guards qty>0. |
-| FUNC-65 | MEDIUM | 11 | OPEN | |
-| FUNC-66 | MEDIUM | 11 | OPEN | |
-| FUNC-67 | MEDIUM | 11 | OPEN | |
-| FUNC-68 | MEDIUM | 11 | OPEN | |
-| FUNC-69 | MEDIUM | 11 | OPEN | |
+| FUNC-65 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: QR sequence token, cleared before regen, honest qrError >2000 chars/failure, input caps; tests/batch11a-share-food.test.ts |
+| FUNC-66 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: touched flags + seed on open/late hydration; description encoded only when note untouched, clearing clears; tests |
+| FUNC-67 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: decode requires v===1/name/>=1 named exercise; hash stripped + invalid-link toast en+hi; tests |
+| FUNC-68 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: exact DB/alias match before quantity parsing (chicken 65, britannia 50 50); tests |
+| FUNC-69 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: unknown units price at piece weight, flagged approximate, never grams; tests |
 | FUNC-70 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): sugarG scaled in scaleFoodByQuantity and frequent-meal multiplier. tests/batch6. |
 | FUNC-71 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): typed quantity preserved when selecting Indian dish; household-unit default only when quantity unset. |
-| FUNC-72 | MEDIUM | 11 | OPEN | |
-| FUNC-73 | MEDIUM | 11 | OPEN | |
-| FUNC-74 | MEDIUM | 11 | OPEN | |
-| FUNC-75 | MEDIUM | 11 | OPEN | Batch 6 partial: OFF nutriments coerced (strings) + clamped per-100g (macros/sugar 0-100, calories 0-1000) in v2+v0, tests added. Remaining: zero-calorie catalog confirm-add UX (creatine is legitimately 0 kcal — needs product decision). |
+| FUNC-72 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: nextFoodItemOnNameChange zeroes macros when quantity unset; tests |
+| FUNC-73 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: single MAX_BACKUP_IMPORT_BYTES 20MB everywhere + export over-cap warning toast; tests |
+| FUNC-74 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: import main-first with two-phase rollback, side-data failure honest, follower-tab import guard; tests |
+| FUNC-75 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 partial (OFF coerce/clamp) + Batch 11a remainder: zero-macro catalog item needs two-tap confirm naming product (creatine legit 0 kcal), en+hi; tests |
 | FUNC-76 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): dirty-field flags — name auto-estimate never overwrites hand-typed or label-extracted macros; explicit suggestion tap fills all. |
 | FUNC-77 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): remembered portion now used on re-scan via derived perServing (FUNC-30 normalization); stored servingQuantity is the portion the user confirmed, presented as their serving. |
-| FUNC-78 | MEDIUM | 11 | OPEN | |
-| FUNC-79 | MEDIUM | 11 | OPEN | |
-| FUNC-80 | MEDIUM | 11 | OPEN | |
-| FUNC-81 | MEDIUM | 11 | OPEN | |
+| FUNC-78 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: getLiftLevel basis total|added explicit at callers; added=bodyweight ratio 1.0; tests |
+| FUNC-79 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: freeze bridges yesterday during today-grace, no burn without bridge; calc-gaps cases added |
+| FUNC-80 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: carb floor cannot invent calories (fat scales first, remaining max(0)); audit case prescribed <= target; calc-gaps cases |
+| FUNC-81 | MEDIUM | 11 | FIXED-VERIFIED | Batch 11a: age clamped 13-120, default 25 only missing/non-finite; calc-gaps cases |
 | LEG-10 | MEDIUM | 11 | FIXED-VERIFIED (early) | Reports POST to /api/feedback ([AI-REPORT] title, category general — DB CHECK has no ai-report value); local copy kept. |
 | LEG-11 | MEDIUM | 11 | FIXED-VERIFIED (early) | Privacy §1/§4 sync lists complete incl. habits/check-ins/coach/barcodes/user_state. |
 | LEG-12 | MEDIUM | 11 | FIXED-VERIFIED (early) | OFF ODbL credit in barcode result UI, source-tagged (custom barcodes uncredited). |
@@ -131,32 +131,32 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | LEG-7 | MEDIUM | 11 | FIXED-VERIFIED (early) | Consent banner + Settings name GA4/Vercel Analytics/Sentry (en+hi). |
 | LEG-8 | MEDIUM | 11 | FIXED-VERIFIED (early) | Privacy §4 + Data Safety disclose analytics client ID/IP; Sentry project settings UNVERIFIED (owner). |
 | LEG-9 | MEDIUM | 11 | FIXED-VERIFIED | Health data flow deleted with the integration; privacy-page Health Connect bullet removed; PLAY_STORE_COMPLIANCE permissions row updated. (Legal version bump still owed in Batch 7.) |
-| PERF-10 | MEDIUM | 11 | FIXED-PARTIAL | useShallow selectors: ClientApp, HomePage (~32 fields), ActiveWorkoutScreen. Remainder 10 whole-store files (ChallengesSheet, FriendChallengesSection, MeetAttemptPlannerModal, Onboarding, PRsPage, PostWorkoutTakeModal, ProgressChart, ScanMealModal, WorkoutDetailsView, ThemeToggle) — mostly modal/tab-local, lower yield; batch 11. |
+| PERF-10 |MEDIUM|11| FIXED-VERIFIED | All 10 remainder files useShallow selectors; grep useStore() no-arg in src = zero. PostWorkoutTakeModal reads getState() at call time (AI context unchanged). tests/batch11b-perf-selectors.test.ts. |
 | PERF-11 | MEDIUM | 11 | FIXED-VERIFIED | Navigation + Toast context values useMemo (callbacks already stable). Early from batch 11. |
-| PERF-12 | MEDIUM | 11 | FIXED-PARTIAL | Hero img: loading=lazy, decoding=async, width/height (768×1376) — CLS-safe. Remainder: 532 KB hero recompress/WebP + 128 px logo variant (asset change, owner taste call) — batch 11. |
+| PERF-12 |MEDIUM|11| FIXED-VERIFIED | Hero splash-athlete.jpg 532,382B -> splash-athlete.webp q85 31,168B (-94%, 768x1376, PSNR 42.1dB); logo 72,491B -> ascend-logo-128.webp 6,882B lossless (+png 10,288B); picture WebP-first with original fallback. Visual device check owed. |
 | PERF-7 | MEDIUM | 11 | FIXED-VERIFIED | Onboarding/HistoryFork/MergeChoiceModal dynamic (shell fallback); qrcode dynamic import in generateProgramQRCode (absent from initial chunks); AuthModal dynamic in BackupNudge. Early from batch 11. |
 | PERF-8 | MEDIUM | 11 | FIXED-VERIFIED | FormCoachModal dynamic in ActiveWorkoutScreen (matches HomePage); PoseLandmarker absent from initial chunks. Early from batch 11. |
 | PERF-9 | MEDIUM | 11 | FIXED-VERIFIED | MediaPipe assets cache-first in SW static cache. Early from batch 11. |
 | REL-10 | MEDIUM | 11 | FIXED-VERIFIED | Dispatch bounded concurrency 10, per-send 10s timeout, total failure returns 502 (QStash retries/alerts), maxDuration 30. Health endpoint/dead-man switch + schedule verify remain owner ops. Early from batch 11. |
-| REL-11 | MEDIUM | 11 | OPEN | |
-| REL-12 | MEDIUM | 11 | OPEN | |
+| REL-11 |MEDIUM|11| FIXED-VERIFIED | All restore paths restoreBackupSideData (Settings/DataVault/Onboarding); overwrite ConfirmationModal with backup date+counts+undo wording en+hi; single MAX_BACKUP_IMPORT_BYTES pinned; photo-persist failure flag surfaced, removeProgressPhoto boolean + honest toast. tests/batch11b-server.test.ts. |
+| REL-12 |MEDIUM|11| FIXED-VERIFIED | Verified bundled shell intact: capacitor webDir=out, no server.url (Batch 2b). |
 | REL-6 | MEDIUM | 11 | FIXED-VERIFIED | req.signal passed into all 5 AI provider chains (abandonment stops spend); apiFetch default 30s timeout combined with caller signal. Early from batch 11. |
 | REL-7 | MEDIUM | 11 | FIXED-VERIFIED | Stage budget caps 45%/80%/100% of deadline + 429/5xx skips rest of provider models, both chains. Circuit breaker not added (budget caps bound worst case). Early from batch 11. |
 | REL-8 | MEDIUM | 11 | FIXED-VERIFIED | No skipWaiting on install; banner posts SKIP_WAITING + reload on controllerchange; hourly/visibility update checks; chunk-load-error one-guarded-reload. Early from batch 11. |
-| REL-9 | MEDIUM | 11 | OPEN | |
-| SEC-2 | MEDIUM | 11 | OPEN | |
-| SEC-3 | MEDIUM | 11 | OPEN | |
+| REL-9 |MEDIUM|11| FIXED-NEEDS-DEPLOY | Exact-host permanent redirect ascend-ten-lovat -> canonical in next.config.js (previews untouched); auth redirectTo origin kept deliberately. Owner: Vercel domain attach + curl 308 verify; Supabase allowlist entries docs/RELEASE.md §6. |
+| SEC-2 |MEDIUM|11| FIXED-VERIFIED | check:sinks script (exit 0) + vitest sink pin over all src (dangerouslySetInnerHTML/eval/new Function/.innerHTML=). Nonce CSP still deferred per next.config rationale; localStorage session residual documented. |
+| SEC-3 |MEDIUM|11| FIXED-VERIFIED | assertAiDailyBudget per provider stage attempt (6 loops, outside try) — cap counts provider calls, mid-chain trip bills no further stage; cap alert structured log throttled 1/hr (Sentry needs consent header, unavailable at provider layer). Scan/parse-meal degrade to offline estimates on cap. Tests batch11b-server. |
 | SEC-4 | MEDIUM | 11 | FIXED-VERIFIED | No remote code in native shell: server.url removed, webDir=out, no allowNavigation (OAuth via system browser). |
-| SEC-5 | MEDIUM | 11 | OPEN | |
-| SEC-6 | MEDIUM | 11 | OPEN | |
+| SEC-5 |MEDIUM|11| FIXED-VERIFIED | Feedback: per-IP failClosed + global 200/day failClosed; limiter down -> 503. Tests batch11b-server. |
+| SEC-6 |MEDIUM|11| FIXED-VERIFIED | Generic message + stable code in scan-meal/coach/parse-meal/parse-voice/dispatch/preferences/subscribe/delete-account; redacted detail server logs only. Source pin: no route returns raw/redacted internal message. |
 | UX-10 | MEDIUM | 11 | FIXED-NEEDS-DEVICE | useKeyboardScrollIntoView inherited via useModalA11y by every modal/sheet |
 | UX-11 | MEDIUM | 11 | FIXED-VERIFIED | --info per-theme tokens (6.70/5.88 light, 8.30/10.27 dark), tailwind wired |
 | UX-3 | MEDIUM | 11 | FIXED-VERIFIED | black labels on emerald/sky/WhatsApp/sage (5.35-8.28:1); --danger-on token both themes |
 | UX-4 | MEDIUM | 11 | FIXED-VERIFIED | Chip min-h-44, btn-ghost/danger 44, btn-circle 44, heatmap filter chips 44 |
-| UX-5 | MEDIUM | 11 | OPEN | confirmed sites fixed (Hydration checkboxes label+44px row, Barcode macros, Creatine, DataVault file inputs, FriendChallenges); 65-site sweep remainder for Batch 11 |
+| UX-5 |MEDIUM|11| FIXED-VERIFIED | All input/select/textarea in src labelled (scan 47 unlabelled -> 0 real; aria-label from visible key or id+htmlFor; checkbox/radio rows 44px). Pin tests/batch11b-ux-labels-text.test.ts scans all src, zero exclusions. TalkBack device pass owed. |
 | UX-6 | MEDIUM | 11 | FIXED-VERIFIED | WorkoutDetailsView tokenized (hero-on-photo hexes kept), strings i18n en+hi |
 | UX-7 | MEDIUM | 11 | FIXED-VERIFIED | Train history empty states i18n en+hi |
-| UX-8 | MEDIUM | 11 | OPEN | 10px eliminated (86 sites -> text-2xs 11px, grep 0); 1058 text-2xs promotion audit remains Batch 11 |
+| UX-8 |MEDIUM|11| FIXED-VERIFIED | Content-vs-meta audit: 524+83+15+9 sites promoted 11px->12px text-xs; ~464 kept 11px meta/badges/eyebrows/dense; 9px sites floored to 11px; zero arbitrary sub-12px sizes in src. Visual density sweep 320-390px owed. |
 | UX-9 | MEDIUM | 11 | FIXED-VERIFIED | heatmap cells min-h-44, future-day opacity /60, month arrows 44px |
 | AND-14 | LOW | 12 | OPEN | |
 | AND-15 | LOW | 12 | OPEN | |

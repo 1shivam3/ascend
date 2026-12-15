@@ -2,8 +2,8 @@ import { fetchWithTimeout, SUPABASE_SERVER_TIMEOUT_MS } from '@/lib/supabase/fet
 import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { checkRateLimit } from '@/lib/rate-limit';
-import { rateLimitResponse, redactSecrets, readTextBodyWithLimit, RequestBodyTooLargeError } from '@/lib/server-security';
+import { checkGlobalRateLimit, checkRateLimit, RateLimitUnavailableError } from '@/lib/rate-limit';
+import { rateLimitResponse, rateLimitUnavailableResponse, redactSecrets, readTextBodyWithLimit, RequestBodyTooLargeError } from '@/lib/server-security';
 import { sanitizeFeedbackSubmission } from '@/lib/feedback-sanitize';
 
 export const runtime = 'nodejs';
@@ -81,15 +81,39 @@ export async function POST(req: Request) {
     rawBody = '';
   }
 
-  // 1. Rate limiting: 10 feedback requests per 10 minutes per IP
-  const rateLimit = await checkRateLimit(req, {
-    windowMs: 10 * 60 * 1000,
-    maxRequests: 10,
-    keyPrefix: 'user-feedback',
-  });
-
-  if (!rateLimit.success) {
-    return rateLimitResponse(rateLimit.resetMs);
+  // 1. Rate limiting: 10 feedback requests per 10 minutes per IP,
+  // plus a fleet-wide 200/day cap (SEC-5, Batch 11b). This route is
+  // an unauthenticated relay into the owner's inbox via Resend; the
+  // per-IP limit alone lets a distributed caller flood the inbox and
+  // burn the Resend quota. Both checks fail closed: if the
+  // distributed limiter is down/unconfigured we answer 503 rather
+  // than degrade to per-instance counting that multiplies the caps
+  // by instance count. (The anon-key DB fallback below is a separate
+  // delivery contract and is unchanged.)
+  try {
+    const rateLimit = await checkRateLimit(req, {
+      windowMs: 10 * 60 * 1000,
+      maxRequests: 10,
+      keyPrefix: 'user-feedback',
+      failClosed: true,
+    });
+    if (!rateLimit.success) {
+      return rateLimitResponse(rateLimit.resetMs);
+    }
+    const globalCap = await checkGlobalRateLimit({
+      windowMs: 24 * 60 * 60 * 1000,
+      maxRequests: 200,
+      keyPrefix: 'user-feedback-global',
+      failClosed: true,
+    });
+    if (!globalCap.success) {
+      return rateLimitResponse(globalCap.resetMs);
+    }
+  } catch (err) {
+    if (err instanceof RateLimitUnavailableError) {
+      return rateLimitUnavailableResponse();
+    }
+    throw err;
   }
 
   try {

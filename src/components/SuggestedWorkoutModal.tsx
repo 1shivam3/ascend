@@ -669,7 +669,7 @@ export default function SuggestedWorkoutModal({
               <h2 className="text-base font-bold text-text-primary leading-tight font-sans">
                 {t('sg.title')}
               </h2>
-              <p className="text-2xs text-text-secondary">
+              <p className="text-xs text-text-secondary">
                 {t('sg.subtitle')}
               </p>
             </div>
@@ -764,7 +764,7 @@ export default function SuggestedWorkoutModal({
                 <span className="text-label font-bold text-text-muted">
                   {t('sg.trainToday')}
                 </span>
-                <span className="text-2xs text-accent-text font-bold font-mono">
+                <span className="text-xs text-accent-text font-bold font-mono">
                   {t('sg.selected', { count: selectedBodyParts.length })}
                 </span>
               </div>
@@ -782,7 +782,7 @@ export default function SuggestedWorkoutModal({
                     key={preset.labelKey}
                     type="button"
                     onClick={() => setSelectedBodyParts(preset.parts)}
-                    className="px-2.5 py-1 rounded-lg bg-bg-secondary hover:bg-accent/15 hover:text-accent-text border border-border/80 text-text-secondary text-2xs font-semibold active:scale-95 transition-all cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-bg-secondary hover:bg-accent/15 hover:text-accent-text border border-border/80 text-text-secondary text-xs font-semibold active:scale-95 transition-all cursor-pointer"
                   >
                     {t(preset.labelKey)}
                   </button>
@@ -813,7 +813,7 @@ export default function SuggestedWorkoutModal({
                         <span className={`text-xs block font-bold leading-tight ${isSelected ? 'text-accent-text' : 'text-text-primary'}`}>
                           {t(bp.labelKey)}
                         </span>
-                        <span className="text-2xs text-text-muted block leading-tight mt-0.5">
+                        <span className="text-xs text-text-muted block leading-tight mt-0.5">
                           {t(bp.descKey)}
                         </span>
                       </div>
@@ -853,7 +853,7 @@ export default function SuggestedWorkoutModal({
                       <span className={`text-xs font-bold block ${isSelected ? 'text-accent-text' : 'text-text-primary'}`}>
                         {s.name}
                       </span>
-                      <span className="text-2xs text-text-muted line-clamp-2 mt-0.5">
+                      <span className="text-xs text-text-muted line-clamp-2 mt-0.5">
                         {s.description}
                       </span>
                     </button>
@@ -894,7 +894,7 @@ export default function SuggestedWorkoutModal({
                     <span className="text-xs font-bold text-text-primary block">
                       {t('sg.genWeekly')}
                     </span>
-                    <span className="text-2xs text-text-secondary block mt-0.5">
+                    <span className="text-xs text-text-secondary block mt-0.5">
                       {t('sg.genWeeklySub', { name: currentSplit.name })}
                     </span>
                   </div>
@@ -931,7 +931,7 @@ export default function SuggestedWorkoutModal({
                     }`}
                   >
                     <span className="text-xs font-bold block">{t(int.labelKey)}</span>
-                    <span className="text-[0.5625rem] text-text-muted font-mono block mt-0.5 leading-tight">
+                    <span className="text-xs text-text-muted font-mono block mt-0.5 leading-tight">
                       {t(int.tagKey)}
                     </span>
                   </button>
@@ -962,7 +962,7 @@ export default function SuggestedWorkoutModal({
                 <button
                   type="button"
                   onClick={() => setShowAddDrawer(!showAddDrawer)}
-                  className="btn-secondary py-1 px-2.5 text-2xs font-semibold flex items-center gap-1 border-accent/40 text-accent-text hover:bg-accent/10 shrink-0"
+                  className="btn-secondary py-1 px-2.5 text-xs font-semibold flex items-center gap-1 border-accent/40 text-accent-text hover:bg-accent/10 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{t('sg.addExercise')}</span>
@@ -978,6 +978,7 @@ export default function SuggestedWorkoutModal({
                   <input
                     type="text"
                     placeholder={t('sg.searchPlaceholder')}
+                    aria-label={t('sg.searchPlaceholder')}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full pl-8 pr-3 py-1.5 text-xs bg-bg-card border border-border rounded-lg text-text-primary outline-none focus:border-accent font-sans"
@@ -991,14 +992,14 @@ export default function SuggestedWorkoutModal({
                       key={name}
                       type="button"
                       onClick={() => handleQuickAddExercise(name)}
-                      className="px-2 py-1 rounded-lg bg-bg-card border border-border hover:border-accent text-2xs font-medium text-text-primary flex items-center gap-1 active:scale-95 transition-all"
+                      className="px-2 py-1 rounded-lg bg-bg-card border border-border hover:border-accent text-xs font-medium text-text-primary flex items-center gap-1 active:scale-95 transition-all"
                     >
                       <Plus className="w-2.5 h-2.5 text-accent" />
                       <span>{name}</span>
                     </button>
                   ))}
                   {filteredAvailableExercises.length === 0 && (
-                    <p className="text-2xs text-text-muted py-2 w-full text-center">
+                    <p className="text-xs text-text-muted py-2 w-full text-center">
                       {t('sg.noMatching')}
                     </p>
                   )}
@@ -1067,7 +1068,7 @@ export default function SuggestedWorkoutModal({
                   {/* Steppers for Sets & Reps */}
                   <div className="flex items-center gap-1.5 flex-wrap font-mono text-xs pl-7">
                     <div className="flex items-center gap-1 bg-bg-card px-1.5 py-0.5 rounded-lg border border-border">
-                      <span className="text-text-muted text-2xs pl-1">{t('sg.sets')}</span>
+                      <span className="text-text-muted text-xs pl-1">{t('sg.sets')}</span>
                       <button
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetSets', Math.max(1, ex.targetSets - 1))}
@@ -1088,7 +1089,7 @@ export default function SuggestedWorkoutModal({
                     </div>
 
                     <div className="flex items-center gap-1 bg-bg-card px-1.5 py-0.5 rounded-lg border border-border">
-                      <span className="text-text-muted text-2xs pl-1">{t('sg.reps')}</span>
+                      <span className="text-text-muted text-xs pl-1">{t('sg.reps')}</span>
                       <button
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetReps', Math.max(1, ex.targetReps - 1))}

@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { useStore, getLastImportNormalizedCount, getLastImportSkippedCount } from '@/lib/store';
+import { useStore, getLastImportNormalizedCount, getLastImportSkippedCount, getLastImportPhotosPersistFailed } from '@/lib/store';
 import { localizedUserMessage } from '@/lib/user-error';
 import { useToast } from '@/components/ui/Toast';
-import { ensureDeleteWillPersist } from '@/lib/delete-persist-guard';
+import { ensureDeleteWillPersist, ensureImportWillPersist } from '@/lib/delete-persist-guard';
 import { resolveWorkoutMode } from '@/lib/workout-mode';
 import {
   ChevronLeft,
@@ -29,7 +29,7 @@ import {
   ChevronDown,
   MessageCircle,
 } from 'lucide-react';
-import { exportFullBackupJSON, restoreBackupSideData } from '@/lib/storage';
+import { exportFullBackupJSON, restoreBackupSideData, summarizeBackupForRestore, MAX_BACKUP_IMPORT_BYTES, backupExceedsImportCap, type BackupRestoreSummary } from '@/lib/storage';
 import { recordBackupExported } from '@/lib/backup-nudge';
 import { buildCombinedCsvExport } from '@/lib/csv-export';
 import { getLocalTodayStr } from '@/lib/formatters';
@@ -91,6 +91,9 @@ const SYNC_COLLECTION_LABEL_KEYS: Record<SyncQuarantineCollection, StringKey> = 
   meals: 'settings.syncCollectionMeals',
   planned_workouts: 'settings.syncCollectionPlans',
   personal_records: 'settings.syncCollectionPrs',
+  profiles: 'settings.syncCollectionProfile',
+  coach_blocks: 'settings.syncCollectionCoachBlocks',
+  user_state: 'settings.syncCollectionUserState',
 };
 
 /**
@@ -171,6 +174,11 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
   // lives in Data & Account beside the actions that can erase data.
   const [archivedSummary] = useState(() => readArchivedHistory());
   const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
+  // REL-11: parsed backup file awaiting overwrite confirmation.
+  const [pendingFileRestore, setPendingFileRestore] = useState<{
+    parsed: any;
+    summary: BackupRestoreSummary;
+  } | null>(null);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [isReminderCenterOpen, setIsReminderCenterOpen] = useState(false);
 
@@ -429,6 +437,9 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
       }
       recordBackupExported(); // Task 2.4: last-backup tracking
       toast.success(t('settings.backupSavedMsg'), t('settings.backupSavedTitle'));
+      if (backupExceedsImportCap(jsonStr)) {
+        toast.info(t('vault.exportTooLargeMsg'), t('vault.exportTooLargeTitle'));
+      }
     } catch {
       toast.error(t('settings.exportErrorMsg'), t('settings.exportErrorTitle'));
     }
@@ -469,7 +480,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
     // F12 (audit): pre-read cap — the backup parser only caps at 50 MB
     // AFTER the read, so an uncapped file was fully buffered first.
     // Reuses the vault's existing too-large copy (no new strings).
-    if (file.size > 20 * 1024 * 1024) {
+    if (file.size > MAX_BACKUP_IMPORT_BYTES) {
       toast.error(t('vault.tooLargeMsg'), t('vault.tooLargeTitle'));
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
@@ -479,32 +490,8 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
       try {
         const content = event.target?.result as string;
         const parsed = JSON.parse(content);
-        const success = importAllData(parsed);
-        // Re-audit DI-R4: single-path restore. Store fields go ONLY
-        // through importAllData above (validated, archive-first, and
-        // R1-stamped so sync's newest-wins keeps the restore). The old
-        // second call rewrote the ascend_store blob from the raw
-        // payload, silently discarding those stamps — on the next
-        // reload the unstamped blob won and sync could undo restored
-        // rows. The two payload parts that live outside the store
-        // (custom barcodes, progress photos) go to their own keys via
-        // the shared helper, mirroring restoreArchivedHistory.
-        if (success) {
-          restoreBackupSideData(parsed);
-        }
-        if (success) {
-          // Gauntlet DI-07: report any dates the import had to fix.
-          const fixedDates = getLastImportNormalizedCount();
-          const skippedRows = getLastImportSkippedCount();
-          toast.success(
-            t('settings.restoredMsg') +
-              (fixedDates > 0 ? ` ${t('vault.datesFixed', { count: fixedDates })}` : '') +
-              (skippedRows > 0 ? ` ${t('vault.rowsSkipped', { count: skippedRows })}` : ''),
-            t('settings.restoredTitle'),
-          );
-        } else {
-          toast.error(t('settings.invalidBackupMsg'), t('settings.restoreFailedTitle'));
-        }
+        // REL-11: confirm the overwrite before replacing anything.
+        setPendingFileRestore({ parsed, summary: summarizeBackupForRestore(parsed) });
       } catch {
         toast.error(t('settings.parseFailedMsg'), t('settings.parseFailedTitle'));
       } finally {
@@ -512,6 +499,50 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
       }
     };
     reader.readAsText(file);
+  };
+
+  // REL-11: the confirmed file restore (overwrite dialog accepted).
+  const handleConfirmFileRestore = async () => {
+    if (!pendingFileRestore) return;
+    const { parsed } = pendingFileRestore;
+    setPendingFileRestore(null);
+    try {
+      // FUNC-74: follower-tab restore must take over first.
+      if (!(await ensureImportWillPersist())) {
+        toast.error(t('vault.importNotSavedMsg'), t('vault.importNotSavedTitle'));
+        return;
+      }
+      const success = importAllData(parsed);
+      // Re-audit DI-R4: single-path restore. Store fields go ONLY
+      // through importAllData above (validated, archive-first, and
+      // R1-stamped so sync's newest-wins keeps the restore). The old
+      // second call rewrote the ascend_store blob from the raw
+      // payload, silently discarding those stamps — on the next
+      // reload the unstamped blob won and sync could undo restored
+      // rows. The two payload parts that live outside the store
+      // (custom barcodes, progress photos) go to their own keys via
+      // the shared helper, mirroring restoreArchivedHistory. That
+      // write is the authoritative photos-persist check here.
+      if (success && !restoreBackupSideData(parsed)) {
+        toast.error(t('vault.sideRestoreMsg'), t('vault.sideRestoreTitle'));
+        return;
+      }
+      if (success) {
+        // Gauntlet DI-07: report any dates the import had to fix.
+        const fixedDates = getLastImportNormalizedCount();
+        const skippedRows = getLastImportSkippedCount();
+        toast.success(
+          t('settings.restoredMsg') +
+            (fixedDates > 0 ? ` ${t('vault.datesFixed', { count: fixedDates })}` : '') +
+            (skippedRows > 0 ? ` ${t('vault.rowsSkipped', { count: skippedRows })}` : ''),
+          t('settings.restoredTitle'),
+        );
+      } else {
+        toast.error(t('settings.invalidBackupMsg'), t('settings.restoreFailedTitle'));
+      }
+    } catch {
+      toast.error(t('settings.parseFailedMsg'), t('settings.parseFailedTitle'));
+    }
   };
 
   // FND-05: Log Out, moved here from ProfileView — same behavior
@@ -561,7 +592,10 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
   const handleConfirmRestoreArchived = () => {
     setShowRestoreConfirm(false);
     const ok = restoreArchivedHistory();
-    if (ok) {
+    if (ok && getLastImportPhotosPersistFailed()) {
+      // REL-11: main data restored, photos/barcodes did not persist.
+      toast.error(t('vault.sideRestoreMsg'), t('vault.sideRestoreTitle'));
+    } else if (ok) {
       toast.success(t('settings.restoredMsg'), t('settings.restoredTitle'));
     } else {
       toast.error(t('settings.invalidBackupMsg'), t('settings.restoreFailedTitle'));
@@ -588,8 +622,9 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
     }
   };
 
+  // AND-11: .page owns safe-area padding (see ProfileView).
   return (
-    <div className="page animate-fade-in space-y-5 pb-24 max-w-md mx-auto px-5 pt-3">
+    <div className="page animate-fade-in space-y-5 page-bottom-safe max-w-md mx-auto px-5">
 
       {/* ── Top Header ────────────────────────────────────────────────────── */}
       <header className="flex items-center justify-between pt-1">
@@ -617,7 +652,11 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
           Live-fix L9: on desktop the row now wraps instead of clipping
           buttons off the right edge; on mobile it still scrolls, with a
           fade mask so the cut-off end reads as scrollable, not broken. */}
-      <div className="sticky top-14 z-20 bg-bg-primary/95 backdrop-blur py-2 -mx-1 px-1 flex gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible max-sm:[mask-image:linear-gradient(to_right,black_88%,transparent)]">
+      <div
+        // AND-11: stick below the (inset-grown) You-tab header.
+        style={{ top: 'calc(3.5rem + env(safe-area-inset-top, 0px))' }}
+        className="sticky top-14 z-20 bg-bg-primary/95 backdrop-blur py-2 -mx-1 px-1 flex gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible max-sm:[mask-image:linear-gradient(to_right,black_88%,transparent)]"
+      >
         {(
           [
             { labelKey: 'settings.accountSecurity', ref: accountSectionRef },
@@ -644,7 +683,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
         <span className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted px-1">
           {t('settings.accountSecurity')}
         </span>
-        <p className="text-2xs text-text-muted px-1 -mt-1">{t('settings.accountHint')}</p>
+        <p className="text-xs text-text-muted px-1 -mt-1">{t('settings.accountHint')}</p>
         <div className="card p-4 sm:p-5 bg-bg-card border border-border rounded-2xl shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <div className="space-y-0.5">
@@ -699,7 +738,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
           <div className="rounded-xl border border-border bg-bg-secondary p-3 space-y-1">
             <p className="text-xs font-semibold text-text-primary">{t('settings.syncQuarantineTitle')}</p>
             {quarantined.map((q) => (
-              <p key={`${q.collection}:${q.rowId}`} className="text-2xs text-text-muted">
+              <p key={`${q.collection}:${q.rowId}`} className="text-xs text-text-muted">
                 {t('settings.syncQuarantineItem', {
                   collection: t(SYNC_COLLECTION_LABEL_KEYS[q.collection] ?? 'settings.syncCollectionPrs'),
                   reason: t(SYNC_REASON_LABEL_KEYS[q.errorClass] ?? 'settings.syncReasonUnknown'),
@@ -735,7 +774,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
           ) : (
             <p className="text-xs text-text-primary">{t('settings.guestMethodNote')}</p>
           )}
-          <p className="text-2xs text-text-muted leading-relaxed">{t('settings.supportedMethods')}</p>
+          <p className="text-xs text-text-muted leading-relaxed">{t('settings.supportedMethods')}</p>
           {!user && (
             <button
               type="button"
@@ -753,7 +792,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
         <span className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted px-1">
           {t('settings.appearancePersonalization')}
         </span>
-        <p className="text-2xs text-text-muted px-1 -mt-1">{t('settings.appearanceHint')}</p>
+        <p className="text-xs text-text-muted px-1 -mt-1">{t('settings.appearanceHint')}</p>
         <div className="card p-4 sm:p-5 bg-bg-card border border-border rounded-2xl shadow-xs space-y-4">
           {/* Appearance / Theme */}
           <div className="space-y-2">
@@ -816,7 +855,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                   : t('settings.textNormal')}
               </span>
             </div>
-            <p className="text-2xs text-text-muted leading-relaxed">
+            <p className="text-xs text-text-muted leading-relaxed">
               {t('settings.textSizeHint')}
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -864,7 +903,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
           {/* Information density — one key for the whole app */}
           <div className="space-y-2 pt-3 border-t border-border/60">
             <span className="text-xs font-semibold text-text-secondary font-sans">{t('settings.density')}</span>
-            <p className="text-2xs text-text-muted leading-relaxed">{t('settings.densityHint')}</p>
+            <p className="text-xs text-text-muted leading-relaxed">{t('settings.densityHint')}</p>
             <SegmentedControl
               ariaLabel={t('settings.density')}
               value={uiPreferences.density}
@@ -885,7 +924,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
             >
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('customize.today')}</p>
-                <p className="text-2xs text-text-muted">{t('settings.customizeTodayHint')}</p>
+                <p className="text-xs text-text-muted">{t('settings.customizeTodayHint')}</p>
               </div>
               <ChevronRight className="w-4 h-4 text-text-muted" />
             </button>
@@ -899,7 +938,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
         <span className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted px-1">
           {t('settings.trainingPreferences')}
         </span>
-        <p className="text-2xs text-text-muted px-1 -mt-1">{t('settings.trainingHint')}</p>
+        <p className="text-xs text-text-muted px-1 -mt-1">{t('settings.trainingHint')}</p>
         <div className="card p-4 sm:p-5 bg-bg-card border border-border rounded-2xl shadow-xs space-y-4">
           {/* Weekly workout target */}
           <div className="space-y-2">
@@ -913,7 +952,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                   : t('settings.targetDays', { days: uiPreferences.weeklyTargetDays })}
               </span>
             </div>
-            <p className="text-2xs text-text-muted leading-relaxed">
+            <p className="text-xs text-text-muted leading-relaxed">
               {t('settings.weeklyTargetHint')}
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -955,7 +994,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                 </div>
                 <div>
                   <p className="text-xs font-bold text-text-primary">{t('settings.weeklySchedule')}</p>
-                  <p className="text-2xs text-text-muted">{t('settings.weeklyScheduleHint')}</p>
+                  <p className="text-xs text-text-muted">{t('settings.weeklyScheduleHint')}</p>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -994,7 +1033,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
           <div className="space-y-2 pt-1">
             <div>
               <span className="text-xs font-bold text-text-primary block">{t('settings.language')}</span>
-              <span className="text-2xs text-text-muted block mt-0.5">
+              <span className="text-xs text-text-muted block mt-0.5">
                 {t('settings.languageHint')}
               </span>
             </div>
@@ -1039,7 +1078,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                 </button>
               ))}
             </div>
-            <p className="text-2xs text-text-muted">
+            <p className="text-xs text-text-muted">
               {t('workout.viewIndependentHint')}
             </p>
           </div>
@@ -1059,7 +1098,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                 </div>
                 <div>
                   <p className="text-xs font-bold text-text-primary">{t('home.notificationSettings')}</p>
-                  <p className="text-2xs text-text-muted">{t('home.notifications')}</p>
+                  <p className="text-xs text-text-muted">{t('home.notifications')}</p>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -1070,7 +1109,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-border/60">
             <div>
               <p className="text-xs font-bold text-text-primary">{t('settings.gamification')}</p>
-              <p className="text-2xs text-text-muted leading-relaxed">{t('settings.gamificationHint')}</p>
+              <p className="text-xs text-text-muted leading-relaxed">{t('settings.gamificationHint')}</p>
             </div>
             <Switch
               ariaLabel={t('settings.toggleGamification')}
@@ -1083,7 +1122,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-border/60">
             <div>
               <p className="text-xs font-bold text-text-primary">{t('settings.coach')}</p>
-              <p className="text-2xs text-text-muted leading-relaxed">{t('settings.coachHint')}</p>
+              <p className="text-xs text-text-muted leading-relaxed">{t('settings.coachHint')}</p>
             </div>
             <Switch
               ariaLabel={t('settings.toggleCoach')}
@@ -1096,7 +1135,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-border/60">
             <div>
               <p className="text-xs font-bold text-text-primary">{t('settings.habitMatrix')}</p>
-              <p className="text-2xs text-text-muted leading-relaxed">{t('settings.habitMatrixHint')}</p>
+              <p className="text-xs text-text-muted leading-relaxed">{t('settings.habitMatrixHint')}</p>
             </div>
             <Switch
               ariaLabel={t('settings.toggleHabitMatrix')}
@@ -1110,7 +1149,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               and does not change this default. */}
           <div className="space-y-2 pt-3 border-t border-border/60">
             <span className="text-xs font-semibold text-text-secondary font-sans">{t('settings.defaultMatrixView')}</span>
-            <p className="text-2xs text-text-muted leading-relaxed">{t('settings.defaultMatrixViewHint')}</p>
+            <p className="text-xs text-text-muted leading-relaxed">{t('settings.defaultMatrixViewHint')}</p>
             <SegmentedControl
               ariaLabel={t('settings.defaultMatrixView')}
               value={uiPreferences.defaultMatrixView ?? 'weekly'}
@@ -1126,7 +1165,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-border/60">
             <div>
               <p className="text-xs font-bold text-text-primary">{t('progress.muscleVolume')}</p>
-              <p className="text-2xs text-text-muted leading-relaxed">{t('settings.muscleVolumeHint')}</p>
+              <p className="text-xs text-text-muted leading-relaxed">{t('settings.muscleVolumeHint')}</p>
             </div>
             <Switch
               ariaLabel={t('settings.toggleMuscleVolume')}
@@ -1143,7 +1182,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
         <span className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted px-1">
           {t('settings.dataPrivacyLegal')}
         </span>
-        <p className="text-2xs text-text-muted px-1 -mt-1">{t('settings.backupLegalHint')}</p>
+        <p className="text-xs text-text-muted px-1 -mt-1">{t('settings.backupLegalHint')}</p>
         <div className="card p-2 sm:p-3 bg-bg-card border border-border rounded-2xl shadow-xs divide-y divide-border/60">
           {/* Export JSON */}
           <button
@@ -1157,7 +1196,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('settings.exportJson')}</p>
-                <p className="text-2xs text-text-muted">{t('settings.exportJsonHint')}</p>
+                <p className="text-xs text-text-muted">{t('settings.exportJsonHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -1175,7 +1214,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('settings.exportCsv')}</p>
-                <p className="text-2xs text-text-muted">{t('settings.exportCsvHint')}</p>
+                <p className="text-xs text-text-muted">{t('settings.exportCsvHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -1194,7 +1233,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('settings.importBackup')}</p>
-                <p className="text-2xs text-text-muted">{t('settings.importBackupHint')}</p>
+                <p className="text-xs text-text-muted">{t('settings.importBackupHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -1205,6 +1244,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
             accept=".json"
             onChange={handleRestoreFile}
             className="hidden"
+            aria-label={t('settings.importBackup')}
             aria-hidden="true"
             tabIndex={-1}
           />
@@ -1222,7 +1262,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('settings.privacyPolicy')}</p>
-                <p className="text-2xs text-text-muted">{t('settings.privacyPolicyHint')}</p>
+                <p className="text-xs text-text-muted">{t('settings.privacyPolicyHint')}</p>
               </div>
             </div>
             <ExternalLink className="w-4 h-4 text-text-muted" />
@@ -1241,7 +1281,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('settings.terms')}</p>
-                <p className="text-2xs text-text-muted">{t('settings.termsHint')}</p>
+                <p className="text-xs text-text-muted">{t('settings.termsHint')}</p>
               </div>
             </div>
             <ExternalLink className="w-4 h-4 text-text-muted" />
@@ -1260,7 +1300,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('settings.disclaimer')}</p>
-                <p className="text-2xs text-text-muted">{t('settings.disclaimerHint')}</p>
+                <p className="text-xs text-text-muted">{t('settings.disclaimerHint')}</p>
               </div>
             </div>
             <ExternalLink className="w-4 h-4 text-text-muted" />
@@ -1279,7 +1319,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('settings.deleteDataWeb')}</p>
-                <p className="text-2xs text-text-muted">{t('settings.deleteDataWebHint')}</p>
+                <p className="text-xs text-text-muted">{t('settings.deleteDataWebHint')}</p>
               </div>
             </div>
             <ExternalLink className="w-4 h-4 text-text-muted" />
@@ -1292,7 +1332,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
           <div className="w-full p-3 flex items-center justify-between">
             <div className="space-y-0.5 pr-2">
               <p className="text-xs font-bold text-text-primary">{t('settings.diagnostics')}</p>
-              <p className="text-2xs text-text-muted">{t('settings.diagnosticsHint')}</p>
+              <p className="text-xs text-text-muted">{t('settings.diagnosticsHint')}</p>
             </div>
             <button
               type="button"
@@ -1331,7 +1371,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
         <span className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted px-1">
           {t('settings.dataAccount')}
         </span>
-        <p className="text-2xs text-text-muted px-1 -mt-1">{t('settings.dataAccountHint')}</p>
+        <p className="text-xs text-text-muted px-1 -mt-1">{t('settings.dataAccountHint')}</p>
         <div className="card p-2 sm:p-3 bg-bg-card border border-border rounded-2xl shadow-xs divide-y divide-border/60">
           {/* Log Out (moved from ProfileView) */}
           <button
@@ -1345,7 +1385,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('profile.logOut')}</p>
-                <p className="text-2xs text-text-muted">{user ? t('profile.logoutMsgUser') : t('profile.logoutMsgGuest')}</p>
+                <p className="text-xs text-text-muted">{user ? t('profile.logoutMsgUser') : t('profile.logoutMsgGuest')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -1363,7 +1403,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('profile.logOutClear')}</p>
-                <p className="text-2xs text-text-muted">{t('profile.logoutClearMsg')}</p>
+                <p className="text-xs text-text-muted">{t('profile.logoutClearMsg')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -1381,7 +1421,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-accent-text">{t('settings.deleteAccount')}</p>
-                <p className="text-2xs text-text-muted">{t('settings.deleteAccountHint')}</p>
+                <p className="text-xs text-text-muted">{t('settings.deleteAccountHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-accent" />
@@ -1399,10 +1439,10 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-rose-400">{t('vault.deleteReset')}</p>
-                <p className="text-2xs text-text-muted">{t('vault.safeguardBody')}</p>
+                <p className="text-xs text-text-muted">{t('vault.safeguardBody')}</p>
                 {/* Gauntlet UX-19: distinguish this permanent purge from
                     Start fresh (which archives) right at the entry. */}
-                <p className="text-2xs text-text-muted">{t('vault.deleteResetHint')}</p>
+                <p className="text-xs text-text-muted">{t('vault.deleteResetHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-rose-400" />
@@ -1421,7 +1461,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                 </div>
                 <div>
                   <p className="text-xs font-bold text-text-primary">{t('settings.restoreArchived')}</p>
-                  <p className="text-2xs text-text-muted">
+                  <p className="text-xs text-text-muted">
                     {t('settings.restoreArchivedHint', {
                       date: archivedSummary.archivedAt ? archivedSummary.archivedAt.slice(0, 10) : '',
                       sessions: archivedSummary.counts.sessions,
@@ -1446,7 +1486,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
         <span className="text-2xs font-mono font-bold uppercase tracking-wider text-text-muted px-1">
           {t('settings.faqTitle')}
         </span>
-        <p className="text-2xs text-text-muted px-1 -mt-1">{t('settings.faqHint')}</p>
+        <p className="text-xs text-text-muted px-1 -mt-1">{t('settings.faqHint')}</p>
         <div className="card p-2 sm:p-3 bg-bg-card border border-border rounded-2xl shadow-xs divide-y divide-border/60">
           {FAQ_ITEMS.map((item, i) => {
             const open = openFaqIndex === i;
@@ -1465,7 +1505,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                 </button>
                 {open && (
                   <div className="pt-2">
-                    <p className="text-2xs text-text-muted leading-relaxed">
+                    <p className="text-xs text-text-muted leading-relaxed">
                       {item.q === 'settings.faqQ5'
                         ? t(dataLocationMessageKey(getDataLocationStatus(isPermanentAccount(user))))
                         : t(item.a)}
@@ -1473,7 +1513,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                     {item.link && (
                       <a
                         href={item.link.href}
-                        className="inline-block mt-1.5 text-2xs font-bold text-accent-text underline"
+                        className="inline-block mt-1.5 text-xs font-bold text-accent-text underline"
                       >
                         {t(item.link.label)}
                       </a>
@@ -1497,7 +1537,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               </div>
               <div>
                 <p className="text-xs font-bold text-text-primary">{t('profile.feedback')}</p>
-                <p className="text-2xs text-text-muted">{t('profile.feedbackHint')}</p>
+                <p className="text-xs text-text-muted">{t('profile.feedbackHint')}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -1561,6 +1601,32 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
           confirmText={t('settings.restoreArchived')}
           cancelText={t('common.cancel')}
           variant="default"
+          icon="alert"
+        />
+      )}
+
+      {/* REL-11: backup-file overwrite confirmation */}
+      {pendingFileRestore && (
+        <ConfirmationModal
+          isOpen
+          onClose={() => setPendingFileRestore(null)}
+          onConfirm={handleConfirmFileRestore}
+          title={t('vault.restoreConfirmTitle')}
+          message={t(
+            pendingFileRestore.summary.exportedDate
+              ? 'vault.restoreConfirmMsg'
+              : 'vault.restoreConfirmMsgNoDate',
+            {
+              date: pendingFileRestore.summary.exportedDate ?? '',
+              workouts: pendingFileRestore.summary.workouts,
+              meals: pendingFileRestore.summary.meals,
+              prs: pendingFileRestore.summary.prs,
+              photos: pendingFileRestore.summary.progressPhotos,
+            },
+          )}
+          confirmText={t('vault.restoreConfirmAction')}
+          cancelText={t('common.cancel')}
+          variant="warning"
           icon="alert"
         />
       )}

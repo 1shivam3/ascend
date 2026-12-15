@@ -53,21 +53,21 @@ export default function NotFound() {
           <div className="grid grid-cols-3 gap-2 pt-2">
             <Link
               href="/?tab=home"
-              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-2xs font-mono text-text-muted hover:text-text-primary transition-colors"
+              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-xs font-mono text-text-muted hover:text-text-primary transition-colors"
             >
               <Home className="w-3.5 h-3.5 text-accent" />
               <span>{t('nf.home')}</span>
             </Link>
             <Link
               href="/?tab=prs"
-              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-2xs font-mono text-text-muted hover:text-text-primary transition-colors"
+              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-xs font-mono text-text-muted hover:text-text-primary transition-colors"
             >
               <Trophy className="w-3.5 h-3.5 text-accent" />
               <span>{t('nf.prs')}</span>
             </Link>
             <Link
               href="/?tab=meals"
-              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-2xs font-mono text-text-muted hover:text-text-primary transition-colors"
+              className="p-2.5 rounded-lg bg-bg-secondary border border-border/70 hover:border-accent/40 flex flex-col items-center justify-center gap-1 text-xs font-mono text-text-muted hover:text-text-primary transition-colors"
             >
               <UtensilsCrossed className="w-3.5 h-3.5 text-accent" />
               <span>{t('nf.nutrition')}</span>
@@ -76,7 +76,7 @@ export default function NotFound() {
         </div>
 
         {/* Footer info */}
-        <p className="text-[0.6875rem] font-mono text-text-muted pt-4 border-t border-border/40">
+        <p className="text-xs font-mono text-text-muted pt-4 border-t border-border/40">
           {t('nf.footer')}
         </p>
       </div>

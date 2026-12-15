@@ -141,7 +141,7 @@ export default function ReportAIModal({
               <h3 className="font-bold text-sm text-text-primary">
                 {t('report.title')}
               </h3>
-              <p className="text-2xs text-text-muted font-mono">
+              <p className="text-xs text-text-muted font-mono">
                 {t('report.subtitle')}
               </p>
             </div>
@@ -162,7 +162,7 @@ export default function ReportAIModal({
               <Check className="w-6 h-6 stroke-[3]" />
             </div>
             <h4 className="text-sm font-bold text-text-primary">{t('report.submitted')}</h4>
-            <p className="text-2xs text-text-secondary max-w-xs mx-auto">
+            <p className="text-xs text-text-secondary max-w-xs mx-auto">
               {suppressesOutput
                 ? 'This AI response has been flagged and suppressed. Thank you for maintaining safety standards.'
                 : 'This AI response has been flagged for review. Thank you for helping keep ASCEND safe.'}
@@ -170,7 +170,7 @@ export default function ReportAIModal({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="p-2.5 rounded-xl bg-bg-secondary/70 border border-border text-2xs space-y-1">
+            <div className="p-2.5 rounded-xl bg-bg-secondary/70 border border-border text-xs space-y-1">
               <span className="text-2xs font-mono font-bold uppercase text-text-muted block">
                 {t('report.flaggedSource', { source: sourceFeature })}
               </span>
@@ -182,14 +182,14 @@ export default function ReportAIModal({
             </div>
 
             <div className="space-y-2">
-              <label className="text-2xs font-semibold text-text-primary block">
+              <label className="text-xs font-semibold text-text-primary block">
                 {t('report.why')}
               </label>
               <div className="space-y-1.5">
                 {REPORT_REASONS.map((r) => (
                   <label
                     key={r.id}
-                    className={`flex items-center gap-2.5 p-2 rounded-lg border text-xs cursor-pointer transition-all ${
+                    className={`flex items-center gap-2.5 p-2 min-h-[44px] rounded-lg border text-xs cursor-pointer transition-all ${
                       selectedReason === r.id
                         ? 'bg-accent/10 border-accent/60 text-text-primary font-medium'
                         : 'bg-bg-secondary/40 border-border text-text-secondary hover:bg-bg-secondary'
@@ -203,17 +203,18 @@ export default function ReportAIModal({
                       onChange={() => setSelectedReason(r.id)}
                       className="text-accent focus:ring-accent"
                     />
-                    <span className="text-2xs">{t(r.labelKey)}</span>
+                    <span className="text-xs">{t(r.labelKey)}</span>
                   </label>
                 ))}
               </div>
             </div>
 
             <div className="space-y-1">
-              <label className="text-2xs font-semibold text-text-primary block">
+              <label htmlFor="report-context" className="text-xs font-semibold text-text-primary block">
                 {t('report.context')}
               </label>
               <textarea
+                id="report-context"
                 value={additionalDetails}
                 onChange={(e) => setAdditionalDetails(e.target.value)}
                 placeholder={t('report.contextPlaceholder')}

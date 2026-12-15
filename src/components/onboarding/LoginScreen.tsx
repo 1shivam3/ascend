@@ -105,12 +105,19 @@ export default function LoginScreen({
         {/* Audit phase 5, task 5.1(l): the approved ASCEND logo mark
             (owner's orange icon, PR #55) sits above the form — the
             sign-in screen previously carried only the text wordmark. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/ascend-logo.png"
-          alt="ASCEND"
-          className="w-16 h-16 mx-auto mb-5 rounded-2xl shadow-sm"
-        />
+        {/* PERF-12: 128px variants (displayed at 64px) with the
+            original PNG as fallback. */}
+        <picture className="block">
+          <source srcSet="/ascend-logo-128.webp" type="image/webp" />
+          <source srcSet="/ascend-logo-128.png" type="image/png" />
+          <img
+            src="/ascend-logo.png"
+            alt="ASCEND"
+            width={64}
+            height={64}
+            className="w-16 h-16 mx-auto mb-5 rounded-2xl shadow-sm"
+          />
+        </picture>
         <div className="bg-bg-card rounded-2xl p-6 sm:p-8 border border-border shadow-xs space-y-6">
           {/* Header */}
           <div className="text-left space-y-1">

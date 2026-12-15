@@ -201,7 +201,7 @@ export default function FeedbackModal({
               <h2 className="text-sm sm:text-base font-bold text-text-primary tracking-tight">
                 {t('fb.title')}
               </h2>
-              <p className="text-2xs text-text-muted">
+              <p className="text-xs text-text-muted">
                 {t('fb.subtitle')}
               </p>
             </div>
@@ -230,7 +230,7 @@ export default function FeedbackModal({
                 {t('fb.delivered')}
               </p>
             </div>
-            <div className="p-2.5 rounded-xl bg-bg-elevated border border-border text-2xs font-mono text-text-muted">
+            <div className="p-2.5 rounded-xl bg-bg-elevated border border-border text-xs font-mono text-text-muted">
               {t('fb.reference')} <span className="text-accent">{submittedRefId}</span>
             </div>
             <button
@@ -297,7 +297,7 @@ export default function FeedbackModal({
                 <span className="text-xs font-bold text-text-primary block">
                   {category === 'review' ? t('fb.yourRating') : t('fb.expRating')}
                 </span>
-                <span className="text-2xs text-text-muted">
+                <span className="text-xs text-text-muted">
                   {rating === 5
                     ? t('fb.stars5')
                     : rating === 4
@@ -393,7 +393,7 @@ export default function FeedbackModal({
             </div>
 
             {/* Diagnostics Auto-attachment Checkbox */}
-            <div className="p-2.5 rounded-xl bg-bg-elevated/40 border border-border flex items-start gap-2.5 text-2xs text-text-muted">
+            <label htmlFor="includeDiagnostics" className="p-2.5 min-h-[44px] rounded-xl bg-bg-elevated/40 border border-border flex items-start gap-2.5 text-xs text-text-muted cursor-pointer">
               <input
                 type="checkbox"
                 id="includeDiagnostics"
@@ -401,13 +401,13 @@ export default function FeedbackModal({
                 onChange={(e) => setIncludeDiagnostics(e.target.checked)}
                 className="mt-0.5 rounded border-border accent-accent cursor-pointer"
               />
-              <label htmlFor="includeDiagnostics" className="cursor-pointer leading-tight select-none">
+              <span className="leading-tight select-none">
                 <span className="text-text-secondary font-medium block">
                   {t('fb.diagTitle')}
                 </span>
                 {t('fb.diagBody')}
-              </label>
-            </div>
+              </span>
+            </label>
 
             {/* Actions */}
             <div className="pt-2 flex gap-2.5">

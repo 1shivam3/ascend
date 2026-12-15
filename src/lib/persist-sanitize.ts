@@ -189,6 +189,17 @@ export function sanitizeStateSlices(input: Record<string, unknown>): SanitizeRes
     if (n > 0) report.repaired[key] = (report.repaired[key] ?? 0) + n;
   };
 
+  // FUNC-61: synced row collections are keyed by id everywhere
+  // (merge, tombstones, React keys) — a row without a string id is
+  // unrenderable/unmergeable and is dropped, counted, not kept.
+  const ID_ROW_COLLECTIONS = new Set([
+    'prs',
+    'workouts',
+    'meals',
+    'bodyMetrics',
+    'plannedWorkouts',
+  ]);
+
   for (const key of ROW_COLLECTIONS) {
     if (!(key in state)) continue;
     const value = state[key];
@@ -198,9 +209,15 @@ export function sanitizeStateSlices(input: Record<string, unknown>): SanitizeRes
       continue;
     }
     let rows = value.filter((r) => {
-      if (isPlainObject(r)) return true;
-      drop(key, 1);
-      return false;
+      if (!isPlainObject(r)) {
+        drop(key, 1);
+        return false;
+      }
+      if (ID_ROW_COLLECTIONS.has(key) && (typeof r.id !== 'string' || !r.id)) {
+        drop(key, 1);
+        return false;
+      }
+      return true;
     }) as Record<string, unknown>[];
 
     if (key === 'meals') {
@@ -341,12 +358,57 @@ export function sanitizeStateSlices(input: Record<string, unknown>): SanitizeRes
         report.coercedSlices.push('activeWorkoutDraft');
       } else {
         const { row, repaired } = repairExerciseRow(draft);
-        if (repaired) {
-          state.activeWorkoutDraft = row;
+        let nextDraft = row;
+        let draftRepaired = repaired;
+        // FUNC-61: an invalid savedAt defeats stale detection
+        // (isStaleDraft reads NaN as fresh forever) and a FUTURE
+        // savedAt blocks autosave (shouldAutosaveDraft requires a
+        // session newer than the slot). Repair both to now — the
+        // draft content is the user's work; only its clock was
+        // broken. A small skew allowance keeps a just-saved draft
+        // from a fast clock untouched. sessionStartTime gets the
+        // same treatment, clamped to the repaired savedAt.
+        const nowMs = Date.now();
+        const SKEW_MS = 5 * 60 * 1000;
+        const savedAtMs =
+          typeof nextDraft.savedAt === 'string' ? Date.parse(nextDraft.savedAt) : NaN;
+        if (!Number.isFinite(savedAtMs) || savedAtMs > nowMs + SKEW_MS) {
+          nextDraft = { ...nextDraft, savedAt: new Date(nowMs).toISOString() };
+          draftRepaired = true;
+        }
+        const startMs = nextDraft.sessionStartTime;
+        if (
+          startMs !== undefined &&
+          (typeof startMs !== 'number' ||
+            !Number.isFinite(startMs) ||
+            startMs > nowMs + SKEW_MS)
+        ) {
+          nextDraft = {
+            ...nextDraft,
+            sessionStartTime: Date.parse(nextDraft.savedAt as string),
+          };
+          draftRepaired = true;
+        }
+        if (draftRepaired) {
+          state.activeWorkoutDraft = nextDraft;
           repair('activeWorkoutDraft', 1);
         }
       }
     }
+  }
+
+  // FUNC-61: remaining scalar slices partialize writes — a wrong
+  // shape here (object tab, string photos) reached navigation /
+  // photo rendering unchecked.
+  for (const key of ['lastActiveTab', 'lastProgressSubTab', 'lastTrainSubTab'] as const) {
+    if (key in state && typeof state[key] !== 'string') {
+      delete state[key];
+      report.coercedSlices.push(key);
+    }
+  }
+  if ('progressPhotos' in state && !Array.isArray(state.progressPhotos)) {
+    delete state.progressPhotos;
+    report.coercedSlices.push('progressPhotos');
   }
 
   if ('userMode' in state && state.userMode !== 'beginner' && state.userMode !== 'advanced') {
@@ -465,6 +527,112 @@ export function withCorruptBlobQuarantine<T extends {
         return null;
       };
       return raw instanceof Promise ? raw.then(validate) : validate(raw);
+    },
+  };
+}
+
+/**
+ * FUNC-38: persist-version guard.
+ *
+ * Two envelope defects silently destroyed data:
+ *  1. MISSING version — zustand only calls migrate when
+ *     `typeof version === 'number' && version !== options.version`,
+ *     so a version-less blob (hand-restored, older tooling) skipped
+ *     every migration and rehydrated raw.
+ *  2. FUTURE version — a blob written by a NEWER build (downgrade,
+ *     sideload rollback) rehydrated through this build's
+ *     partialize, which rewrote it at the current version and
+ *     destroyed every field this build does not know.
+ *
+ * The guard normalizes a missing/non-numeric version to 0 (so
+ * migrate runs), and for a future version: backs the blob up
+ * verbatim to `<name>_future_v<N>` and REFUSES writes to the main
+ * key for the session — the newer build's blob stays byte-identical
+ * on disk, this build runs on the fields it understands, and
+ * upgrading again picks the original blob back up. removeItem
+ * (purge / delete-data) clears the block: an explicit wipe is the
+ * user's word and later writes are fresh state.
+ */
+export type PersistEnvelopeVerdict =
+  | { kind: 'ok'; version: number }
+  | { kind: 'missing-version'; normalizedRaw: string }
+  | { kind: 'future'; version: number }
+  | { kind: 'invalid' };
+
+export function inspectPersistEnvelope(
+  raw: string,
+  currentVersion: number,
+): PersistEnvelopeVerdict {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { kind: 'invalid' };
+  }
+  if (!isPlainObject(parsed) || !isPlainObject(parsed.state)) {
+    return { kind: 'invalid' };
+  }
+  const version = parsed.version;
+  if (typeof version !== 'number' || !Number.isFinite(version)) {
+    return {
+      kind: 'missing-version',
+      normalizedRaw: JSON.stringify({ ...parsed, version: 0 }),
+    };
+  }
+  if (version > currentVersion) return { kind: 'future', version };
+  return { kind: 'ok', version };
+}
+
+export function withPersistVersionGuard<T extends {
+  getItem: (name: string) => string | null | Promise<string | null>;
+  setItem: (name: string, value: string) => void | Promise<void>;
+  removeItem: (name: string) => void | Promise<void>;
+}>(storage: T, currentVersion: number): T & { isWriteBlocked: (name: string) => boolean } {
+  const blocked = new Set<string>();
+  const warned = new Set<string>();
+  const guardRead = (name: string, value: string | null): string | null => {
+    if (value === null || value === undefined) return null;
+    const verdict = inspectPersistEnvelope(value, currentVersion);
+    if (verdict.kind === 'missing-version') return verdict.normalizedRaw;
+    if (verdict.kind === 'future') {
+      blocked.add(name);
+      // Verbatim backup, refreshed only when the blob changed —
+      // the main key itself is already preserved by the write
+      // block, this copy survives even a later purge of the key.
+      try {
+        if (typeof localStorage !== 'undefined') {
+          const backupKey = `${name}_future_v${verdict.version}`;
+          if (localStorage.getItem(backupKey) !== value) {
+            localStorage.setItem(backupKey, value);
+          }
+        }
+      } catch {
+        // Quota: the write block still preserves the main blob.
+      }
+      if (!warned.has(name) && typeof console !== 'undefined') {
+        warned.add(name);
+        console.warn(
+          `[ascend] Persisted blob "${name}" is version ${verdict.version}, newer than this build (${currentVersion}). ` +
+            'Writes to it are refused this session so the newer data is not downgraded away.',
+        );
+      }
+    }
+    return value;
+  };
+  return {
+    ...storage,
+    isWriteBlocked: (name: string) => blocked.has(name),
+    getItem: (name: string) => {
+      const raw = storage.getItem(name);
+      return raw instanceof Promise ? raw.then((v) => guardRead(name, v)) : guardRead(name, raw);
+    },
+    setItem: (name: string, value: string) => {
+      if (blocked.has(name)) return;
+      return storage.setItem(name, value);
+    },
+    removeItem: (name: string) => {
+      blocked.delete(name);
+      return storage.removeItem(name);
     },
   };
 }

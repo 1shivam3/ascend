@@ -4,6 +4,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
 import { ensureDeleteWillPersist } from '@/lib/delete-persist-guard';
 import { useStore } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import {
   getLiftLevel,
   getOverallLevel,
@@ -49,9 +50,11 @@ import { useToast } from '@/components/ui/Toast';
 import { ExerciseRank, EquipmentType, Gender } from '@/lib/types';
 import { useAppNavigation } from '@/lib/navigation';
 import { useTranslation } from '@/lib/i18n';
-import { safeRandomId, getLocalTodayStr, formatDate, formatVolume } from '@/lib/formatters';
+import { safeRandomId, getLocalTodayStr, formatDate, formatVolume, isValidEntryDate } from '@/lib/formatters';
 import { DEFAULT_BODYWEIGHT_KG } from '@/lib/defaults';
 import { kgToLbs, lbsToKg } from '@/lib/units';
+import { weightIsReal } from '@/lib/body-stats';
+import { prWeightInUnit, prE1RMInUnit } from '@/lib/progress-analytics';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -180,6 +183,7 @@ function ExerciseDropdown({ value, onChange }: ExerciseDropdownProps) {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t('prs.searchExercises')}
+                aria-label={t('prs.searchExercises')}
                 className="flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted outline-none border-none p-0"
               />
               {search && (
@@ -310,7 +314,7 @@ function LevelProgressionModal({
         <div className="p-4 border-b border-border flex justify-between items-center bg-gradient-to-r from-bg-card to-bg-secondary">
           <div>
             <h3 className="font-bold text-text-primary text-base capitalize leading-tight">{exercise}</h3>
-            <p className="text-2xs text-text-muted font-mono mt-0.5">{t('prs.levelProgression')}</p>
+            <p className="text-xs text-text-muted font-mono mt-0.5">{t('prs.levelProgression')}</p>
           </div>
           <button type="button" onClick={onClose} className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors cursor-pointer" aria-label={t('common.close')}>
             <X size={18} />
@@ -322,20 +326,20 @@ function LevelProgressionModal({
           <div className="flex items-center justify-between gap-4">
             <div className="text-center">
               <span className="text-3xl font-extrabold text-accent font-mono">{currentLevel}</span>
-              <p className="text-2xs text-text-muted font-mono">{t('prs.currentLv')}</p>
+              <p className="text-xs text-text-muted font-mono">{t('prs.currentLv')}</p>
             </div>
             <div className="flex-1 flex flex-col items-center gap-1">
               <RankBadge rank={currentRank} size="md" />
-              <p className="text-2xs text-text-muted font-mono">{t('prs.bwRatio', { ratio: levelInfo.ratio })}</p>
+              <p className="text-xs text-text-muted font-mono">{t('prs.bwRatio', { ratio: levelInfo.ratio })}</p>
             </div>
             <div className="text-center">
               <span className="text-3xl font-extrabold text-text-secondary font-mono">{nextInfo.nextLevel}</span>
-              <p className="text-2xs text-text-muted font-mono">{t('prs.nextLv')}</p>
+              <p className="text-xs text-text-muted font-mono">{t('prs.nextLv')}</p>
             </div>
           </div>
           {/* Honest flag: this level is estimated from a proxy standard. */}
           {levelInfo.isStandardUnavailable && levelInfo.standardNote && (
-            <p className="text-2xs text-amber-400 leading-relaxed bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+            <p className="text-xs text-amber-400 leading-relaxed bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
               {t('prs.estimatedLevel', { note: levelInfo.standardNote })}
             </p>
           )}
@@ -347,7 +351,7 @@ function LevelProgressionModal({
               <span className="text-xs font-semibold text-text-primary">{t('prs.toReachTier', { tier: nextInfo.nextRank })}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-2xs text-text-muted font-mono">{t('prs.required1rm')}</span>
+              <span className="text-xs text-text-muted font-mono">{t('prs.required1rm')}</span>
               <span className="text-base font-bold text-accent font-mono">
                 {requiredDisplay} {userUnit}
                 {isDB && <span className="text-2xs ml-1 text-text-muted">{t('prs.perHand')}</span>}
@@ -355,7 +359,7 @@ function LevelProgressionModal({
             </div>
             {nextInfo.levelsToNextRank > 0 && (
               <div className="flex items-center justify-between">
-                <span className="text-2xs text-text-muted font-mono">{t('prs.levelsToNextRank')}</span>
+                <span className="text-xs text-text-muted font-mono">{t('prs.levelsToNextRank')}</span>
                 <span className="text-sm font-bold text-warning font-mono">{nextInfo.levelsToNextRank}</span>
               </div>
             )}
@@ -363,7 +367,7 @@ function LevelProgressionModal({
 
           {/* Progress bar within current tier */}
           <div className="space-y-1.5">
-            <div className="flex justify-between text-2xs text-text-muted font-mono">
+            <div className="flex justify-between text-xs text-text-muted font-mono">
               <span>{t('prs.tierProgress', { rank: currentRank })}</span>
               <span>{Math.round(tierProgressPct)}%</span>
             </div>
@@ -530,7 +534,7 @@ function LiftCard({
             <button
               type="button"
               onClick={onOpenTargetModal}
-              className="text-2xs text-text-muted hover:text-accent-text underline"
+              className="text-xs text-text-muted hover:text-accent-text underline"
               title={t('prs.setTarget')}
             >
               {t('prs.editTarget')}
@@ -568,7 +572,7 @@ function LiftCard({
         <button
           type="button"
           onClick={onOpenPlateModal}
-          className="text-2xs text-text-muted hover:text-accent-text font-medium flex items-center gap-1 py-0.5"
+          className="text-xs text-text-muted hover:text-accent-text font-medium flex items-center gap-1 py-0.5"
           title={t('prs.plateCalcTitle')}
         >
           <Dumbbell className="w-3 h-3 text-accent" />
@@ -602,12 +606,13 @@ function LiftCard({
 
           <div className="space-y-2">
             {filteredPrList.map((p) => {
-              const w = userUnit === 'lbs' ? p.weightLbs : p.weightKg;
+              // FUNC-58: derive a missing legacy weightLbs; e1RM from
+              // the stored oneRepMax (total basis for bodyweight
+              // lifts) instead of recomputing off a possibly-seeded
+              // 70 kg bodyweight.
+              const w = Math.round(prWeightInUnit(p, userUnit) * 10) / 10;
               const isBWRecord = isBodyweightExercise(p.exercise) && p.weightKg === 0;
-              const single1RM = calculateOneRepMax(
-                isBWRecord ? bodyweightKg : w,
-                p.reps
-              );
+              const single1RM = prE1RMInUnit(p, userUnit);
               const isAllTimePeak = item.bestPR?.id === p.id;
               return (
                 <div
@@ -624,25 +629,25 @@ function LiftCard({
                         {isBWRecord ? t('prs.equipmentBodyweight') : `${w} ${userUnit}`} × {t('prs.repsWord', { reps: p.reps })}
                       </span>
                       {isAllTimePeak && (
-                        <span className="text-[0.5625rem] font-sans font-black text-accent-text bg-accent/20 px-1.5 py-0.5 rounded border border-accent/40 flex items-center gap-1 shadow-2xs">
+                        <span className="text-2xs font-sans font-black text-accent-text bg-accent/20 px-1.5 py-0.5 rounded border border-accent/40 flex items-center gap-1 shadow-2xs">
                           <Trophy className="w-2.5 h-2.5 text-accent" />
                           <span>{t('prs.allTimeRecord')}</span>
                         </span>
                       )}
                       {p.prType === 'reps' && (
-                        <span className="text-[0.5625rem] font-sans font-bold text-accent-text bg-accent/10 px-1.5 py-0.5 rounded border border-accent/25 flex items-center gap-1">
+                        <span className="text-2xs font-sans font-bold text-accent-text bg-accent/10 px-1.5 py-0.5 rounded border border-accent/25 flex items-center gap-1">
                           <Zap className="w-2.5 h-2.5 text-accent fill-accent" />
                           <span>{t('prs.repPr')}</span>
                         </span>
                       )}
                       {(p.prType === '1rm' || (!p.prType && p.reps === 1)) && (
-                        <span className="text-[0.5625rem] font-sans font-bold text-accent-text bg-accent/10 px-1.5 py-0.5 rounded border border-accent/25 flex items-center gap-1">
+                        <span className="text-2xs font-sans font-bold text-accent-text bg-accent/10 px-1.5 py-0.5 rounded border border-accent/25 flex items-center gap-1">
                           <Award className="w-2.5 h-2.5 text-accent" />
                           <span>{t('prs.oneRmPr')}</span>
                         </span>
                       )}
                       {!!p.isBaseline && (
-                        <span className="text-[0.5625rem] font-sans font-semibold text-amber-500 bg-amber-500/10 px-1 py-0.2 rounded border border-amber-500/20">
+                        <span className="text-2xs font-sans font-semibold text-amber-500 bg-amber-500/10 px-1 py-0.2 rounded border border-amber-500/20">
                           {t('prs.baseline')}
                         </span>
                       )}
@@ -655,7 +660,7 @@ function LiftCard({
                       <span>{formatDate(p.date)}</span>
                     </div>
                     {p.notes && (
-                      <p className="text-2xs text-text-secondary italic mt-0.5">
+                      <p className="text-xs text-text-secondary italic mt-0.5">
                         &quot;{p.notes}&quot;
                       </p>
                     )}
@@ -681,9 +686,33 @@ function LiftCard({
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
-  const { profile, prs, workouts, prTargets, addPR, deletePR, setPRTarget } = useStore();
+  const { profile, prs, workouts, prTargets, addPR, deletePR, setPRTarget } = useStore(
+    // PERF-10: selector + shallow compare — no re-render on
+    // unrelated store writes.
+    useShallow((s) => ({
+      profile: s.profile,
+      prs: s.prs,
+      workouts: s.workouts,
+      prTargets: s.prTargets,
+      addPR: s.addPR,
+      deletePR: s.deletePR,
+      setPRTarget: s.setPRTarget,
+    })),
+  );
   const userUnit = profile?.unit || 'kg';
   const bodyweightKg = profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG;
+  // FUNC-58: the seeded 70 kg placeholder is NOT the user's
+  // bodyweight. e1RM math that needs a real bodyweight must use
+  // knownBodyweightKg (null when never entered), never fabricate
+  // a 70 kg athlete. bodyweightKg remains only as the level
+  // system's estimate input.
+  const knownBodyweightKg =
+    weightIsReal(profile) &&
+    typeof profile?.bodyweightKg === 'number' &&
+    Number.isFinite(profile.bodyweightKg) &&
+    profile.bodyweightKg > 0
+      ? profile.bodyweightKg
+      : null;
   const gender = profile?.gender || 'male';
   const toast = useToast();
   const { t } = useTranslation();
@@ -806,9 +835,16 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
       return;
     }
 
-    const repsNum = parseInt(reps, 10);
-    if (isNaN(repsNum) || repsNum <= 0) {
+    // FUNC-58: reps are a bounded integer (parseInt accepted "2.5"
+    // as 2 and 99999 verbatim), and the date must be a real,
+    // non-future calendar day (future/invalid dates were stored).
+    const repsNum = Number(reps);
+    if (!Number.isInteger(repsNum) || repsNum < 1 || repsNum > 100) {
       toast.error(t('prs.toastInvalidReps'), t('prs.toastInvalidRepsTitle'));
+      return;
+    }
+    if (!isValidEntryDate(date)) {
+      toast.error(t('prs.toastInvalidDate'), t('prs.toastInvalidDateTitle'));
       return;
     }
 
@@ -846,11 +882,18 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
         return;
       }
 
-      // 1RM for bodyweight exercise = bodyweight + added weight (for Epley)
-      const totalFormulaKg = bodyweightKg + addedKg;
-      const oneRepMaxKg = calculateOneRepMax(totalFormulaKg, repsNum);
+      // 1RM for bodyweight exercise = bodyweight + added weight (for
+      // Epley) — but only with a REAL bodyweight. FUNC-58: with the
+      // seeded 70 kg placeholder this fabricated an e1RM for a 70 kg
+      // athlete who may weigh anything. Unknown bodyweight stores
+      // the added-load e1RM only (0 unweighted) and the toast says
+      // no e1RM instead of inventing one.
+      const oneRepMaxKg =
+        knownBodyweightKg !== null
+          ? calculateOneRepMax(knownBodyweightKg + addedKg, repsNum)
+          : calculateOneRepMax(addedKg, repsNum);
 
-      addPR({
+      const added = addPR({
         id: safeRandomId('pr'),
         exercise: finalExercise,
         weightKg: Math.round(addedKg * 10) / 10,
@@ -860,19 +903,34 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
         date,
         notes: notes.trim() || undefined,
       });
+      // FUNC-58: dedup rejection used to toast success anyway.
+      if (!added) {
+        toast.error(t('prs.toastDuplicatePr'), t('prs.toastDuplicatePrTitle'));
+        return;
+      }
 
       const displayStr =
         addedWeightNum > 0
           ? `+${addedWeightNum} ${unit} × ${repsNum}`
           : t('prs.toastBodyweightDisplay', { reps: repsNum });
-      toast.success(
-        t('prs.toastPrDetail', {
-          exercise: finalExercise,
-          detail: displayStr,
-          onerm: Math.round(oneRepMaxKg),
-        }),
-        t('prs.toastPrLoggedTitle')
-      );
+      if (knownBodyweightKg !== null) {
+        toast.success(
+          t('prs.toastPrDetail', {
+            exercise: finalExercise,
+            detail: displayStr,
+            onerm: Math.round(oneRepMaxKg),
+          }),
+          t('prs.toastPrLoggedTitle')
+        );
+      } else {
+        toast.success(
+          t('prs.toastPrDetailNoE1rm', {
+            exercise: finalExercise,
+            detail: displayStr,
+          }),
+          t('prs.toastPrLoggedTitle')
+        );
+      }
     } else {
       // Standard exercise: weight required
       if (!weightStr) {
@@ -910,7 +968,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
 
       const oneRepMaxKg = calculateOneRepMax(weightKg, repsNum);
 
-      addPR({
+      const added = addPR({
         id: safeRandomId('pr'),
         exercise: finalExercise,
         weightKg: Math.round(weightKg * 10) / 10,
@@ -920,6 +978,11 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
         date,
         notes: notes.trim() || undefined,
       });
+      // FUNC-58: dedup rejection used to toast success anyway.
+      if (!added) {
+        toast.error(t('prs.toastDuplicatePr'), t('prs.toastDuplicatePrTitle'));
+        return;
+      }
 
       toast.success(
         t('prs.toastPrDetail', {
@@ -984,9 +1047,13 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
     >();
 
     prs.forEach((pr) => {
-      const ex = pr.exercise;
-      if (!groups.has(ex)) {
-        groups.set(ex, {
+      // FUNC-58: group case-insensitively — "bench press" and
+      // "Bench Press" are one lift, not two cards. Display name is
+      // the first-seen spelling.
+      const ex = pr.exercise.trim();
+      const key = ex.toLowerCase();
+      if (!groups.has(key)) {
+        groups.set(key, {
           exercise: ex,
           prs: [],
           bestPR: pr,
@@ -999,16 +1066,19 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
         });
       }
 
-      const g = groups.get(ex)!;
+      const g = groups.get(key)!;
       g.prs.push(pr);
 
       const isBW = isBodyweightExercise(ex);
-      const effectiveWeight = isBW ? (bodyweightKg + (pr.weightKg || 0)) : pr.weightKg;
+      // FUNC-58: no fabricated 70 kg bodyweight in the fallback e1RM.
+      const effectiveWeight = isBW
+        ? (knownBodyweightKg ?? 0) + (pr.weightKg || 0)
+        : pr.weightKg;
       const pr1RMKg = (pr.oneRepMax && pr.oneRepMax > 0) ? pr.oneRepMax : calculateOneRepMax(effectiveWeight, pr.reps);
       if (pr1RMKg > g.best1RMKg) {
         g.best1RMKg = pr1RMKg;
         g.bestPR = pr;
-        const dispW = userUnit === 'lbs' ? pr.weightLbs : pr.weightKg;
+        const dispW = Math.round(prWeightInUnit(pr, userUnit) * 10) / 10;
         g.bestSet = {
           weight: dispW,
           reps: pr.reps,
@@ -1026,15 +1096,22 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
         w.exercises.some((e) => e.name.toLowerCase() === ex.toLowerCase())
       ).length;
 
+      // FUNC-78: best1RMKg is the stored oneRepMax — total basis
+      // (bodyweight + added) for bodyweight lifts.
       g.levelInfo = getLiftLevel(
-        ex,
+        g.exercise,
         g.best1RMKg,
         bodyweightKg,
-        gender
+        gender,
+        { basis: 'total' }
       );
 
       const best1RMUserUnit = userUnit === 'lbs' ? kgToLbs(g.best1RMKg) : g.best1RMKg;
-      const customTargetKg = prTargets?.[ex];
+      const customTargetKg =
+        prTargets?.[g.exercise] ??
+        Object.entries(prTargets ?? {}).find(
+          ([name]) => name.trim().toLowerCase() === ex
+        )?.[1];
       const customTargetUserUnit = customTargetKg
         ? userUnit === 'lbs'
           ? kgToLbs(customTargetKg)
@@ -1055,7 +1132,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
     return Array.from(groups.values()).sort(
       (a, b) => (b.levelInfo?.level || 0) - (a.levelInfo?.level || 0)
     );
-  }, [prs, workouts, bodyweightKg, gender, prTargets, userUnit]);
+  }, [prs, workouts, bodyweightKg, knownBodyweightKg, gender, prTargets, userUnit]);
 
   // ─── Overall level ────────────────────────────────────────────────────────────
 
@@ -1160,7 +1237,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
         <div className="card space-y-3 bg-bg-card border border-border">
           <div className="flex justify-between items-baseline">
             <div>
-              <span className="section-title text-[0.6875rem] mb-0 font-sans">
+              <span className="section-title text-2xs mb-0 font-sans">
                 {profile?.goals?.includes('get_stronger') ? t('prs.scoreboardPowerlifting') : t('prs.scoreboardCompounds')}
               </span>
               <div className="flex items-baseline gap-2 mt-1">
@@ -1174,11 +1251,11 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
               {/* SIM-P2-11: totals are estimates, and a partial total
                   must say so instead of posing as a Big 3 total. */}
               {!bigThreeStats.isComplete && (
-                <p className="text-2xs text-amber-400 mt-1">
+                <p className="text-xs text-amber-400 mt-1">
                   {t('prs.partialTotal', { missing: bigThreeStats.missingLifts.join(', ') })}
                 </p>
               )}
-              <p className="text-2xs text-text-muted mt-1">{t('prs.totalEstimatedNote')}</p>
+              <p className="text-xs text-text-muted mt-1">{t('prs.totalEstimatedNote')}</p>
             </div>
             <div className="text-right">
               {profile?.goals?.includes('get_stronger') && dotsScore > 0 ? (
@@ -1186,14 +1263,14 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                   <span className="text-base font-bold text-accent tabular-nums font-mono block">
                     {Math.round(dotsScore)} DOTS
                   </span>
-                  <span className="text-2xs text-text-muted block">{t('prs.normalizedScore')}</span>
+                  <span className="text-xs text-text-muted block">{t('prs.normalizedScore')}</span>
                 </>
               ) : (
                 <>
                   <span className="text-base font-bold text-accent tabular-nums font-mono block">
                     {t('prs.liftsCount', { count: exerciseStats.length })}
                   </span>
-                  <span className="text-2xs text-text-muted block">{t('prs.calibratedPrs')}</span>
+                  <span className="text-xs text-text-muted block">{t('prs.calibratedPrs')}</span>
                 </>
               )}
             </div>
@@ -1254,7 +1331,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                 key={tab.id}
                 type="button"
                 onClick={() => setPrTypeFilter(tab.id as any)}
-                className={`flex-1 py-1.5 px-2 rounded-lg text-2xs font-bold transition-all text-center flex items-center justify-center gap-1.5 ${
+                className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center flex items-center justify-center gap-1.5 ${
                   prTypeFilter === tab.id
                     ? 'bg-accent text-bg-primary font-black shadow-xs'
                     : 'text-text-muted hover:text-text-primary'
@@ -1272,7 +1349,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
             <h2 className="section-title mb-0 font-sans">{t('prs.yourLifts')}</h2>
-            <p className="text-2xs text-text-muted mt-0.5 font-sans">
+            <p className="text-xs text-text-muted mt-0.5 font-sans">
               {t('prs.liftsSummary', { core: mainCompoundLifts.length, other: otherLifts.length })}
             </p>
           </div>
@@ -1295,7 +1372,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                     key={chip.id}
                     type="button"
                     onClick={() => setSelectedEquipmentFilter(chip.id as any)}
-                    className={`px-2.5 py-1 rounded-lg text-2xs font-bold border transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap flex items-center gap-1.5 ${
                       selectedEquipmentFilter === chip.id
                         ? 'bg-accent/15 border-accent text-accent-text'
                         : 'bg-bg-card border-border text-text-secondary hover:border-accent/40'
@@ -1381,7 +1458,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                 <div className="flex items-center justify-between px-0.5">
                   <div className="flex items-center gap-2">
                     <Dumbbell className="w-4 h-4 text-accent" />
-                    <h3 className="section-title text-[0.6875rem] mb-0">{t('prs.mainCompounds')}</h3>
+                    <h3 className="section-title text-2xs mb-0">{t('prs.mainCompounds')}</h3>
                   </div>
                   <span className="text-2xs font-bold px-2 py-0.5 rounded-md bg-accent/10 border border-accent/20 text-accent-text font-mono">
                     {t('prs.coreLiftsCount', { count: mainCompoundLifts.length })}
@@ -1447,7 +1524,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                           <span className="text-xs font-bold text-text-primary group-hover:text-accent-text block">
                             {t('prs.otherExercises', { count: otherLifts.length })}
                           </span>
-                          <span className="text-2xs text-text-muted">
+                          <span className="text-xs text-text-muted">
                             {t('prs.otherExercisesHint')}
                           </span>
                         </div>
@@ -1508,7 +1585,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                   // If no main compound lifts have been logged yet, show other lifts directly
                   <div className="space-y-3">
                     <div className="flex items-center justify-between px-0.5">
-                      <h3 className="section-title text-[0.6875rem] mb-0">{t('prs.loggedExercises')}</h3>
+                      <h3 className="section-title text-2xs mb-0">{t('prs.loggedExercises')}</h3>
                       <span className="text-2xs text-text-muted">{t('prs.loggedCount', { count: otherLifts.length })}</span>
                     </div>
                     {otherLifts.map((item) => (
@@ -1587,6 +1664,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                 value={targetWeightInput}
                 onChange={(e) => setTargetWeightInput(e.target.value)}
                 placeholder={t('prs.targetWeightPlaceholder')}
+                aria-label={t('prs.targetWeightPlaceholder')}
                 className="w-full text-base font-mono font-bold tabular-nums"
                 autoFocus
               />
@@ -1638,11 +1716,12 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
 
               {exercise === 'Custom' && (
                 <div>
-                  <label className="section-title mb-1.5 block">{t('prs.customExerciseLabel')}</label>
+                  <label htmlFor="prs-custom-exercise" className="section-title mb-1.5 block">{t('prs.customExerciseLabel')}</label>
                   <input
                     type="text"
                     value={customExercise}
                     onChange={(e) => setCustomExercise(e.target.value)}
+                    id="prs-custom-exercise"
                     placeholder={t('prs.customExercisePlaceholder')}
                     className="w-full"
                   />
@@ -1652,7 +1731,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
               {/* Weight & Reps */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="section-title mb-1.5 block">
+                  <label htmlFor="prs-weight" className="section-title mb-1.5 block">
                     {selectedIsBodyweight
                       ? t('prs.addedWeightLabel')
                       : selectedIsDumbbell
@@ -1666,6 +1745,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                       min="0"
                       value={weight}
                       onChange={(e) => setWeight(e.target.value)}
+                      id="prs-weight"
                       placeholder={selectedIsBodyweight ? t('prs.bodyweightPlaceholder') : '0'}
                       required={!selectedIsBodyweight}
                       className="w-full rounded-r-none font-mono font-bold text-base tabular-nums"
@@ -1673,6 +1753,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                     <select
                       value={unit}
                       onChange={(e) => setUnit(e.target.value as 'kg' | 'lbs')}
+                      aria-label={t('prs.weightUnit')}
                       className="rounded-l-none border-l-0 bg-bg-secondary px-2 font-mono text-xs"
                     >
                       <option value="kg">kg</option>
@@ -1680,12 +1761,14 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                     </select>
                   </div>
                   {selectedIsBodyweight && (
-                    <p className="text-2xs text-text-muted mt-1 font-mono">
-                      {t('prs.bodyweightHint', { kg: Math.round(bodyweightKg) })}
+                    <p className="text-xs text-text-muted mt-1 font-mono">
+                      {knownBodyweightKg !== null
+                        ? t('prs.bodyweightHint', { kg: Math.round(knownBodyweightKg) })
+                        : t('prs.bodyweightHintUnknown')}
                     </p>
                   )}
                   {selectedIsDumbbell && (
-                    <p className="text-2xs text-text-muted mt-1 font-mono">{t('prs.perHandHint')}</p>
+                    <p className="text-xs text-text-muted mt-1 font-mono">{t('prs.perHandHint')}</p>
                   )}
                   {weight.trim() !== '' && (() => {
                     const wNum = parseFloat(weight);
@@ -1695,18 +1778,19 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                       : wNum <= 0 ? t('prs.weightGtZero')
                       : wKg > MAX_PR_WEIGHT_KG ? t('prs.aboveCap', { max: MAX_PR_WEIGHT_KG }) : null;
                     return reason ? (
-                      <p className="text-2xs text-danger mt-1 font-mono">{reason}</p>
+                      <p className="text-xs text-danger mt-1 font-mono">{reason}</p>
                     ) : null;
                   })()}
                 </div>
 
                 <div>
-                  <label className="section-title mb-1.5 block">{t('prs.repsLabel')}</label>
+                  <label htmlFor="prs-reps" className="section-title mb-1.5 block">{t('prs.repsLabel')}</label>
                   <input
                     type="number"
                     min="1"
                     value={reps}
                     onChange={(e) => setReps(e.target.value)}
+                    id="prs-reps"
                     placeholder="1"
                     className="w-full font-mono font-bold text-base tabular-nums"
                   />
@@ -1715,10 +1799,12 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
 
               {/* Date */}
               <div>
-                <label className="section-title mb-1.5 block">{t('prs.dateLabel')}</label>
+                <label htmlFor="prs-date" className="section-title mb-1.5 block">{t('prs.dateLabel')}</label>
                 <input
                   type="date"
                   value={date}
+                  id="prs-date"
+                  max={getLocalTodayStr()}
                   onChange={(e) => setDate(e.target.value)}
                   className="w-full"
                 />
@@ -1726,10 +1812,11 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
 
               {/* Notes */}
               <div>
-                <label className="section-title mb-1.5 block">{t('prs.notesLabel')}</label>
+                <label htmlFor="prs-notes" className="section-title mb-1.5 block">{t('prs.notesLabel')}</label>
                 <textarea
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
+                  id="prs-notes"
                   placeholder={t('prs.notesPlaceholder')}
                   className="w-full h-18 resize-none text-sm"
                 />

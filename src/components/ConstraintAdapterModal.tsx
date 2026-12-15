@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useModalA11y } from '@/lib/use-modal-a11y';
 import { WorkoutExercise, RealWorldConstraint } from '@/lib/types';
-import { adaptWorkoutForConstraints, getStimulusPreservingSwaps } from '@/lib/lifter-twin';
+import { adaptWorkoutForConstraints, getStimulusPreservingSwaps, estimateAdaptedMinutes } from '@/lib/lifter-twin';
 import {
   Clock,
   Dumbbell,
@@ -48,6 +48,19 @@ export default function ConstraintAdapterModal({
   const [selectedSubstitute, setSelectedSubstitute] = useState<string>('');
   const [showDetailedExplanation, setShowDetailedExplanation] = useState<boolean>(false);
 
+  // FUNC-53: reset every open — stale constraint/substitute state from
+  // a previous session must not leak into the next adaptation.
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveConstraintType('time');
+    setSelectedMinutes(30);
+    setStep('summary');
+    setSelectedExName(exercises[0]?.name || '');
+    setSelectedSubstitute('');
+    setShowDetailedExplanation(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
   // Run adaptation engine
   const constraintConfig: RealWorldConstraint = useMemo(() => ({
     type: activeConstraintType,
@@ -56,9 +69,9 @@ export default function ConstraintAdapterModal({
     substituteExerciseName: selectedSubstitute || undefined,
   }), [activeConstraintType, selectedMinutes, selectedExName, selectedSubstitute]);
 
-  const { adaptedExercises, changesSummary, timeSavedMinutes } = useMemo(() => {
+  const { adaptedExercises, changesSummary, timeSavedMinutes, changed, estimatedMinutes } = useMemo(() => {
     if (!exercises || exercises.length === 0) {
-      return { adaptedExercises: [], changesSummary: [], timeSavedMinutes: 0 };
+      return { adaptedExercises: [], changesSummary: [], timeSavedMinutes: 0, changed: false, estimatedMinutes: 0 };
     }
     return adaptWorkoutForConstraints(exercises, constraintConfig, userUnit);
   }, [exercises, constraintConfig, userUnit]);
@@ -67,18 +80,17 @@ export default function ConstraintAdapterModal({
     return getStimulusPreservingSwaps(selectedExName);
   }, [selectedExName]);
 
-  // Calculate estimated total session time
-  const estimatedTotalMinutes = useMemo(() => {
-    let totalSets = 0;
-    adaptedExercises.forEach((e) => {
-      totalSets += e.sets.length;
-    });
-    return Math.max(20, Math.round(totalSets * 2.4));
-  }, [adaptedExercises]);
+  // FUNC-53: the engine's estimate (no 20-minute floor).
+  const estimatedTotalMinutes = estimatedMinutes || estimateAdaptedMinutes(adaptedExercises);
 
   if (!isOpen || !exercises || exercises.length === 0) return null;
 
   const handleConfirm = () => {
+    // FUNC-53: a no-op adaptation must not toast success.
+    if (!changed) {
+      toast.error(t('adapt.noChangeMsg'), t('adapt.noChangeTitle'));
+      return;
+    }
     onApplyAdaptedWorkout(adaptedExercises);
     toast.success(t('adapt.appliedMsg'), t('adapt.appliedTitle'));
     onClose();
@@ -147,7 +159,7 @@ export default function ConstraintAdapterModal({
                 >
                   <Clock className={`w-4 h-4 mb-1.5 ${activeConstraintType === 'time' ? 'text-accent' : 'text-text-muted'}`} />
                   <span className="text-xs font-bold block">{t('adapt.minLimit', { minutes: selectedMinutes })}</span>
-                  <span className="text-2xs text-text-muted">{t('adapt.shortTime')}</span>
+                  <span className="text-xs text-text-muted">{t('adapt.shortTime')}</span>
                 </button>
 
                 <button
@@ -161,7 +173,7 @@ export default function ConstraintAdapterModal({
                 >
                   <BatteryLow className={`w-4 h-4 mb-1.5 ${activeConstraintType === 'readiness' ? 'text-accent' : 'text-text-muted'}`} />
                   <span className="text-xs font-bold block">{t('adapt.tired')}</span>
-                  <span className="text-2xs text-text-muted">{t('adapt.lowEnergy')}</span>
+                  <span className="text-xs text-text-muted">{t('adapt.lowEnergy')}</span>
                 </button>
 
                 <button
@@ -178,7 +190,7 @@ export default function ConstraintAdapterModal({
                 >
                   <Dumbbell className={`w-4 h-4 mb-1.5 ${activeConstraintType === 'equipment' ? 'text-accent' : 'text-text-muted'}`} />
                   <span className="text-xs font-bold block">{t('adapt.equipmentBusy')}</span>
-                  <span className="text-2xs text-text-muted">{t('adapt.stationTaken')}</span>
+                  <span className="text-xs text-text-muted">{t('adapt.stationTaken')}</span>
                 </button>
               </div>
 
@@ -245,7 +257,7 @@ export default function ConstraintAdapterModal({
               </button>
 
               {showDetailedExplanation && (
-                <div className="mt-2 p-3 rounded-xl bg-bg-secondary border border-border/70 text-2xs space-y-1.5 animate-fade-in font-mono">
+                <div className="mt-2 p-3 rounded-xl bg-bg-secondary border border-border/70 text-xs space-y-1.5 animate-fade-in font-mono">
                   {changesSummary.map((change, i) => (
                     <div key={i} className="text-text-secondary">
                       &bull; {change}
@@ -279,6 +291,7 @@ export default function ConstraintAdapterModal({
                 {t('adapt.whichOccupied')}
               </span>
               <select
+                aria-label={t('adapt.whichOccupied')}
                 value={selectedExName}
                 onChange={(e) => {
                   setSelectedExName(e.target.value);
@@ -320,14 +333,14 @@ export default function ConstraintAdapterModal({
                           {alt.targetSets}×{alt.targetReps} @{alt.targetRpe}
                         </span>
                       </div>
-                      <p className="text-2xs text-text-muted mt-1 leading-snug">
+                      <p className="text-xs text-text-muted mt-1 leading-snug">
                         {alt.stimulusReason}
                       </p>
                     </button>
                   ))}
                 </div>
               ) : (
-                <div className="p-3 rounded-xl bg-bg-secondary/50 text-2xs text-text-muted">
+                <div className="p-3 rounded-xl bg-bg-secondary/50 text-xs text-text-muted">
                   {t('adapt.noSwap')}
                 </div>
               )}

@@ -121,7 +121,7 @@ export default function WeeklyHabitMatrix({
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-2xs font-bold text-text-secondary tabular-nums">{rangeLabel}</span>
+          <span className="text-xs font-bold text-text-secondary tabular-nums">{rangeLabel}</span>
           <button
             type="button"
             onClick={() => onWeekChange?.(1)}
@@ -140,7 +140,7 @@ export default function WeeklyHabitMatrix({
           {days.map((d) => (
             <div
               key={d.dateStr}
-              className={`${singleDay ? 'w-10 shrink-0' : 'flex-1'} text-center text-[0.5625rem] ${d.dateStr === todayStr ? 'text-accent-text font-bold' : 'text-text-muted'}`}
+              className={`${singleDay ? 'w-10 shrink-0' : 'flex-1'} text-center text-xs ${d.dateStr === todayStr ? 'text-accent-text font-bold' : 'text-text-muted'}`}
             >
               {d.letter} {d.date.getDate()}
             </div>

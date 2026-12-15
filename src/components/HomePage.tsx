@@ -729,7 +729,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                 / {formatNumber(fuelStats.targetCalories)}
               </span>
             ) : (
-              <span className="text-2xs text-accent-text font-semibold block mt-1">
+              <span className="text-xs text-accent-text font-semibold block mt-1">
                 {t('targets.setWeightPrompt')}
               </span>
             )}
@@ -760,7 +760,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                 / {fuelStats.targetProtein} g
               </span>
             ) : (
-              <span className="text-2xs text-accent-text font-semibold block mt-1">
+              <span className="text-xs text-accent-text font-semibold block mt-1">
                 {t('targets.setWeightPrompt')}
               </span>
             )}
@@ -794,7 +794,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <button
             type="button"
             onClick={() => onNavigate('meals')}
-            className="text-2xs text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+            className="text-xs text-text-muted hover:text-text-primary transition-colors cursor-pointer"
           >
             {t('home.carbsFat', { carbs: fuelStats.carbs, fat: fuelStats.fat })}
           </button>
@@ -840,7 +840,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                         for (const s of checkIn.sessions) dismissCheckIn(`missed:${s.date}:${s.name}`);
                         handleStartWorkoutFromHome(plan);
                       }}
-                      className="mt-2 px-3 py-1.5 rounded-lg bg-accent text-accent-on text-2xs font-bold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer"
+                      className="mt-2 px-3 py-1.5 rounded-lg bg-accent text-accent-on text-xs font-bold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer"
                     >
                       {t('home.doItToday', { name: plan.name })}
                     </button>
@@ -973,7 +973,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                 : t('home.streakStart')}
             </p>
             {streakInfo.currentStreak > 0 && streak.freezesAvailable > 0 && (
-              <span className="inline-flex items-center gap-1 text-2xs font-semibold text-text-muted ml-auto shrink-0">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-text-muted ml-auto shrink-0">
                 <Snowflake className="w-3.5 h-3.5" aria-hidden="true" />
                 {t(streak.freezesAvailable === 1 ? 'home.freezesOne' : 'home.freezesMany', { count: streak.freezesAvailable })}
               </span>
@@ -981,7 +981,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           </div>
         )}
         {uiPreferences.gamificationEnabled && streakInfo.freezeConsumed && (
-          <p className="text-2xs text-text-muted -mt-1 mb-3">
+          <p className="text-xs text-text-muted -mt-1 mb-3">
             {t('home.freezeCovered')}
           </p>
         )}
@@ -1018,7 +1018,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
             : t('home.streakStart')}
         </p>
         {streakInfo.currentStreak > 0 && streak.freezesAvailable > 0 && (
-          <span className="inline-flex items-center gap-1 text-2xs font-semibold text-text-muted ml-auto shrink-0">
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-text-muted ml-auto shrink-0">
             <Snowflake className="w-3.5 h-3.5" aria-hidden="true" />
             {t(streak.freezesAvailable === 1 ? 'home.freezesOne' : 'home.freezesMany', { count: streak.freezesAvailable })}
           </span>
@@ -1041,7 +1041,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-accent/15 text-accent flex items-center justify-center">
             <Camera className="w-4 h-4" />
           </span>
-          <span className="text-2xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.mealScan')}</span>
+          <span className="text-xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.mealScan')}</span>
         </button>
         <button
           type="button"
@@ -1051,7 +1051,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-accent/15 text-accent flex items-center justify-center">
             <Barcode className="w-4 h-4" />
           </span>
-          <span className="text-2xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.scan')}</span>
+          <span className="text-xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.scan')}</span>
         </button>
         <button
           type="button"
@@ -1061,7 +1061,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-accent/15 text-accent flex items-center justify-center">
             <Scale className="w-4 h-4" />
           </span>
-          <span className="text-2xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.weight')}</span>
+          <span className="text-xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.weight')}</span>
         </button>
         <button
           type="button"
@@ -1071,7 +1071,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-accent/15 text-accent flex items-center justify-center">
             <Video className="w-4 h-4" />
           </span>
-          <span className="text-2xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.formCheck')}</span>
+          <span className="text-xs font-semibold text-text-secondary w-full text-center leading-tight break-words">{t('home.formCheck')}</span>
         </button>
       </div>
 
@@ -1141,7 +1141,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
             <span className="text-xl sm:text-2xl font-bold text-text-primary tabular-nums leading-tight">
               {readiness.score} <span className="text-sm font-semibold text-text-muted">{t(READINESS_LABEL_KEY[readiness.band] ?? 'home.readinessReady')}</span>
             </span>
-            <span className="flex items-center gap-0.5 text-2xs font-semibold text-text-muted mt-1">
+            <span className="flex items-center gap-0.5 text-xs font-semibold text-text-muted mt-1">
               {t('home.details')}
               <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
             </span>
@@ -1206,7 +1206,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
               </span>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-text-primary">{homeChallenge.def.titleKey ? t(homeChallenge.def.titleKey) : homeChallenge.def.title}</p>
-                <p className="text-2xs text-text-muted mt-0.5 leading-relaxed">{homeChallenge.def.descriptionKey ? t(homeChallenge.def.descriptionKey) : homeChallenge.def.description}</p>
+                <p className="text-xs text-text-muted mt-0.5 leading-relaxed">{homeChallenge.def.descriptionKey ? t(homeChallenge.def.descriptionKey) : homeChallenge.def.description}</p>
               </div>
             </div>
             {!homeChallenge.optedIn && (
@@ -1271,14 +1271,16 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           on the Chalk/Graphite palette. */}
       <div className="bg-bg-card border border-border/80 rounded-2xl p-5 shadow-xs text-center">
         <p className="text-xs text-text-muted italic leading-relaxed">&ldquo;{dailyQuote.text}&rdquo;</p>
-        <p className="text-2xs text-text-muted mt-1 font-mono">— {dailyQuote.author}</p>
+        <p className="text-xs text-text-muted mt-1 font-mono">— {dailyQuote.author}</p>
       </div>
       </div>
     ),
   };
 
+  // AND-11: no pt-* utility on the root — it would override .page's
+  // safe-area-inset-top padding (utilities layer beats components).
   return (
-    <div className="page animate-fade-in flex flex-col gap-6 page-bottom-safe max-w-md mx-auto px-5 pt-3">
+    <div className="page animate-fade-in flex flex-col gap-6 page-bottom-safe max-w-md mx-auto px-5">
       {/* ── 1. HEADER (Screen 8 & Screen 9) ─────────────────────────────────── */}
       <header className="flex items-center justify-between pt-1">
         <div>
@@ -1305,7 +1307,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           </button>
         </div>
       </header>
-      <p className="-mt-4 text-right text-2xs text-text-muted">{syncText}</p>
+      <p className="-mt-4 text-right text-xs text-text-muted">{syncText}</p>
 
       {/* Task 2.4: guest backup nudge — renders nothing unless a
           milestone is due (see src/lib/backup-nudge.ts). */}
@@ -1319,7 +1321,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <button
             type="button"
             onClick={() => setIsChangeWorkoutOpen(true)}
-            className="text-2xs font-semibold text-text-muted hover:text-text-primary flex items-center gap-0.5 transition-colors cursor-pointer"
+            className="text-xs font-semibold text-text-muted hover:text-text-primary flex items-center gap-0.5 transition-colors cursor-pointer"
           >
             {/* UX #11: the old label "Adaptive Split" meant nothing to a
                 normal user — the button changes today's workout, so it
@@ -1468,7 +1470,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
             <div className="p-4 border-b border-border flex items-center justify-between shrink-0 bg-bg-card">
               <div>
                 <h2 className="text-base font-bold text-text-primary">{t('home.changeWorkoutTitle')}</h2>
-                <p className="text-2xs text-text-muted">{t('home.changeWorkoutHint')}</p>
+                <p className="text-xs text-text-muted">{t('home.changeWorkoutHint')}</p>
               </div>
               <button
                 type="button"
@@ -1528,7 +1530,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                                 )}
                               </div>
                               {bodyParts.length > 0 && (
-                                <span className="text-2xs text-accent-text font-medium block mt-0.5">
+                                <span className="text-xs text-accent-text font-medium block mt-0.5">
                                   {bodyParts.map((b) => (BODY_PART_KEY[b] ? t(BODY_PART_KEY[b]) : b)).join(' • ')}
                                 </span>
                               )}

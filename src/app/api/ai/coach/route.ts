@@ -97,7 +97,7 @@ import { RateLimitUnavailableError, checkRateLimit } from '@/lib/rate-limit';
 import { validateCoachOutput } from '@/lib/coach-output';
 import { detectSafetyStop, COACH_CHAT_REFER_OUT } from '@/lib/coach-chat';
 import { checkAiDailyQuota, aiQuotaExceededResponse, AiActorAuthError } from '@/lib/ai-quota';
-import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse } from '@/lib/server-security';
 
 export async function POST(req: Request) {
   // 1. Rate limiting: 25 requests per minute per client IP
@@ -376,12 +376,12 @@ Schema:
     if (error instanceof AiGlobalCapExceededError) {
       return NextResponse.json({ error: 'AI_DAILY_CAP' }, { status: 429 });
     }
-    const rawMsg = error?.message || 'Failed to process AI Coach request.';
+    // SEC-6: generic client message; detail in server logs only.
     reportServerError(req, '/api/ai/coach', error); // REL-5
     return NextResponse.json(
       {
         error: 'GEMINI_ERROR',
-        message: redactSecrets(rawMsg),
+        message: 'The coach could not complete that request. Please try again.',
       },
       { status: 500 }
     );

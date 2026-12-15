@@ -22,6 +22,7 @@ import {
   isJunkMealParse,
   nextFoodItemOnQuantityChange,
   nextFoodItemOnUnitChange,
+  nextFoodItemOnNameChange,
   getSafeMinCalories,
   normalizeCalorieDelta,
 } from '@/lib/macros';
@@ -517,38 +518,16 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
           setShowSuggestions((s) => ({ ...s, [index]: false }));
         }
 
-        if (name.length > 1 && next[index].quantity !== undefined && (next[index].quantity as number) > 0) {
-          const est = estimateMacros(name, next[index].quantity, next[index].unit);
-          // New food identity → reset the ghee/oil state to this dish's
-          // database assumption (undefined for non-Indian dishes).
-          const oil = defaultOilForFood(name);
-          next[index] = {
-            ...next[index],
-            calories: est.calories,
-            proteinG: est.proteinG,
-            carbsG:   est.carbsG,
-            fatG:     est.fatG,
-            isUnmatched: est.isUnmatched,
-            isApproximateMatch: est.isApproximateMatch,
-            matchedEntry: est.matchedEntry,
-            customFoodId: undefined,
-            oilAssumedTsp: oil?.assumedTsp,
-            oilLevel: oil?.level,
-          };
-        } else if (name.length > 1) {
-          // Pre-play D-UX-7: resolve the match state as soon as the
-          // name is typed — the not-in-database warning must not wait
-          // for a quantity. Macros stay untouched (they are computed
-          // per quantity); only the match flags are refreshed, using a
-          // nominal estimate whose values are discarded.
-          const est = estimateMacros(name, 100, next[index].unit);
-          next[index] = {
-            ...next[index],
-            isUnmatched: est.isUnmatched,
-            isApproximateMatch: est.isApproximateMatch,
-            matchedEntry: est.matchedEntry,
-          };
-        }
+        // FUNC-72: the name decision lives in one tested place
+        // (macros.ts) — renaming with quantity unset zeroes the
+        // previous food's macros instead of keeping them in totals.
+        const renamed = nextFoodItemOnNameChange(prev[index], value as string);
+        const oil = defaultOilForFood(name);
+        next[index] = {
+          ...renamed,
+          oilAssumedTsp: oil?.assumedTsp,
+          oilLevel: oil?.level,
+        };
       }
 
       if (field === 'quantity') {
@@ -1799,7 +1778,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
             aria-label={t('meals.optionsAria')}
           >
             <Sliders className="w-4 h-4 text-accent" />
-            <span className="text-2xs font-bold text-text-primary font-mono hidden sm:inline">{t('meals.options')}</span>
+            <span className="text-xs font-bold text-text-primary font-mono hidden sm:inline">{t('meals.options')}</span>
           </button>
         </div>
       </header>
@@ -1933,7 +1912,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                 })}
               </div>
               {dayTargets && (
-                <p className="text-2xs text-text-muted text-center leading-relaxed px-2">
+                <p className="text-xs text-text-muted text-center leading-relaxed px-2">
                   {renderLocalizedSentence(t, language, dayTargets.noteI18n, dayTargets.note)}
                 </p>
               )}
@@ -1951,7 +1930,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                     {displayGoals.calorieDelta < 0 && (
                       <> · ≈{(Math.abs(displayGoals.calorieDelta * 7) / 7000).toFixed(2)} {t('meals.perWeek')}</>
                     )}
-                    <span className="block text-2xs opacity-80">
+                    <span className="block text-xs opacity-80">
                       {displayGoals.calorieDelta < 0
                         ? t('meals.deficitNote', { floor: formatNumber(getSafeMinCalories(profile?.gender || 'male')) })
                         : t('meals.surplusNote')}
@@ -1959,7 +1938,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   </span>
                 )}
                 {typeof todayMacros.sugarG === 'number' && (
-                  <p className="w-full text-center text-2xs text-text-muted pt-1">
+                  <p className="w-full text-center text-xs text-text-muted pt-1">
                     {t('meals.sugarNote')}{' '}
                     <span className="font-bold text-text-secondary">{Math.round(todayMacros.sugarG)}g</span>{' '}
                     {t('meals.sugarNoteSuffix')}
@@ -1977,7 +1956,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   {Math.round(todayMacros.proteinG)}g
                 </span>
                 {!targetsNeedBodyStats && (
-                  <span className="text-2xs text-text-muted block">
+                  <span className="text-xs text-text-muted block">
                     / {displayGoals?.proteinG || proteinTargetG}g
                   </span>
                 )}
@@ -1990,7 +1969,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   {Math.round(todayMacros.carbsG)}g
                 </span>
                 {!targetsNeedBodyStats && (
-                  <span className="text-2xs text-text-muted block">
+                  <span className="text-xs text-text-muted block">
                     / {displayGoals?.carbsG || splitFallback.carbsG}g
                   </span>
                 )}
@@ -2003,7 +1982,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   {Math.round(todayMacros.fatG)}g
                 </span>
                 {!targetsNeedBodyStats && (
-                  <span className="text-2xs text-text-muted block">
+                  <span className="text-xs text-text-muted block">
                     / {displayGoals?.fatG || splitFallback.fatG}g
                   </span>
                 )}
@@ -2125,7 +2104,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
               </div>
               <div>
                 <span className="text-xs font-bold text-text-primary block">{t('meals.scanMeal')}</span>
-                <span className="text-2xs text-text-muted">{t('meals.takePhoto')}</span>
+                <span className="text-xs text-text-muted">{t('meals.takePhoto')}</span>
               </div>
             </button>
 
@@ -2139,7 +2118,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
               </div>
               <div>
                 <span className="text-xs font-bold text-text-primary block">{t('meals.scanBarcode')}</span>
-                <span className="text-2xs text-text-muted">{t('meals.packagedProducts')}</span>
+                <span className="text-xs text-text-muted">{t('meals.packagedProducts')}</span>
               </div>
             </button>
           </div>
@@ -2197,7 +2176,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
           {/* Last AI meal parse — persistent surface for the report button */}
           {lastAiMealParse && (
             <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-accent/10 border border-accent/25">
-              <span className="text-2xs text-text-secondary truncate">
+              <span className="text-xs text-text-secondary truncate">
                 <strong className="text-text-primary">{t('meals.aiLogged')}</strong> {lastAiMealParse.mealName} — {lastAiMealParse.snippet}
               </span>
               <button
@@ -2387,7 +2366,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
         {todayMeals.length === 0 ? (
           <div className="p-6 text-center rounded-xl bg-bg-secondary/40 border border-dashed border-border/80 space-y-1.5">
             <p className="text-xs font-bold text-text-primary">{t('meals.noMealsToday')}</p>
-            <p className="text-2xs text-text-muted max-w-xs mx-auto">
+            <p className="text-xs text-text-muted max-w-xs mx-auto">
               {t('meals.noMealsTodayHint')}
             </p>
           </div>
@@ -2421,7 +2400,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                           </span>
                         )}
                       </div>
-                      <p className="text-2xs text-text-muted truncate mt-1" title={meal.foods.map((f) => f.name).join(", ")}>
+                      <p className="text-xs text-text-muted truncate mt-1" title={meal.foods.map((f) => f.name).join(", ")}>
                         {meal.foods.map((f) => f.name).join(", ")}
                       </p>
                     </div>
@@ -2541,7 +2520,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-base font-extrabold text-text-primary">{t('meals.historyTitle')}</h2>
-          <p className="text-2xs text-text-muted">{t('meals.historySubtitle')}</p>
+          <p className="text-xs text-text-muted">{t('meals.historySubtitle')}</p>
         </div>
         <div className="flex items-center gap-2">
           {/* Audit phase 5, task 5.1(d): hidden while the list is
@@ -2578,7 +2557,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
           </div>
           <div>
             <h3 className="text-sm font-bold text-text-primary">{t('meals.noMealsTitle')}</h3>
-            <p className="text-2xs text-text-muted mt-1 max-w-xs mx-auto">
+            <p className="text-xs text-text-muted mt-1 max-w-xs mx-auto">
               {t('meals.noMealsHint')}
             </p>
           </div>
@@ -2619,7 +2598,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                     <span className="text-xs font-black text-text-primary tabular-nums block font-mono">
                       ~{Math.round(dayMacros.calories)} cal
                     </span>
-                    <span className="text-2xs text-accent-text font-semibold block font-mono">
+                    <span className="text-xs text-accent-text font-semibold block font-mono">
                       {Math.round(dayMacros.proteinG)}g P • {Math.round(dayMacros.carbsG)}g C • {Math.round(dayMacros.fatG)}g F
                     </span>
                   </div>
@@ -2653,7 +2632,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                 </span>
                               )}
                             </div>
-                            <p className="text-2xs text-text-muted truncate mt-0.5" title={meal.foods.map((f) => f.name).join(", ")}>
+                            <p className="text-xs text-text-muted truncate mt-0.5" title={meal.foods.map((f) => f.name).join(", ")}>
                               {meal.foods.map((f) => f.name).join(", ")}
                             </p>
                           </div>
@@ -2763,7 +2742,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
         <div className="flex items-center justify-between pb-2 border-b border-border/60">
           <div>
             <h2 className="text-sm font-extrabold text-text-primary">{t('meals.macroGoalsTitle')}</h2>
-            <p className="text-2xs text-text-muted">{t('meals.goalsSubtitle')}</p>
+            <p className="text-xs text-text-muted">{t('meals.goalsSubtitle')}</p>
           </div>
           <button
             type="button"
@@ -2965,7 +2944,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                       key={template}
                       type="button"
                       onClick={() => setMealName(template)}
-                      className={`px-2.5 py-1 rounded-full text-[0.6875rem] font-mono font-semibold border transition-colors ${
+                      className={`px-2.5 py-1 rounded-full text-2xs font-mono font-semibold border transition-colors ${
                         mealName === template
                           ? 'bg-accent text-accent-on font-bold border-accent'
                           : 'bg-bg-elevated border-border text-text-secondary hover:border-accent/60 hover:text-accent-text'
@@ -3003,7 +2982,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                         key={fav.id}
                         type="button"
                         onClick={() => handleAddFavoriteToMeal(fav)}
-                        className="flex-shrink-0 px-2.5 py-1 rounded-lg bg-bg-elevated border border-border text-2xs text-text-secondary hover:text-accent-text hover:border-accent/60 flex items-center gap-1 transition-colors"
+                        className="flex-shrink-0 px-2.5 py-1 rounded-lg bg-bg-elevated border border-border text-xs text-text-secondary hover:text-accent-text hover:border-accent/60 flex items-center gap-1 transition-colors"
                       >
                         <Star className="w-3 h-3 text-accent fill-accent" />
                         <span>{fav.name}</span>
@@ -3043,7 +3022,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   <div className="border border-dashed border-border/80 rounded-xl p-5 text-center bg-bg-elevated/20">
                     <Utensils className="w-6 h-6 text-text-muted mx-auto mb-1.5 opacity-40" />
                     <p className="text-xs text-text-secondary font-medium">{t('meals.noFoodsInMeal')}</p>
-                    <p className="text-[0.6875rem] text-text-muted font-mono mt-0.5">
+                    <p className="text-xs text-text-muted font-mono mt-0.5">
                       {t('meals.addFoodHint')}
                     </p>
                     <button
@@ -3081,7 +3060,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                         >
                           {/* Row header: label + favorite star + delete */}
                           <div className="flex items-center justify-between">
-                            <label htmlFor={`food-${i}-name`} className="text-2xs font-mono text-accent-text font-semibold">
+                            <label htmlFor={`food-${i}-name`} className="text-xs font-mono text-accent-text font-semibold">
                               FOOD {i + 1}
                             </label>
                             <div className="flex items-center gap-1">
@@ -3153,7 +3132,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                         )}
                                       </span>
                                       <span className="flex items-center gap-1.5 shrink-0">
-                                        <span className="text-2xs text-text-secondary font-medium">
+                                        <span className="text-xs text-text-secondary font-medium">
                                           {sugg.kind === 'custom' && sugg.customFood
                                             ? t('meals.suggKcalCustom', { kcal: Math.round(sugg.customFood.calories) })
                                             : t('meals.suggKcalDb', { kcal: Math.round(estimateMacros(sugg.name, 100, 'g').calories) })}
@@ -3212,7 +3191,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                           {/* Recipe assumption — what the DB values already
                               count for this dish (muted, honest). */}
                           {indianMeta && hasName && (
-                            <p className="text-2xs text-text-muted leading-relaxed">
+                            <p className="text-xs text-text-muted leading-relaxed">
                               {indianMeta.meta.assumption}
                             </p>
                           )}
@@ -3227,7 +3206,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                   matches nothing looked fine until a
                                   quantity was typed. */}
                               {(food.isUnmatched || food.isApproximateMatch) && (
-                                <div className="flex items-center gap-1.5 text-2xs text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2 py-1 rounded border border-amber-500/20 font-mono">
+                                <div className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2 py-1 rounded border border-amber-500/20 font-mono">
                                   <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 text-amber-700 dark:text-amber-400" />
                                   {/* Approximate rows carry another entry's values: name the
                                       entry so the estimate is never mistaken for a match. */}
@@ -3236,7 +3215,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                               )}
                               {/* Quantity guidance banner if quantity is missing */}
                               {!isQtySet ? (
-                                <p className="text-[0.6875rem] text-text-muted font-mono italic">
+                                <p className="text-xs text-text-muted font-mono italic">
                                   {t('meals.qtyHint')}
                                 </p>
                               ) : (
@@ -3260,7 +3239,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                               {/* Editable macro input fields */}
                               <div className="grid grid-cols-4 gap-1.5 pt-0.5">
                                 <div>
-                                  <label htmlFor={`food-${i}-calories`} className="text-2xs text-text-muted block mb-0.5 font-mono">
+                                  <label htmlFor={`food-${i}-calories`} className="text-xs text-text-muted block mb-0.5 font-mono">
                                     {isQtySet ? '~CAL' : 'CAL'}
                                   </label>
                                   <input
@@ -3273,7 +3252,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                   />
                                 </div>
                                 <div>
-                                  <label htmlFor={`food-${i}-protein`} className="text-2xs text-text-muted block mb-0.5 font-mono">
+                                  <label htmlFor={`food-${i}-protein`} className="text-xs text-text-muted block mb-0.5 font-mono">
                                     {isQtySet ? '~PRO' : 'PRO'}
                                   </label>
                                   <input
@@ -3287,7 +3266,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                   />
                                 </div>
                                 <div>
-                                  <label htmlFor={`food-${i}-carbs`} className="text-2xs text-text-muted block mb-0.5 font-mono">
+                                  <label htmlFor={`food-${i}-carbs`} className="text-xs text-text-muted block mb-0.5 font-mono">
                                     {isQtySet ? '~CARB' : 'CARB'}
                                   </label>
                                   <input
@@ -3301,7 +3280,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                   />
                                 </div>
                                 <div>
-                                  <label htmlFor={`food-${i}-fat`} className="text-2xs text-text-muted block mb-0.5 font-mono">
+                                  <label htmlFor={`food-${i}-fat`} className="text-xs text-text-muted block mb-0.5 font-mono">
                                     {isQtySet ? '~FAT' : 'FAT'}
                                   </label>
                                   <input
@@ -3323,7 +3302,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                   <button
                                     type="button"
                                     onClick={() => handleSaveMyVersion(i)}
-                                    className="text-2xs font-semibold text-accent-text hover:underline cursor-pointer"
+                                    className="text-xs font-semibold text-accent-text hover:underline cursor-pointer"
                                   >
                                     {food.customFoodId ? t('meals.updateMyVersion') : t('meals.saveAsMyVersion')}
                                   </button>
@@ -3343,7 +3322,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                         key={level.id}
                                         type="button"
                                         onClick={() => handleOilChange(i, level.id)}
-                                        className={`px-2 py-1 rounded-md text-2xs font-semibold transition-all cursor-pointer ${
+                                        className={`px-2 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                                           (food.oilLevel || 'none') === level.id
                                             ? 'bg-accent text-accent-on'
                                             : 'bg-bg-elevated text-text-muted border border-border/60 hover:text-text-primary'
@@ -3406,12 +3385,12 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                 return (
                   <>
                     {zeroFood && (
-                      <p className="text-2xs text-warning font-medium mb-3">
+                      <p className="text-xs text-warning font-medium mb-3">
                         {t('meals.zeroNutritionHint', { name: zeroFood.name.trim() })}
                       </p>
                     )}
                     {nameMissing && hasNamedFood && !zeroFood && (
-                      <p className="text-2xs text-warning font-medium mb-3">
+                      <p className="text-xs text-warning font-medium mb-3">
                         {t('meals.mealNameRequiredHint')}
                       </p>
                     )}
@@ -3456,7 +3435,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   <h3 className="font-bold text-base text-text-primary leading-tight">
                     {t('meals.dailyMacroTargets')}
                   </h3>
-                  <p className="text-2xs text-text-muted font-mono">{t('meals.pacingSubtitle')}</p>
+                  <p className="text-xs text-text-muted font-mono">{t('meals.pacingSubtitle')}</p>
                 </div>
               </div>
               <button
@@ -3476,7 +3455,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                     <Sparkles className="w-3.5 h-3.5 text-accent" />
                     {t('meals.macroEngine')}
                   </p>
-                  <p className="text-[0.6875rem] text-text-muted font-mono">
+                  <p className="text-xs text-text-muted font-mono">
                     {hasRealBodyStats(profile)
                       ? t('meals.basedOnBw', { kg: profile?.bodyweightKg || DEFAULT_BODYWEIGHT_KG })
                       : t('targets.setWeightPrompt')}
@@ -3516,14 +3495,14 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   <button
                     type="button"
                     onClick={() => setShowGoalWhy((v) => !v)}
-                    className="ml-auto text-2xs font-bold text-accent-text hover:underline cursor-pointer"
+                    className="ml-auto text-xs font-bold text-accent-text hover:underline cursor-pointer"
                     aria-expanded={showGoalWhy}
                   >
                     {t('goals.whyTitle')}
                   </button>
                 </div>
                 {showGoalWhy && (
-                  <div className="p-3 rounded-lg bg-bg-secondary border border-border/70 space-y-1.5 text-[0.6875rem] text-text-secondary">
+                  <div className="p-3 rounded-lg bg-bg-secondary border border-border/70 space-y-1.5 text-xs text-text-secondary">
                     {macroGoals.inputsSnapshot && (
                       <p>
                         {t('goals.whyInputs', {
@@ -3634,11 +3613,11 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                       <span className="text-text-muted">{t('meals.macroSum')} </span>
                       <span className="font-bold text-text-primary">{macroSum} kcal</span>
                       {Math.abs(delta) > 5 ? (
-                        <span className={`ml-1.5 text-2xs font-semibold ${delta > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-sky-400'}`}>
+                        <span className={`ml-1.5 text-xs font-semibold ${delta > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-sky-400'}`}>
                           ({delta > 0 ? `+${delta}` : `${delta}`} kcal)
                         </span>
                       ) : (
-                        <span className="ml-1.5 text-2xs font-semibold text-emerald-400">{t('meals.balanced')}</span>
+                        <span className="ml-1.5 text-xs font-semibold text-emerald-400">{t('meals.balanced')}</span>
                       )}
                     </div>
                     {Math.abs(delta) > 5 && calVal > 0 && (
@@ -3654,7 +3633,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   {guardrails.length > 0 && (
                     <div className="space-y-1">
                       {guardrails.map((w) => (
-                        <p key={w} className="text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">
+                        <p key={w} className="text-xs font-semibold text-amber-700 dark:text-amber-400">
                           {w === 'fat-below-kcal-fraction'
                             ? t('goals.warnFatFraction')
                             : w === 'fat-below-per-kg'
@@ -3783,7 +3762,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
               </button>
             </div>
 
-            <p className="text-2xs text-text-muted">
+            <p className="text-xs text-text-muted">
               {t('meals.managePinnedHint')}
             </p>
 
@@ -3796,7 +3775,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                 >
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-xs text-text-primary break-words" title={fav.name}>{fav.name}</p>
-                    <p className="text-2xs text-text-muted mt-0.5">
+                    <p className="text-xs text-text-muted mt-0.5">
                       {fav.defaultQuantity ? `${fav.defaultQuantity} ${fav.unit}` : fav.unit} •{' '}
                       <span className="text-accent font-semibold">~{fav.calories} kcal</span> •{' '}
                       <span className="text-macro-protein font-semibold">~{fav.proteinG}g P</span>
@@ -3839,7 +3818,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   <AlertTriangle className="w-4 h-4" />
                   <span>{t('meals.removeAllPinned', { count: favoriteFoods.length })}</span>
                 </div>
-                <p className="text-2xs text-text-muted">
+                <p className="text-xs text-text-muted">
                   {t('meals.clearPinnedWarn')}
                 </p>
                 <div className="flex gap-2 pt-1">
@@ -3899,7 +3878,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                 <h2 className="text-base font-bold text-text-primary">
                   {isNewPinned ? t('meals.addPinnedFood') : t('meals.editPinnedFood', { name: editingPinnedFood?.name ?? '' })}
                 </h2>
-                <p className="text-2xs text-text-muted mt-0.5">
+                <p className="text-xs text-text-muted mt-0.5">
                   {t('meals.pinnedFormHint')}
                 </p>
               </div>
@@ -4094,7 +4073,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('meals.toolsMacroTargets')}</h4>
-                    <p className="text-2xs text-text-muted">
+                    <p className="text-xs text-text-muted">
                       {macroGoals ? `${formatCalories(macroGoals.calories)} • ${macroGoals.proteinG}g P` : t('meals.toolsAutoCalc')}
                     </p>
                   </div>
@@ -4116,7 +4095,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('meals.toolsHydration')}</h4>
-                    <p className="text-2xs text-text-muted">
+                    <p className="text-xs text-text-muted">
                       {t('meals.toolsHydrationHint', { target: formatWater(waterTargetMl) })}
                     </p>
                   </div>
@@ -4138,7 +4117,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('meals.toolsSupplements')}</h4>
-                    <p className="text-2xs text-text-muted">
+                    <p className="text-xs text-text-muted">
                       {t('meals.toolsSupplementsHint', { grams: dailyCreatineTarget })}
                     </p>
                   </div>
@@ -4160,7 +4139,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('meals.toolsManagePinned')}</h4>
-                    <p className="text-2xs text-text-muted">
+                    <p className="text-xs text-text-muted">
                       {t('meals.toolsSavedItems', { count: favoriteFoods.length })}
                     </p>
                   </div>
@@ -4185,7 +4164,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('meals.toolsPastHistory')}</h4>
-                    <p className="text-2xs text-text-muted">{t('meals.toolsPastHistoryHint')}</p>
+                    <p className="text-xs text-text-muted">{t('meals.toolsPastHistoryHint')}</p>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-text-muted" />
@@ -4206,7 +4185,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                     </div>
                     <div>
                       <h4 className="text-xs font-bold text-text-primary group-hover:text-accent-text transition-colors">{t('meals.toolsCopyYesterday')}</h4>
-                      <p className="text-2xs text-text-muted">
+                      <p className="text-xs text-text-muted">
                         {t('meals.toolsCopyYesterdayHint', { count: yesterdayMeals.length, kcal: Math.round(yesterdayMacros.calories) })}
                       </p>
                     </div>

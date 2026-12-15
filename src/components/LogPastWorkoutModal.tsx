@@ -602,7 +602,7 @@ export default function LogPastWorkoutModal({
                         {t('lp.logComplete')}
                       </button>
                     </div>
-                    <p className="text-2xs text-text-muted">
+                    <p className="text-xs text-text-muted">
                       {t('lp.quickHint')}
                     </p>
                   </div>
@@ -610,7 +610,7 @@ export default function LogPastWorkoutModal({
                 {/* Date */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-2xs font-mono font-semibold uppercase text-text-muted">
+                    <label htmlFor="lp-date" className="text-2xs font-mono font-semibold uppercase text-text-muted">
                       {t('lp.date')}
                     </label>
                     <div className="flex items-center gap-1">
@@ -635,6 +635,7 @@ export default function LogPastWorkoutModal({
                     </div>
                   </div>
                   <input
+                    id="lp-date"
                     type="date"
                     value={date}
                     max={todayStr}
@@ -645,11 +646,12 @@ export default function LogPastWorkoutModal({
 
                 {/* Duration */}
                 <div>
-                  <label className="text-2xs font-mono font-semibold uppercase text-text-muted block mb-1">
+                  <label htmlFor="lp-duration" className="text-2xs font-mono font-semibold uppercase text-text-muted block mb-1">
                     {t('lp.duration')}
                   </label>
                   <div className="relative">
                     <input
+                      id="lp-duration"
                       type="number"
                       min="1"
                       max="300"
@@ -666,10 +668,11 @@ export default function LogPastWorkoutModal({
 
                 {/* Session Name */}
                 <div>
-                  <label className="text-2xs font-mono font-semibold uppercase text-text-muted block mb-1">
+                  <label htmlFor="lp-title" className="text-2xs font-mono font-semibold uppercase text-text-muted block mb-1">
                     {t('lp.sessionTitle')}
                   </label>
                   <input
+                    id="lp-title"
                     type="text"
                     value={workoutName}
                     onChange={(e) => setWorkoutName(e.target.value)}
@@ -733,7 +736,7 @@ export default function LogPastWorkoutModal({
                         </span>
                         <div>
                           <h4 className="text-sm font-bold text-text-primary leading-tight">{ex.name}</h4>
-                          <span className="text-2xs text-text-muted font-mono">
+                          <span className="text-xs text-text-muted font-mono">
                             {isBW ? t('lp.bodyweight') : t('lp.loaded', { unit: userUnit })}
                           </span>
                         </div>
@@ -802,6 +805,7 @@ export default function LogPastWorkoutModal({
                               type="text"
                               inputMode="decimal"
                               placeholder={isBW ? '0 (BW)' : '60'}
+                              aria-label={`${t('lp.set')} ${sIdx + 1} — ${isBW ? t('lp.added', { unit: userUnit }) : t('lp.load', { unit: userUnit })}`}
                               value={set.weight === 0 && isBW ? '' : (set.weight ?? '')}
                               onFocus={(e) => e.target.select()}
                               onChange={(e) => {
@@ -822,6 +826,7 @@ export default function LogPastWorkoutModal({
                               type="text"
                               inputMode="numeric"
                               placeholder="8"
+                              aria-label={`${t('lp.set')} ${sIdx + 1} — ${t('lp.reps')}`}
                               value={set.reps ?? ''}
                               onFocus={(e) => e.target.select()}
                               onChange={(e) => {

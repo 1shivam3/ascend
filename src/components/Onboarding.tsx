@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { useStore } from '@/lib/store';
+import { useStore, getLastImportPhotosPersistFailed } from '@/lib/store';
+import ConfirmationModal from '@/components/ConfirmationModal';
+import { useShallow } from 'zustand/react/shallow';
 import { isLoggedOutLatchSet } from '@/lib/logged-out-latch';
 import {
   stageOnboardingCommit,
@@ -10,10 +12,10 @@ import {
   type OnboardingStagedCommit,
 } from '@/lib/onboarding-staging';
 import type { AuthUser } from '@/lib/supabase/sync';
-import { AthleteGoal, Gender, Unit, UserMode, DietPreference, AITrainingProfile, ATHLETE_GOAL_CONFIGS, resolvePrimaryGoal, MAX_ATHLETE_NAME_LENGTH } from '@/lib/types';
+import { AthleteGoal, Gender, Unit, UserMode, DietPreference, AITrainingProfile, ATHLETE_GOAL_CONFIGS, resolvePrimaryGoal, knownAthleteGoals, MAX_ATHLETE_NAME_LENGTH } from '@/lib/types';
 import { useAppNavigation } from '@/lib/navigation';
 import { safeRandomId, getLocalTodayStr, sanitizeAthleteName, formatNumber } from '@/lib/formatters';
-import { getOrCreateGuestId } from '@/lib/storage';
+import { getOrCreateGuestId, summarizeBackupForRestore, MAX_BACKUP_IMPORT_BYTES, type BackupRestoreSummary } from '@/lib/storage';
 import { estimateSessionMinutes } from '@/lib/workout-engine';
 import { canContinueFromGoalStep } from '@/lib/onboarding';
 import { calculateAgeFromDob } from '@/lib/age';
@@ -134,7 +136,10 @@ export default function Onboarding() {
           setCurrentScreen('details');
           return true;
         case 'summary':
-          setCurrentScreen('plan_offer');
+          // FUNC-56: summary is only reached after the offer was
+          // answered (Accept/Decline null it) or skipped (existing
+          // plans) — backing into plan_offer showed an empty offer.
+          setCurrentScreen('details');
           return true;
         default:
           return false;
@@ -231,6 +236,12 @@ export default function Onboarding() {
 
   // Local device snapshot detection
   const [backupSnapshot, setBackupSnapshot] = useState<any>(null);
+  // REL-11: restore awaiting overwrite confirmation (file or snapshot).
+  const [pendingRestore, setPendingRestore] = useState<{
+    kind: 'file' | 'snapshot';
+    text?: string;
+    summary: BackupRestoreSummary;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const {
@@ -244,10 +255,28 @@ export default function Onboarding() {
     setWeeklySchedule,
     setMacroGoals,
     setCreatineConfig,
-  } = useStore();
-  const currentMacroGoals = useStore((s) => s.macroGoals);
-  const profile = useStore((s) => s.profile);
-  const trainingProfile = useStore((s) => s.trainingProfile);
+    macroGoals: currentMacroGoals,
+    profile,
+    trainingProfile,
+  } = useStore(
+    // PERF-10: selector + shallow compare — no re-render on
+    // unrelated store writes.
+    useShallow((s) => ({
+      setProfile: s.setProfile,
+      setGoals: s.setGoals,
+      setUserMode: s.setUserMode,
+      setTrainingProfile: s.setTrainingProfile,
+      addBodyMetric: s.addBodyMetric,
+      importAllData: s.importAllData,
+      setPlannedWorkouts: s.setPlannedWorkouts,
+      setWeeklySchedule: s.setWeeklySchedule,
+      setMacroGoals: s.setMacroGoals,
+      setCreatineConfig: s.setCreatineConfig,
+      macroGoals: s.macroGoals,
+      profile: s.profile,
+      trainingProfile: s.trainingProfile,
+    })),
+  );
 
   // Detect Google auth session or local snapshots on-demand
   useEffect(() => {
@@ -261,6 +290,13 @@ export default function Onboarding() {
       // steps land on details-lite instead of a dead screen.
       if (screenParam === 'experience' || screenParam === 'schedule') {
         setCurrentScreen('details');
+      } else if (screenParam === 'summary' || screenParam === 'plan_offer') {
+        // FUNC-56: summary/plan_offer render a STAGED commit that only
+        // exists mid-flow. Deep-linking straight there showed default
+        // values, Continue applied nothing, and the profile gate
+        // bounced back into onboarding at the same URL — a loop.
+        // Land on goals, where a real flow can start.
+        setCurrentScreen('goals');
       } else if ((ONBOARDING_SCREENS as readonly string[]).includes(screenParam)) {
         setCurrentScreen(screenParam as OnboardingScreenId);
       }
@@ -304,9 +340,23 @@ export default function Onboarding() {
       } catch {}
     }
 
+    // FUNC-56: the restore subscription's unsubscribe used to be
+    // returned from inside the import().then() — the effect itself
+    // returned undefined, so it never ran and later sync events could
+    // yank the flow back to 'goals'. Track it (plus a cancelled flag
+    // for unmount-before-import) and clean up for real below.
+    let restoreCancelled = false;
+    let restoreUnsub: (() => void) | undefined;
+
     if (hasAuthCallback || hasExistingSession) {
       setIsRestoringAccount(true);
-      import('@/lib/supabase/sync').then(({ syncEngine }) => {
+      // FUNC-43: retry the dynamic import once (chunk-load flakes
+      // are transient) before the catch below gives up.
+      const loadSyncEngine = () => import('@/lib/supabase/sync');
+      loadSyncEngine()
+        .catch(() => loadSyncEngine())
+        .then(({ syncEngine }) => {
+        if (restoreCancelled) return;
         syncEngine.init();
         const currentUser = syncEngine.getCurrentUser();
         if (currentUser && !currentUser.isAnonymous) {
@@ -325,7 +375,9 @@ export default function Onboarding() {
           }
         }
 
+        let terminal = false;
         const unsub = syncEngine.subscribe((status, _l, error, user) => {
+          if (terminal) return;
           if (user && !user.isAnonymous) {
             setAuthUser(user);
             if (user.name) {
@@ -339,16 +391,19 @@ export default function Onboarding() {
           if (
             useStore.getState().profile
           ) {
+            terminal = true;
             setIsRestoringAccount(false);
             return;
           }
 
           if (status === 'synced') {
+            terminal = true;
             setIsRestoringAccount(false);
             if (!useStore.getState().profile) {
               setCurrentScreen('goals');
             }
           } else if (status === 'error') {
+            terminal = true;
             setIsRestoringAccount(false);
             if (error) {
               toastRef.current.error(error, t('toast.titleSyncError'));
@@ -358,12 +413,31 @@ export default function Onboarding() {
             }
           }
         });
-        return unsub;
+        // subscribe() fires immediately: a terminal first callback
+        // means there is nothing left to listen for.
+        if (terminal) {
+          unsub();
+        } else {
+          restoreUnsub = unsub;
+        }
+      }).catch(() => {
+        // FUNC-56: a failed sync-module import used to leave the
+        // "restoring" spinner up forever (unhandled rejection).
+        if (restoreCancelled) return;
+        setIsRestoringAccount(false);
+        toastRef.current.error(t('auth.googleSignInIncomplete'), t('auth.signInError'));
+        if (!useStore.getState().profile) {
+          setCurrentScreen('welcome');
+        }
       });
     }
     // Mount-only by design (O1): re-running this restore on any later
     // render resets the flow to 'goals' — see toastRef above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      restoreCancelled = true;
+      restoreUnsub?.();
+    };
   }, []);
 
   // Check for previous device snapshot
@@ -439,8 +513,26 @@ export default function Onboarding() {
       return;
     }
 
+    // FUNC-56: the async body below (dynamic imports, plan generation)
+    // can throw — without try/finally the details screen stayed in its
+    // loading state forever with no error shown.
     setIsFinishing(true);
+    try {
+      await finishCalibration(details);
+    } catch {
+      toast.error(t('toast.onboardingFinishFailed'), t('toast.titleOnboardingError'));
+    } finally {
+      setIsFinishing(false);
+    }
+  };
 
+  const finishCalibration = async (details: {
+    name: string;
+    gender: Gender;
+    dateOfBirth: string;
+    limitations: string[];
+    bodyStats: { bodyweightKg: number; heightCm: number; unit: Unit } | null;
+  }) => {
     // Simplified onboarding: only name/gender/DOB/injury — and, since
     // Task 1.1, weight/height — are asked upfront. Age is calculated
     // from DOB (the details screen already validated 13–120); diet
@@ -641,7 +733,6 @@ export default function Onboarding() {
       })
     );
 
-    setIsFinishing(false);
     setSavedFirstName(nameToSave.split(' ')[0] || '');
 
     // If we generated plans, ask the user BEFORE adding them.
@@ -760,28 +851,81 @@ export default function Onboarding() {
     if (!file) return;
     // F12 (audit): pre-read cap, same rationale as SettingsView's
     // restore — the parser's 50 MB cap only runs after the read.
-    if (file.size > 20 * 1024 * 1024) {
+    if (file.size > MAX_BACKUP_IMPORT_BYTES) {
       toast.error(t('vault.tooLargeMsg'), t('vault.tooLargeTitle'));
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
     const reader = new FileReader();
-    reader.onload = async (event) => {
+    reader.onload = (event) => {
       try {
         const text = event.target?.result as string;
-        const { importFullBackupJSON } = await import('@/lib/storage');
-        const success = importFullBackupJSON(text);
-        if (success) {
-          toast.success(t('toast.backupRestored'), t('toast.titleBackupRestored'));
-          window.location.reload();
+        // REL-11: confirm the overwrite (date + counts) first.
+        // importFullBackupJSON restores side data (barcodes/photos)
+        // itself and rolls back on quota failure, so no separate
+        // side-data call is needed on this path.
+        setPendingRestore({
+          kind: 'file',
+          text,
+          summary: summarizeBackupForRestore(JSON.parse(text)),
+        });
+      } catch {
+        toast.error(t('toast.backupParseFailed'), t('toast.titleFileError'));
+      } finally {
+        // Reset so re-selecting the same file fires onChange again.
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+    };
+    // FUNC-56: a read failure (revoked permission, vanished file)
+    // previously had no handler at all — silent no-op.
+    reader.onerror = () => {
+      toast.error(t('toast.backupParseFailed'), t('toast.titleFileError'));
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+    reader.readAsText(file);
+  };
+
+  // REL-11: the confirmed restore (overwrite dialog accepted).
+  const handleConfirmRestore = async () => {
+    if (!pendingRestore) return;
+    const pending = pendingRestore;
+    setPendingRestore(null);
+    try {
+      // FUNC-74: follower-tab restore must take over first, or the
+      // leader tab overwrites the restored blob.
+      const { ensureImportWillPersist } = await import('@/lib/delete-persist-guard');
+      if (!(await ensureImportWillPersist())) {
+        toast.error(t('vault.importNotSavedMsg'), t('vault.importNotSavedTitle'));
+        return;
+      }
+      if (pending.kind === 'snapshot') {
+        // FUNC-56: a rejected restore used to be a silent no-op.
+        let ok = false;
+        try {
+          ok = importAllData(backupSnapshot);
+        } catch {
+          ok = false;
+        }
+        if (ok && getLastImportPhotosPersistFailed()) {
+          toast.error(t('vault.sideRestoreMsg'), t('vault.sideRestoreTitle'));
+        } else if (ok) {
+          toast.success(t('toast.profileRestored'), t('toast.titleRestored'));
         } else {
           toast.error(t('toast.invalidBackup'), t('toast.titleRestoreError'));
         }
-      } catch {
-        toast.error(t('toast.backupParseFailed'), t('toast.titleFileError'));
+        return;
       }
-    };
-    reader.readAsText(file);
+      const { importFullBackupJSON } = await import('@/lib/storage');
+      const success = importFullBackupJSON(pending.text ?? '');
+      if (success) {
+        toast.success(t('toast.backupRestored'), t('toast.titleBackupRestored'));
+        window.location.reload();
+      } else {
+        toast.error(t('toast.invalidBackup'), t('toast.titleRestoreError'));
+      }
+    } catch {
+      toast.error(t('toast.backupParseFailed'), t('toast.titleFileError'));
+    }
   };
 
   // If restoring account from OAuth callback
@@ -812,6 +956,7 @@ export default function Onboarding() {
       ref={fileInputRef}
       type="file"
       accept=".json,application/json"
+      aria-label={t('settings.importAria')}
       className="hidden"
       onChange={handleRestoreFile}
     />
@@ -850,15 +995,40 @@ export default function Onboarding() {
           backupFound={Boolean(backupSnapshot)}
           onRestoreBackup={() => {
             if (backupSnapshot) {
-              const ok = importAllData(backupSnapshot);
-              if (ok) {
-                toast.success(t('toast.profileRestored'), t('toast.titleRestored'));
-              }
+              // REL-11: confirm before replacing current data.
+              setPendingRestore({
+                kind: 'snapshot',
+                summary: summarizeBackupForRestore(backupSnapshot),
+              });
             } else {
               fileInputRef.current?.click();
             }
           }}
         />
+        {pendingRestore && (
+          <ConfirmationModal
+            isOpen
+            onClose={() => setPendingRestore(null)}
+            onConfirm={handleConfirmRestore}
+            title={t('vault.restoreConfirmTitle')}
+            message={t(
+              pendingRestore.summary.exportedDate
+                ? 'vault.restoreConfirmMsgOnboarding'
+                : 'vault.restoreConfirmMsgOnboardingNoDate',
+              {
+                date: pendingRestore.summary.exportedDate ?? '',
+                workouts: pendingRestore.summary.workouts,
+                meals: pendingRestore.summary.meals,
+                prs: pendingRestore.summary.prs,
+                photos: pendingRestore.summary.progressPhotos,
+              },
+            )}
+            confirmText={t('vault.restoreConfirmAction')}
+            cancelText={t('common.cancel')}
+            variant="warning"
+            icon="alert"
+          />
+        )}
       </>
     );
   }
@@ -1098,7 +1268,11 @@ export default function Onboarding() {
     // Profile lists every one, but the summary showed only the primary
     // (resolvePrimaryGoal), silently dropping the second goal the user
     // picked. Fall back to the primary label only when no list exists.
-    const summaryGoals: AthleteGoal[] = pendingProfile?.goals ?? profile?.goals ?? [];
+    // FUNC-56: filter unknown goal strings — ATHLETE_GOAL_CONFIGS[g]
+    // on an unrecognized legacy/imported goal crashed this screen.
+    const summaryGoals: AthleteGoal[] = knownAthleteGoals(
+      pendingProfile?.goals ?? profile?.goals ?? []
+    );
     const summaryGoalLabel =
       summaryGoals.length > 0
         ? summaryGoals.map((g) => ATHLETE_GOAL_CONFIGS[g].label).join(', ')

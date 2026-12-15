@@ -41,7 +41,7 @@ import dynamic from 'next/dynamic';
 const FormCoachModal = dynamic(() => import('@/features/form-coach/components/FormCoachModal'), { ssr: false });
 import type { FormExerciseId } from '@/features/form-coach/analyzers/ExerciseAnalyzer';
 import { WorkoutExercise, WorkoutSet, WorkoutEntry, PersonalRecord, AthleteGoal, ATHLETE_GOAL_CONFIGS, SetExecutionStatus, isSetCompleted, DEFAULT_GOALS, resolvePrimaryGoal, Unit } from '@/lib/types';
-import { isMainCompoundLift, calculateOneRepMax, getEquipmentType, getExerciseList, isBodyweightExercise, isDumbbellExercise, getEffectiveExerciseLoad, suggestLoad } from '@/lib/strength-standards';
+import { isMainCompoundLift, calculateOneRepMax, getEquipmentType, getExerciseList, isBodyweightExercise, isDumbbellExercise, getEffectiveExerciseLoad } from '@/lib/strength-standards';
 import {
   EXERCISE_LIBRARY,
   ExerciseItem,
@@ -65,6 +65,8 @@ import {
   applyExerciseEffortRating,
   clampWorkoutWeight,
   clampWorkoutReps,
+  sanitizeActiveWorkoutExercises,
+  renameActiveExercise,
   MAX_WORKOUT_WEIGHT_KG,
 } from '@/lib/workout-engine';
 import { calculatePlates, PlateInfo, BARBELL_PRESETS } from '@/lib/plate-calculator';
@@ -89,7 +91,7 @@ import {
 import { safeRandomId, getLocalTodayStr, getLocalDateOfTimestamp, formatDuration } from '@/lib/formatters';
 import ConfirmationModal from '@/components/ConfirmationModal';
 import { DEFAULT_BODYWEIGHT_KG } from '@/lib/defaults';
-import { kgToLbs, lbsToKg } from '@/lib/units';
+import { kgToLbs, lbsToKg, convertWeight } from '@/lib/units';
 
 interface ActiveWorkoutScreenProps {
   initialExercises: WorkoutExercise[];
@@ -123,9 +125,11 @@ function propagateCompletedSetValues(sets: WorkoutSet[], completedIdx: number): 
   if (typeof w !== 'number' || isNaN(w) || w <= 0) return sets;
   let changed = false;
   const next = sets.map((s, j) => {
-    if (j > completedIdx && !isActiveSetCompleted(s) && s.status !== 'skipped' && s.weight === undefined) {
+    if (j > completedIdx && !isActiveSetCompleted(s) && s.status !== 'skipped' && s.weight === undefined && !s.weightCleared) {
       changed = true;
-      return { ...s, weight: w, reps: done.reps };
+      // FUNC-45: convert into the receiving set's unit.
+      const weight = Math.round(convertWeight(w, done.unit ?? 'kg', s.unit ?? done.unit ?? 'kg') * 10) / 10;
+      return { ...s, weight, reps: done.reps };
     }
     return s;
   });
@@ -174,14 +178,14 @@ function PackedSwapBanner({
         <button
           type="button"
           onClick={onSwap}
-          className="px-2.5 py-1.5 min-h-[44px] rounded-lg bg-accent text-accent-on text-2xs font-bold active:scale-95 transition-all cursor-pointer"
+          className="px-2.5 py-1.5 min-h-[44px] rounded-lg bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all cursor-pointer"
         >
           {swapLabel}
         </button>
         <button
           type="button"
           onClick={onKeep}
-          className="px-2.5 py-1.5 min-h-[44px] rounded-lg bg-bg-secondary border border-border text-2xs font-semibold text-text-secondary active:scale-95 transition-all cursor-pointer"
+          className="px-2.5 py-1.5 min-h-[44px] rounded-lg bg-bg-secondary border border-border text-xs font-semibold text-text-secondary active:scale-95 transition-all cursor-pointer"
         >
           {keepLabel}
         </button>
@@ -300,9 +304,8 @@ export default function ActiveWorkoutScreen({
   const [showEffortPrompt, setShowEffortPrompt] = useState<boolean>(false);
   const [exerciseToRemove, setExerciseToRemove] = useState<number | null>(null);
   const [effortChosen, setEffortChosen] = useState<'easy' | 'good' | 'hard' | null>(null);
-  // Exercises for which the effort prompt was already answered — never re-show
-  // (e.g. after removing a different exercise shifts the indices).
-  const effortAnsweredRef = useRef<Set<number>>(new Set());
+  // FUNC-49: effort-answered state lives on the exercise itself
+  // (effortRating), not an index set that shifts on remove/rename.
   const [showFirstTimeTips, setShowFirstTimeTips] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -332,129 +335,33 @@ export default function ActiveWorkoutScreen({
 
   // Session state
   const [exercises, setExercises] = useState<WorkoutExercise[]>(() => {
-    const defaultReps = Math.round((goalConfig.defaultRepRange.min + goalConfig.defaultRepRange.max) / 2);
-    if (initialExercises && initialExercises.length > 0) {
-      return initialExercises.map((e, idx) => {
-        const exName = e.name && e.name.trim().length > 0 ? e.name.trim() : (idx === 0 ? 'Bench Press' : `Exercise ${idx + 1}`);
-        const isBW = isBodyweightExercise(exName);
-        const rawSets = (e.sets && e.sets.length > 0) ? e.sets : [
-          { weight: isBW ? 0 : undefined, reps: defaultReps, unit: userUnit, completed: false, rpe: 8 },
-        ];
-        const normalizedSets = rawSets.map((s) => {
-            let finalWeight: number | undefined = undefined;
-            if (typeof s.weight === 'number' && !isNaN(s.weight)) {
-              finalWeight = s.weight;
-            } else if (typeof s.weight === 'string' && (s.weight as string).trim() !== '') {
-              const parsed = parseFloat(s.weight as string);
-              finalWeight = isNaN(parsed) ? undefined : parsed;
-            } else if (isBW) {
-              finalWeight = 0;
-            } else {
-              finalWeight = undefined;
-            }
-
-            const isDone = isActiveSetCompleted(s);
-            const resolvedStatus = s.status || (isDone ? 'completed' : 'pending');
-
-            // CRITICAL (Issue 2):
-            // When resuming an existing draft, NEVER fabricate prescriptions!
-            // If the draft recorded prescribedWeight / prescribedReps, retain them.
-            // If it is an old draft without recorded prescriptions, leave them undefined.
-            // Handle partial prescription fields deliberately without assumptions.
-            const prescribedWeight = s.prescribedWeight !== undefined ? s.prescribedWeight : undefined;
-            const prescribedReps = s.prescribedReps !== undefined ? s.prescribedReps : undefined;
-            const prescribedRpe = s.prescribedRpe !== undefined ? s.prescribedRpe : undefined;
-            const prescribedUnit = s.prescribedUnit !== undefined ? s.prescribedUnit : undefined;
-            const appliedDecisionId = s.appliedDecisionId || e.appliedDecisionId;
-
-            return {
-              ...s,
-              weight: finalWeight,
-              unit: s.unit || userUnit,
-              completed: isDone,
-              status: resolvedStatus,
-              prescribedWeight,
-              prescribedReps,
-              prescribedRpe,
-              prescribedUnit,
-              appliedDecisionId,
-            };
-          });
-        // P0-1 (UI/UX audit 2026-11-06): heal + prefill.
-        // Heal: a PENDING loaded set stored at 0 with no real (> 0)
-        // prescription behind it is the old fabricated placeholder —
-        // it is UNSET, not "0 kg". Completed sets keep their record.
-        const healedSets = isBW
-          ? normalizedSets
-          : normalizedSets.map((s) =>
-              !isActiveSetCompleted(s) &&
-              s.weight === 0 &&
-              !(typeof s.prescribedWeight === 'number' && s.prescribedWeight > 0)
-                ? { ...s, weight: undefined }
-                : s
-            );
-        // Prefill priority (b): unset sets inherit weight + reps from
-        // the matching set of the last session for this exercise.
-        const lastPerfForExercise = isBW
-          ? null
-          : getLastExercisePerformance(exName, workouts, userUnit);
-        const finalSets = isBW
-          ? healedSets
-          : prefillUnsetSetsFromHistory(healedSets, lastPerfForExercise?.sets);
-        return {
-          ...e,
-          name: exName,
-          sets: finalSets,
-        };
-      });
-    }
-    const benchPr = prs.find((p) => p.exercise.toLowerCase() === 'bench press');
-    const defaultBenchW = benchPr && benchPr.oneRepMax > 0
-      ? suggestLoad(benchPr.oneRepMax, defaultReps, 8, userUnit)
-      : (userUnit === 'kg' ? 60 : 135);
-    return [
-      {
-        name: 'Bench Press',
-        sets: [
-          {
-            weight: defaultBenchW,
-            reps: defaultReps,
-            unit: userUnit,
-            completed: false,
-            status: 'pending',
-            rpe: 8,
-            prescribedWeight: defaultBenchW,
-            prescribedReps: defaultReps,
-            prescribedRpe: 8,
-            prescribedUnit: userUnit,
-          },
-          {
-            weight: defaultBenchW,
-            reps: defaultReps,
-            unit: userUnit,
-            completed: false,
-            status: 'pending',
-            rpe: 8,
-            prescribedWeight: defaultBenchW,
-            prescribedReps: defaultReps,
-            prescribedRpe: 8,
-            prescribedUnit: userUnit,
-          },
-          {
-            weight: defaultBenchW,
-            reps: defaultReps,
-            unit: userUnit,
-            completed: false,
-            status: 'pending',
-            rpe: 8,
-            prescribedWeight: defaultBenchW,
-            prescribedReps: defaultReps,
-            prescribedRpe: 8,
-            prescribedUnit: userUnit,
-          },
-        ],
-      },
-    ];
+    // FUNC-49: no fabricated Bench Press for an empty session — the
+    // screen renders its empty state and the athlete adds exercise 1.
+    if (!initialExercises || initialExercises.length === 0) return [];
+    // FUNC-49: sanitize resumed values (Infinity/negative/invalid).
+    return sanitizeActiveWorkoutExercises(initialExercises, userUnit).map((e) => {
+      const isBW = isBodyweightExercise(e.name);
+      const rawSets = e.sets.length > 0 ? e.sets : [
+        { weight: isBW ? 0 : undefined, reps: defaultTargetReps, unit: userUnit, completed: false, status: 'pending' as const },
+      ];
+      // Heal old fabricated 0 placeholders on pending loaded sets.
+      const healedSets = isBW
+        ? rawSets
+        : rawSets.map((set) =>
+            !isActiveSetCompleted(set) &&
+            set.weight === 0 &&
+            !(typeof set.prescribedWeight === 'number' && set.prescribedWeight > 0)
+              ? { ...set, weight: undefined }
+              : set
+          );
+      const lastPerfForExercise = isBW || !e.name
+        ? null
+        : getLastExercisePerformance(e.name, workouts, userUnit);
+      const finalSets = isBW
+        ? healedSets
+        : prefillUnsetSetsFromHistory(healedSets, lastPerfForExercise?.sets);
+      return { ...e, sets: finalSets };
+    });
   });
 
   const [activeExerciseIdx, setActiveExerciseIdx] = useState<number>(0);
@@ -616,6 +523,9 @@ export default function ActiveWorkoutScreen({
     rpe?: number;
   } | null>(null);
   const [isCompletingSet, setIsCompletingSet] = useState(false);
+  // FUNC-46: synchronous double-tap guard (state lags a same-tick tap).
+  const completingSetRef = useRef(false);
+  const [setToRemove, setSetToRemove] = useState<number | null>(null);
   // P0-1: one-time-per-exercise "Log without weight?" confirm. The ref
   // remembers which exercises already asked this session; the state
   // carries the pending completion so "Log anyway" can replay it.
@@ -683,7 +593,7 @@ export default function ActiveWorkoutScreen({
   // When the Set Complete overlay is dismissed and all sets are done, surface
   // the effort prompt (it was deferred while the overlay was up).
   useEffect(() => {
-    if (!completedSetSummary && !showEffortPrompt && !effortChosen && !effortAnsweredRef.current.has(activeExerciseIdx)) {
+    if (!completedSetSummary && !showEffortPrompt && !effortChosen && !exercises[activeExerciseIdx]?.effortRating) {
       const currentSets = exercises[activeExerciseIdx]?.sets || [];
       if (currentSets.length > 0 && currentSets.every(isActiveSetCompleted)) {
         setShowEffortPrompt(true);
@@ -701,7 +611,7 @@ export default function ActiveWorkoutScreen({
     setActiveSetIdx(firstIncomplete !== -1 ? firstIncomplete : 0);
     // Never re-show the prompt for an exercise that was already answered —
     // removing another exercise shifts indices and must not resurrect it.
-    const alreadyAnswered = effortAnsweredRef.current.has(activeExerciseIdx);
+    const alreadyAnswered = !!exercises[activeExerciseIdx]?.effortRating;
     setShowEffortPrompt(
       !alreadyAnswered && currentSets.length > 0 && currentSets.every(isActiveSetCompleted)
     );
@@ -760,47 +670,32 @@ export default function ActiveWorkoutScreen({
 
   // ── Change / Rename Exercise Autocomplete & Selection ─────────────────────
   const handleSelectNewExerciseName = useCallback(
-    (newName: string, isBW?: boolean) => {
+    (newName: string, isBW?: boolean, opts?: { preservePainAttribution?: boolean }) => {
       const trimmed = newName.trim();
       if (!trimmed) {
         setIsEditingName(false);
         return;
       }
-
       const isBodyweight = isBW !== undefined ? isBW : isBodyweightExercise(trimmed);
-      const wasBodyweight = isBodyweightExercise(currentExercise?.name || '');
-
+      // FUNC-47: logged sets stay under the old name; pending sets
+      // move stripped of plan/decision IDs + prescription.
+      const cur = exercises[activeExerciseIdx];
+      const willSplit = !!cur &&
+        cur.sets.some((set) => isActiveSetCompleted(set) || set.status === 'skipped') &&
+        cur.sets.some((set) => !isActiveSetCompleted(set) && set.status !== 'skipped');
       setExercises((prev) =>
-        prev.map((ex, i) => {
-          if (i !== activeExerciseIdx) return ex;
-
-          // If switching between bodyweight and weighted exercise on uncompleted sets, adapt default weights
-          let updatedSets = ex.sets;
-          if (isBodyweight && !wasBodyweight) {
-            updatedSets = ex.sets.map((s) => (isActiveSetCompleted(s) ? s : { ...s, weight: 0 }));
-          }
-          // Phase 6 verification fix: the BW→weighted direction used
-          // to FABRICATE a 50 kg / 115 lb prefill on uncompleted
-          // sets. The prefill rule (previous set → last session →
-          // plan target → unset) has no "invented default" step —
-          // the sets stay unset, exactly like a fresh weighted
-          // exercise, and completing at no weight goes through the
-          // "Log without weight?" guard (P0-1).
-
-          return {
-            ...ex,
-            name: trimmed,
-            sets: updatedSets,
-          };
+        renameActiveExercise(prev, activeExerciseIdx, trimmed, {
+          isBodyweight,
+          preservePainAttribution: opts?.preservePainAttribution,
         })
       );
-
+      if (willSplit) setActiveExerciseIdx(activeExerciseIdx + 1);
       setIsEditingName(false);
       setLocalExerciseName(trimmed);
       setSelectedSuggestionIdx(-1);
       toast.success(t('workout.toastChanged', { name: trimmed }), t('workout.toastExerciseUpdatedTitle'));
     },
-    [activeExerciseIdx, currentExercise?.name, userUnit, toast]
+    [activeExerciseIdx, exercises, toast]
   );
 
   // Guided swap: replaces the current exercise with a same-pattern substitute.
@@ -832,7 +727,7 @@ export default function ActiveWorkoutScreen({
         }
         toast.info(t('workout.toastPainNoted', { name: original }), t('workout.toastPainTitle'));
       }
-      handleSelectNewExerciseName(subName);
+      handleSelectNewExerciseName(subName, undefined, { preservePainAttribution: swapReason === 'hurts' });
       setIsSwapModalOpen(false);
     },
     [activeExerciseIdx, currentExercise?.name, swapReason, trainingProfile?.dislikedExercises, setTrainingProfile, handleSelectNewExerciseName, toast]
@@ -868,19 +763,8 @@ export default function ActiveWorkoutScreen({
       }
       const target = exercises[idx];
       if (!target) return;
-      const isBodyweight = isBodyweightExercise(swap.name);
-      const wasBodyweight = isBodyweightExercise(target.name);
       setExercises((prev) =>
-        prev.map((ex, i) => {
-          if (i !== idx) return ex;
-          let updatedSets = ex.sets;
-          if (isBodyweight && !wasBodyweight) {
-            updatedSets = ex.sets.map((s) => (isActiveSetCompleted(s) ? s : { ...s, weight: 0 }));
-          }
-          // BW→weighted: no fabricated prefill (see the rename path
-          // above — Phase 6 verification fix).
-          return { ...ex, name: swap.name, sets: updatedSets };
-        })
+        renameActiveExercise(prev, idx, swap.name, { isBodyweight: isBodyweightExercise(swap.name) })
       );
       toast.success(t('workout.toastChanged', { name: swap.name }), t('workout.toastExerciseUpdatedTitle'));
     },
@@ -1151,10 +1035,8 @@ export default function ActiveWorkoutScreen({
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .map((w) => ({
         date: w.date,
-        sets: (w.exercises.find((e) => {
-          const n = e.name.trim().toLowerCase();
-          return n === target || n.includes(target) || target.includes(n);
-        })?.sets ?? []).filter((set) => set.reps > 0),
+        sets: (w.exercises.find((e) => e.name.trim().toLowerCase() === target)?.sets ?? [])
+          .filter((set) => set.reps > 0 && !set.isWarmup),
       }))
       .filter((entry) => entry.sets.length > 0)
       .slice(0, 3);
@@ -1324,45 +1206,54 @@ export default function ActiveWorkoutScreen({
   // sets of the same exercise: later sets that are not completed and still
   // carry the edited set's previous value follow the correction. Sets the
   // athlete already customized (or completed) are never overwritten.
+  // FUNC-45: clamp/convert in the SET's unit, reject non-finite, and
+  // propagate to later untouched sets CONVERTED into their unit
+  // (equivalence checked in the source unit, never raw equality).
+  const propagateWeight = (
+    sets: WorkoutSet[], setIdx: number, newWeight: number | undefined
+  ): WorkoutSet[] => {
+    const source = sets[setIdx];
+    const sourceUnit = source?.unit ?? userUnit;
+    const oldWeight = source?.weight;
+    const sourceCompleted = source ? isActiveSetCompleted(source) : false;
+    return sets.map((set, j) => {
+      if (j === setIdx) {
+        return { ...set, weight: newWeight, weightCleared: newWeight === undefined ? true : undefined };
+      }
+      if (j > setIdx && !sourceCompleted && !isActiveSetCompleted(set) && set.status !== 'skipped') {
+        const setUnit = set.unit ?? userUnit;
+        const equivalent = oldWeight === undefined
+          ? set.weight === undefined && !set.weightCleared
+          : typeof set.weight === 'number' &&
+            Math.abs(convertWeight(set.weight, setUnit, sourceUnit) - oldWeight) < 0.06;
+        if (equivalent) {
+          return {
+            ...set,
+            weight: newWeight === undefined
+              ? undefined
+              : Math.round(convertWeight(newWeight, sourceUnit, setUnit) * 10) / 10,
+            weightCleared: newWeight === undefined ? true : undefined,
+          };
+        }
+      }
+      return set;
+    });
+  };
+
   const handleSetWeightChange = (setIdx: number, val: string | number | undefined) => {
     let numericWeight: number | undefined = undefined;
     if (typeof val === 'number') {
-      numericWeight = isNaN(val) ? undefined : val;
-    } else if (typeof val === 'string') {
-      const trimmed = val.trim();
-      if (trimmed === '') {
-        numericWeight = undefined;
-      } else {
-        const parsed = parseFloat(trimmed);
-        numericWeight = isNaN(parsed) ? undefined : parsed;
-      }
+      numericWeight = Number.isFinite(val) ? val : undefined;
+    } else if (typeof val === 'string' && val.trim() !== '') {
+      const parsed = parseFloat(val.trim());
+      numericWeight = Number.isFinite(parsed) ? parsed : undefined;
     }
-    // QA4-026: typed input bypasses the stepper's Math.max(0, …) clamp —
-    // apply the same floor here so a negative weight can never be stored.
-    // SIM-P1-06: and the same 500 kg ceiling as the manual-PR cap, so a
-    // typo (9,999 kg) can never mint a bogus PR downstream.
-    if (numericWeight !== undefined && Number.isFinite(numericWeight)) {
-      numericWeight = clampWorkoutWeight(numericWeight, userUnit);
+    const setUnit = currentExercise?.sets[setIdx]?.unit ?? userUnit;
+    if (numericWeight !== undefined) {
+      numericWeight = clampWorkoutWeight(numericWeight, setUnit);
     }
     setExercises((prev) =>
-      prev.map((ex, i) => {
-        if (i !== activeExerciseIdx) return ex;
-        const oldWeight = ex.sets[setIdx]?.weight;
-        // F3: correcting a COMPLETED set edits the record only — the
-        // pre-fill sync to later pending sets must not fire, or fixing
-        // a mis-log silently rewrites the next set's prescription.
-        const sourceCompleted = isActiveSetCompleted(ex.sets[setIdx]);
-        return {
-          ...ex,
-          sets: ex.sets.map((s, j) => {
-            if (j === setIdx) return { ...s, weight: numericWeight };
-            if (j > setIdx && !sourceCompleted && !isActiveSetCompleted(s) && s.weight === oldWeight) {
-              return { ...s, weight: numericWeight };
-            }
-            return s;
-          }),
-        };
-      })
+      prev.map((ex, i) => (i === activeExerciseIdx ? { ...ex, sets: propagateWeight(ex.sets, setIdx, numericWeight) } : ex))
     );
   };
 
@@ -1372,18 +1263,18 @@ export default function ActiveWorkoutScreen({
       prev.map((ex, i) => {
         if (i !== activeExerciseIdx) return ex;
         const editedSet = ex.sets[setIdx];
-        const currentW = typeof editedSet?.weight === 'number' && !isNaN(editedSet.weight)
+        const setUnit = editedSet?.unit ?? userUnit;
+        // Step arrives in userUnit; convert into the set's unit.
+        const stepInSetUnit = convertWeight(step, userUnit, setUnit);
+        const currentW = typeof editedSet?.weight === 'number' && Number.isFinite(editedSet.weight)
           ? editedSet.weight
           : undefined;
-        const prescribedW = typeof editedSet?.prescribedWeight === 'number' && !isNaN(editedSet.prescribedWeight) && editedSet.prescribedWeight > 0
+        const prescribedRaw = typeof editedSet?.prescribedWeight === 'number' && Number.isFinite(editedSet.prescribedWeight) && editedSet.prescribedWeight > 0
           ? editedSet.prescribedWeight
           : undefined;
-        // P0-1: stepping from UNSET starts from a sensible value —
-        // the set's own weight, else its prescription, else (no
-        // history at all) the empty bar for barbell work or 0 for
-        // other kit (first + tap then lands on the smallest plate
-        // step). From an unset bar start, the first tap in either
-        // direction simply reveals the bar weight.
+        const prescribedW = prescribedRaw === undefined
+          ? undefined
+          : Math.round(convertWeight(prescribedRaw, editedSet.prescribedUnit ?? setUnit, setUnit) * 10) / 10;
         const wasUnset = currentW === undefined;
         const baseW = currentW !== undefined
           ? currentW
@@ -1392,57 +1283,39 @@ export default function ActiveWorkoutScreen({
           : isCurrentBodyweight
           ? 0
           : isCurrentBarbell
-          ? (userUnit === 'lbs' ? 45 : 20)
+          ? (setUnit === 'lbs' ? 45 : 20)
           : 0;
-        // Reveal-only applies to the invisible start (no value, no
-        // prescription — just the bar). A visible prescription steps
-        // from itself, like a set value does.
         const newW = wasUnset && prescribedW === undefined && baseW > 0
           ? baseW
-          : clampWorkoutWeight(Math.round((baseW + step) * 10) / 10, userUnit);
-        const oldWeight = editedSet?.weight;
-        // F3: no pre-fill sync when the stepped set is already completed.
-        const sourceCompleted = editedSet ? isActiveSetCompleted(editedSet) : false;
-        return {
-          ...ex,
-          sets: ex.sets.map((s, j) => {
-            if (j === setIdx) return { ...s, weight: newW };
-            if (j > setIdx && !sourceCompleted && !isActiveSetCompleted(s) && s.weight === oldWeight) {
-              return { ...s, weight: newW };
-            }
-            return s;
-          }),
-        };
+          : clampWorkoutWeight(Math.round((baseW + stepInSetUnit) * 10) / 10, setUnit);
+        return { ...ex, sets: propagateWeight(ex.sets, setIdx, newW) };
       })
     );
   };
 
   const handleSetRepsChange = (setIdx: number, val: string | number) => {
-    // QA4-026: typed reps were stored raw (`as any`), bypassing the
-    // stepper's floor — a negative or fractional value persisted into
-    // volume math. Normalize: keep '' while typing, otherwise a
-    // non-negative integer. SIM-P1-06: capped at 100 reps.
-    let cleanReps: string | number = val;
+    // FUNC-45: reps never stored raw — '' while typing, else a
+    // clamped non-negative integer; garbage becomes ''.
+    let cleanReps: string | number = '';
     if (typeof val === 'number') {
-      cleanReps = Number.isFinite(val) ? clampWorkoutReps(val) : 0;
+      cleanReps = Number.isFinite(val) ? clampWorkoutReps(val) : '';
     } else if (typeof val === 'string' && val.trim() !== '') {
       const parsed = parseInt(val, 10);
-      if (!isNaN(parsed)) cleanReps = clampWorkoutReps(parsed);
+      cleanReps = Number.isNaN(parsed) ? '' : clampWorkoutReps(parsed);
     }
     setExercises((prev) =>
       prev.map((ex, i) => {
         if (i !== activeExerciseIdx) return ex;
         const oldReps = ex.sets[setIdx]?.reps;
-        // F3: no pre-fill sync when the edited set is already completed.
         const sourceCompleted = isActiveSetCompleted(ex.sets[setIdx]);
         return {
           ...ex,
-          sets: ex.sets.map((s, j) => {
-            if (j === setIdx) return { ...s, reps: cleanReps as any };
-            if (j > setIdx && !sourceCompleted && !isActiveSetCompleted(s) && s.reps === oldReps) {
-              return { ...s, reps: cleanReps as any };
+          sets: ex.sets.map((set, j) => {
+            if (j === setIdx) return { ...set, reps: cleanReps as any };
+            if (j > setIdx && !sourceCompleted && !isActiveSetCompleted(set) && set.status !== 'skipped' && set.reps === oldReps) {
+              return { ...set, reps: cleanReps as any };
             }
-            return s;
+            return set;
           }),
         };
       })
@@ -1455,18 +1328,17 @@ export default function ActiveWorkoutScreen({
         if (i !== activeExerciseIdx) return ex;
         const editedSet = ex.sets[setIdx];
         const currentR = parseInt(String(editedSet?.reps), 10) || 0;
-        const newR = Math.max(1, currentR + step);
+        const newR = Math.max(1, clampWorkoutReps(currentR + step));
         const oldReps = editedSet?.reps;
-        // F3: no pre-fill sync when the stepped set is already completed.
         const sourceCompleted = editedSet ? isActiveSetCompleted(editedSet) : false;
         return {
           ...ex,
-          sets: ex.sets.map((s, j) => {
-            if (j === setIdx) return { ...s, reps: newR };
-            if (j > setIdx && !sourceCompleted && !isActiveSetCompleted(s) && s.reps === oldReps) {
-              return { ...s, reps: newR };
+          sets: ex.sets.map((set, j) => {
+            if (j === setIdx) return { ...set, reps: newR };
+            if (j > setIdx && !sourceCompleted && !isActiveSetCompleted(set) && set.status !== 'skipped' && set.reps === oldReps) {
+              return { ...set, reps: newR };
             }
-            return s;
+            return set;
           }),
         };
       })
@@ -1474,12 +1346,13 @@ export default function ActiveWorkoutScreen({
   };
 
   const handleRPESelect = (setIdx: number, rpe: number) => {
+    const clean = Number.isFinite(rpe) ? Math.min(10, Math.max(0, rpe)) : undefined;
     setExercises((prev) =>
       prev.map((ex, i) => {
         if (i !== activeExerciseIdx) return ex;
         return {
           ...ex,
-          sets: ex.sets.map((s, j) => (j === setIdx ? { ...s, rpe } : s)),
+          sets: ex.sets.map((set, j) => (j === setIdx ? { ...set, rpe: clean } : set)),
         };
       })
     );
@@ -1500,9 +1373,19 @@ export default function ActiveWorkoutScreen({
   const handleWeightPromptCancel = () => setWeightPrompt(null);
 
   const handleToggleSetComplete = (setIdx: number) => {
+    if (completingSetRef.current) return;
+    completingSetRef.current = true;
+    setTimeout(() => { completingSetRef.current = false; }, 300);
     setWeightInputStr(null);
     const wasCompleted = isActiveSetCompleted(currentExercise.sets[setIdx]);
     const isNowCompleted = !wasCompleted;
+    // FUNC-45: zero-rep sets cannot complete (they finalize to
+    // not_attempted, contradicting the live "logged" state).
+    if (isNowCompleted && !(parseInt(String(currentExercise.sets[setIdx]?.reps), 10) > 0)) {
+      completingSetRef.current = false;
+      toast.error(t('workout.toastZeroReps'), t('workout.toastZeroRepsTitle'));
+      return;
+    }
 
     // P0-1: completing a loaded exercise with no weight asks once per
     // exercise per session; "Log anyway" replays through this handler.
@@ -1511,6 +1394,8 @@ export default function ActiveWorkoutScreen({
       setNeedsWeightPrompt(currentExercise.name, currentExercise.sets[setIdx]) &&
       !weightPromptShownRef.current.has(currentExercise.name)
     ) {
+      // FUNC-46: reset BEFORE the prompt so "Log anyway" replay runs.
+      completingSetRef.current = false;
       setWeightPrompt({ setIdx, mode: 'toggle' });
       return;
     }
@@ -1594,11 +1479,18 @@ export default function ActiveWorkoutScreen({
         return {
           ...ex,
           sets: ex.sets.map((s) => {
-            if (!isActiveSetCompleted(s)) {
+            // FUNC-48: never overwrite completed OR skipped sets;
+            // convert the coach target (userUnit) into the set unit.
+            if (!isActiveSetCompleted(s) && s.status !== 'skipped') {
+              const setUnit = s.unit ?? userUnit;
               return {
                 ...s,
-                weight: progRec.targetWeight,
-                reps: progRec.targetReps,
+                weight: clampWorkoutWeight(
+                  Math.round(convertWeight(progRec.targetWeight, userUnit, setUnit) * 10) / 10,
+                  setUnit
+                ),
+                reps: clampWorkoutReps(progRec.targetReps),
+                weightCleared: undefined,
               };
             }
             return s;
@@ -1621,7 +1513,7 @@ export default function ActiveWorkoutScreen({
       prev.map((ex, i) => {
         if (i !== activeExerciseIdx) return ex;
         const lastSet = ex.sets[ex.sets.length - 1];
-        const lastValidWeight = (lastSet && typeof lastSet.weight === 'number' && !isNaN(lastSet.weight))
+        const lastValidWeight = (lastSet && typeof lastSet.weight === 'number' && Number.isFinite(lastSet.weight))
           ? lastSet.weight
           : (isCurrentBodyweight ? 0 : undefined);
         const newReps = lastSet ? (parseInt(String(lastSet.reps), 10) || 8) : defaultTargetReps;
@@ -1630,17 +1522,14 @@ export default function ActiveWorkoutScreen({
           sets: [
             ...ex.sets,
             {
+              // FUNC-48: copy the last set's unit; no fabricated RPE,
+              // prescription, or decision lineage on a manual set.
               weight: lastValidWeight,
-              reps: newReps,
-              unit: userUnit,
+              reps: clampWorkoutReps(newReps),
+              unit: lastSet?.unit ?? userUnit,
               completed: false,
               status: 'pending',
-              rpe: lastSet?.rpe ?? 8,
-              prescribedWeight: lastSet?.prescribedWeight,
-              prescribedReps: lastSet?.prescribedReps,
-              prescribedRpe: lastSet?.prescribedRpe,
-              prescribedUnit: lastSet?.prescribedUnit,
-              appliedDecisionId: lastSet?.appliedDecisionId,
+              rpe: lastSet?.rpe,
             },
           ],
         };
@@ -1649,26 +1538,51 @@ export default function ActiveWorkoutScreen({
   };
 
   const handleRemoveSet = (setIdx: number) => {
+    const sets = currentExercise?.sets ?? [];
+    if (sets.length <= 1) {
+      toast.error(t('workout.toastLastSet'), t('workout.toastCannotRemoveTitle'));
+      return;
+    }
+    // FUNC-48: removing logged work needs confirmation.
+    if (sets[setIdx] && isActiveSetCompleted(sets[setIdx])) {
+      setSetToRemove(setIdx);
+      return;
+    }
+    confirmRemoveSet(setIdx);
+  };
+
+  const confirmRemoveSet = (setIdx: number) => {
     setExercises((prev) =>
       prev.map((ex, i) => {
         if (i !== activeExerciseIdx) return ex;
-        return {
-          ...ex,
-          sets: ex.sets.filter((_, j) => j !== setIdx),
-        };
+        return { ...ex, sets: ex.sets.filter((_, j) => j !== setIdx) };
       })
     );
+    // FUNC-48: active index must not point past the new end.
+    setActiveSetIdx((prev) => {
+      const newLen = (currentExercise?.sets.length ?? 1) - 1;
+      return Math.min(prev, Math.max(0, newLen - 1));
+    });
+    setSetToRemove(null);
   };
 
   const handleCompleteActiveSet = (setIdx: number) => {
-    if (isCompletingSet) return;
+    // FUNC-46: ref guard — state alone lets two same-tick taps through.
+    if (completingSetRef.current) return;
+    completingSetRef.current = true;
     setIsCompletingSet(true);
-    setTimeout(() => setIsCompletingSet(false), 300);
+    setTimeout(() => { completingSetRef.current = false; setIsCompletingSet(false); }, 300);
 
     setWeightInputStr(null);
     const targetSet = currentExercise.sets[setIdx];
     const wasCompleted = isActiveSetCompleted(targetSet);
     const isNowCompleted = !wasCompleted;
+    if (isNowCompleted && !(parseInt(String(targetSet?.reps), 10) > 0)) {
+      completingSetRef.current = false;
+      setIsCompletingSet(false);
+      toast.error(t('workout.toastZeroReps'), t('workout.toastZeroRepsTitle'));
+      return;
+    }
 
     // P0-1: same one-time no-weight confirm as the advanced toggle.
     if (
@@ -1676,6 +1590,9 @@ export default function ActiveWorkoutScreen({
       setNeedsWeightPrompt(currentExercise.name, targetSet) &&
       !weightPromptShownRef.current.has(currentExercise.name)
     ) {
+      // FUNC-46: reset BEFORE the prompt so "Log anyway" replay runs.
+      completingSetRef.current = false;
+      setIsCompletingSet(false);
       setWeightPrompt({ setIdx, mode: 'beginner' });
       return;
     }
@@ -1758,7 +1675,7 @@ export default function ActiveWorkoutScreen({
       } else {
         // Defer the effort prompt until the Set Complete overlay is dismissed
         // (it stacks above otherwise).
-        if (!completedSetSummary) setShowEffortPrompt(true);
+        if (!completedSetSummary && !currentExercise.effortRating) setShowEffortPrompt(true);
       }
     }
   };
@@ -1781,7 +1698,6 @@ export default function ActiveWorkoutScreen({
 
   const handleLogExerciseEffort = (rpe: number, label: 'easy' | 'good' | 'hard') => {
     setEffortChosen(label);
-    effortAnsweredRef.current.add(activeExerciseIdx);
     // Store the exercise-level rating SEPARATELY. applyExerciseEffortRating
     // backfills only sets with no logged per-set RPE — never overwrites a
     // logged value (that corrupted History averages).
@@ -1840,7 +1756,7 @@ export default function ActiveWorkoutScreen({
     // 60 kg / 135 lbs when no set carried a weight and built a ramp
     // to a load the athlete never chose. Null = no ramp; the modal
     // disables Insert and asks for a working weight first.
-    const workingWeight = getWorkingSetWeight(currentExercise?.sets ?? []);
+    const workingWeight = getWorkingSetWeight(currentExercise?.sets ?? [], userUnit);
     if (workingWeight === null) {
       return { workingWeight: null as number | null, warmups: [] as (WorkoutSet & { label: string })[] };
     }
@@ -1852,23 +1768,28 @@ export default function ActiveWorkoutScreen({
     };
 
     const warmups: (WorkoutSet & { label: string })[] = [];
-    const targetReps = currentExercise?.sets[0]?.reps || defaultTargetReps;
+    const targetReps = currentExercise?.sets.find((set) => !set.isWarmup)?.reps || defaultTargetReps;
 
-    // Set 1: Empty Bar / Motor Pattern Prep
-    warmups.push({
-      weight: barWeight,
-      reps: targetReps >= 8 ? 10 : 8,
-      unit: userUnit,
-      completed: false,
-      rpe: 5,
-      isWarmup: true,
-      label: 'Barbell Prep / Motor Groove',
-    });
+    // Set 1: Empty Bar / Motor Pattern Prep — FUNC-50: barbell only.
+    // A dumbbell/machine/bodyweight lift has no empty bar to prep with.
+    if (isCurrentBarbell && workingWeight > barWeight) {
+      warmups.push({
+        weight: barWeight,
+        reps: targetReps >= 8 ? 10 : 8,
+        unit: userUnit,
+        completed: false,
+        rpe: 5,
+        isWarmup: true,
+        label: 'Barbell Prep / Motor Groove',
+      });
+    }
 
     // Case 1: Light load (<= 45kg / 95lbs) - 1 ramp set avoids pre-fatigue
     if (workingWeight <= barWeight * 2.2) {
-      const mid = roundStep(barWeight + (workingWeight - barWeight) * 0.55);
-      if (mid > barWeight && mid < workingWeight) {
+      const mid = isCurrentBarbell
+        ? roundStep(barWeight + (workingWeight - barWeight) * 0.55)
+        : roundStep(workingWeight * 0.55);
+      if (mid > 0 && mid < workingWeight && (!isCurrentBarbell || mid > barWeight)) {
         warmups.push({
           weight: mid,
           reps: 5,
@@ -1885,7 +1806,7 @@ export default function ActiveWorkoutScreen({
       const s1 = roundStep(workingWeight * 0.50);
       const s2 = roundStep(workingWeight * 0.75);
 
-      if (s1 > barWeight) {
+      if (s1 > 0 && (!isCurrentBarbell || s1 > barWeight)) {
         warmups.push({ weight: s1, reps: 5, unit: userUnit, completed: false, rpe: 6, isWarmup: true, label: 'Blood Flow (~50%)' });
       }
       if (s2 > s1 && s2 < workingWeight) {
@@ -1904,7 +1825,7 @@ export default function ActiveWorkoutScreen({
       const s2 = roundStep(workingWeight * 0.65);
       const s3 = roundStep(workingWeight * 0.82);
 
-      if (s1 > barWeight) {
+      if (s1 > 0 && (!isCurrentBarbell || s1 > barWeight)) {
         warmups.push({ weight: s1, reps: 5, unit: userUnit, completed: false, rpe: 6, isWarmup: true, label: 'Blood Flow (~45%)' });
       }
       if (s2 > s1) {
@@ -1923,7 +1844,7 @@ export default function ActiveWorkoutScreen({
       workingWeight,
       warmups,
     };
-  }, [currentExercise?.sets, defaultTargetReps, userUnit]);
+  }, [currentExercise?.sets, defaultTargetReps, userUnit, isCurrentBarbell]);
 
   // Warm-up sets generator
   const handleGenerateWarmupSets = () => {
@@ -1946,9 +1867,11 @@ export default function ActiveWorkoutScreen({
     setExercises((prev) =>
       prev.map((ex, i) => {
         if (i !== activeExerciseIdx) return ex;
+        // FUNC-50: re-applying replaces the previous generated ramp
+        // instead of stacking duplicates.
         return {
           ...ex,
-          sets: [...warmupsToInsert, ...ex.sets],
+          sets: [...warmupsToInsert, ...ex.sets.filter((set) => !set.isWarmup)],
         };
       })
     );
@@ -1982,6 +1905,7 @@ export default function ActiveWorkoutScreen({
 
     for (const ex of exercises) {
       for (const s of ex.sets) {
+        if (s.isWarmup) continue; // FUNC-50: warm-ups aren't working sets
         totalSetsCount++;
         if (isActiveSetCompleted(s)) {
           completedSetsCount++;
@@ -2136,7 +2060,7 @@ export default function ActiveWorkoutScreen({
         for (const ex of validExercises) {
           for (let idx = 0; idx < (ex.sets || []).length; idx++) {
             try {
-              if (compareSetAdherence(ex.sets[idx], ex.name || '', idx).isPrescribed) prescribed++;
+              if (!ex.sets[idx].isWarmup && compareSetAdherence(ex.sets[idx], ex.name || '', idx).isPrescribed) prescribed++;
             } catch { /* treat unparseable sets as unprescribed */ }
           }
         }
@@ -2172,10 +2096,60 @@ export default function ActiveWorkoutScreen({
     }
   };
 
+  // FUNC-49: adding an exercise fabricates nothing — weight prefills
+  // from this lift's history or stays unset; no invented RPE/prescription.
+  const handleAddExerciseSelected = (selected: { name: string; isBodyweight?: boolean }) => {
+    const isBW = selected.isBodyweight || isBodyweightExercise(selected.name);
+    const last = isBW ? null : getLastExercisePerformance(selected.name, workouts, userUnit);
+    const baseSets: WorkoutSet[] = [0, 1, 2].map(() => ({
+      weight: isBW ? 0 : undefined,
+      reps: defaultTargetReps,
+      unit: userUnit,
+      completed: false,
+      status: 'pending' as const,
+    }));
+    const sets = isBW ? baseSets : prefillUnsetSetsFromHistory(baseSets, last?.sets);
+    setExercises((prev) => [...prev, { name: selected.name, sets }]);
+    setActiveExerciseIdx(exercises.length);
+    setIsAddExerciseModalOpen(false);
+    toast.success(t('workout.toastExerciseAdded', { name: selected.name }), t('workout.toastExerciseAddedTitle'));
+  };
+
+  // FUNC-49: true empty state instead of a fabricated Bench Press.
+  if (exercises.length === 0) {
+    return (
+      <div className="fixed inset-0 z-50 bg-bg-primary text-text-primary flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <Dumbbell className="w-10 h-10 text-text-muted" />
+        <h1 className="text-lg font-black">{t('workout.emptyTitle')}</h1>
+        <p className="text-sm text-text-secondary">{t('workout.emptyHint')}</p>
+        <button
+          type="button"
+          onClick={() => setIsAddExerciseModalOpen(true)}
+          className="btn-primary py-2.5 px-4 text-sm font-bold flex items-center gap-1.5"
+        >
+          <Plus className="w-4 h-4" />
+          <span>{t('workout.addExercise')}</span>
+        </button>
+        <button type="button" onClick={onCancel} className="text-sm text-text-muted px-3 py-2">
+          {t('common.cancel')}
+        </button>
+        <ExerciseSelectorModal
+          isOpen={isAddExerciseModalOpen}
+          onClose={() => setIsAddExerciseModalOpen(false)}
+          onSelectExercise={handleAddExerciseSelected}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-50 bg-bg-primary text-text-primary flex flex-col overflow-hidden select-none animate-fade-in font-sans">
       {/* ── Top Bar (Minimal, focused gym header) ───────────── */}
-      <header className="px-4 py-2.5 bg-bg-card border-b border-border/80 flex items-center justify-between shrink-0">
+      <header
+        // AND-11: full-screen shell header clears the status bar.
+        style={{ paddingTop: 'calc(0.625rem + env(safe-area-inset-top, 0px))' }}
+        className="px-4 py-2.5 bg-bg-card border-b border-border/80 flex items-center justify-between shrink-0"
+      >
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -2467,7 +2441,7 @@ export default function ActiveWorkoutScreen({
                 {t('workout.gotIt')}
               </button>
             </div>
-            <ul className="text-2xs text-text-secondary space-y-1 list-disc list-inside">
+            <ul className="text-xs text-text-secondary space-y-1 list-disc list-inside">
               <li>{t('workout.tip1')}</li>
               <li>{t('workout.tip2')}</li>
               <li>{t('workout.tip3')}</li>
@@ -2497,6 +2471,7 @@ export default function ActiveWorkoutScreen({
                       autoFocus
                       value={localExerciseName}
                       placeholder={t('workout.renamePlaceholder')}
+                      aria-label={t('workout.changeAria', { name: currentExercise.name })}
                       onChange={(e) => {
                         setLocalExerciseName(e.target.value);
                         setSelectedSuggestionIdx(-1);
@@ -2618,7 +2593,7 @@ export default function ActiveWorkoutScreen({
                           setIsEditingName(false);
                           setIsChangeExerciseModalOpen(true);
                         }}
-                        className="flex-1 py-1.5 px-3 rounded-xl bg-bg-tertiary hover:bg-bg-card border border-border/70 text-text-secondary hover:text-text-primary text-2xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                        className="flex-1 py-1.5 px-3 rounded-xl bg-bg-tertiary hover:bg-bg-card border border-border/70 text-text-secondary hover:text-text-primary text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <Dumbbell className="w-3.5 h-3.5 text-accent" />
                         <span>{t('workout.browseCategories')}</span>
@@ -2631,7 +2606,7 @@ export default function ActiveWorkoutScreen({
                           setLocalExerciseName(currentExercise.name);
                           setIsEditingName(false);
                         }}
-                        className="py-1.5 px-3 rounded-xl hover:bg-bg-tertiary text-text-muted hover:text-text-primary text-2xs transition-colors"
+                        className="py-1.5 px-3 rounded-xl hover:bg-bg-tertiary text-text-muted hover:text-text-primary text-xs transition-colors"
                       >
                         {t('common.cancel')}
                       </button>
@@ -2656,7 +2631,7 @@ export default function ActiveWorkoutScreen({
                   </h2>
                   <div className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-bg-secondary group-hover:bg-accent/15 border border-border/60 group-hover:border-accent/40 text-text-muted group-hover:text-accent transition-all shrink-0">
                     <Edit2 className="w-3 h-3" />
-                    <span className="text-2xs font-semibold hidden sm:inline">{t('workout.change')}</span>
+                    <span className="text-xs font-semibold hidden sm:inline">{t('workout.change')}</span>
                   </div>
                 </button>
               )}
@@ -2785,7 +2760,7 @@ export default function ActiveWorkoutScreen({
                       handleRemoveSet(currentExercise.sets.length - 1);
                       setActiveSetIdx((prev) => Math.min(prev, currentExercise.sets.length - 2));
                     }}
-                    className="h-10 min-h-[44px] px-2.5 rounded-full bg-bg-secondary text-text-muted border border-border/60 hover:text-danger hover:border-danger/40 flex items-center justify-center text-[0.6875rem] font-bold font-mono ml-1 cursor-pointer"
+                    className="h-10 min-h-[44px] px-2.5 rounded-full bg-bg-secondary text-text-muted border border-border/60 hover:text-danger hover:border-danger/40 flex items-center justify-center text-xs font-bold font-mono ml-1 cursor-pointer"
                     title={t('workout.removeLastSet')}
                     aria-label={t('workout.removeLastSet')}
                   >
@@ -2820,11 +2795,11 @@ export default function ActiveWorkoutScreen({
                         : 'bg-bg-secondary border-border/80 hover:border-emerald-500/60'
                     }`}
                   >
-                    <span className="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center mx-auto mb-1.5 font-mono font-bold text-[0.6875rem]">
+                    <span className="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center mx-auto mb-1.5 font-mono font-bold text-xs">
                       @7
                     </span>
                     <span className="text-xs font-bold text-text-primary block">{t('workout.easy')}</span>
-                    <span className="text-2xs text-text-muted">{t('workout.easyDesc')}</span>
+                    <span className="text-xs text-text-muted">{t('workout.easyDesc')}</span>
                   </button>
                   <button
                     type="button"
@@ -2835,11 +2810,11 @@ export default function ActiveWorkoutScreen({
                         : 'bg-bg-secondary border-border/80 hover:border-accent/60'
                     }`}
                   >
-                    <span className="w-7 h-7 rounded-lg bg-accent/15 text-accent-text flex items-center justify-center mx-auto mb-1.5 font-mono font-bold text-[0.6875rem]">
+                    <span className="w-7 h-7 rounded-lg bg-accent/15 text-accent-text flex items-center justify-center mx-auto mb-1.5 font-mono font-bold text-xs">
                       @8
                     </span>
                     <span className="text-xs font-bold text-accent-text block">{t('workout.target')}</span>
-                    <span className="text-2xs text-text-muted">{t('workout.targetDesc')}</span>
+                    <span className="text-xs text-text-muted">{t('workout.targetDesc')}</span>
                   </button>
                   <button
                     type="button"
@@ -2850,11 +2825,11 @@ export default function ActiveWorkoutScreen({
                         : 'bg-bg-secondary border-border/80 hover:border-warning/60'
                     }`}
                   >
-                    <span className="w-7 h-7 rounded-lg bg-warning/15 text-warning flex items-center justify-center mx-auto mb-1.5 font-mono font-bold text-[0.6875rem]">
+                    <span className="w-7 h-7 rounded-lg bg-warning/15 text-warning flex items-center justify-center mx-auto mb-1.5 font-mono font-bold text-xs">
                       @9.5
                     </span>
                     <span className="text-xs font-bold text-text-primary block">{t('workout.hard')}</span>
-                    <span className="text-2xs text-text-muted">{t('workout.hardDesc')}</span>
+                    <span className="text-xs text-text-muted">{t('workout.hardDesc')}</span>
                   </button>
                 </div>
 
@@ -2895,7 +2870,7 @@ export default function ActiveWorkoutScreen({
                   {isActiveSetCompleted(currentExercise.sets[activeSetIdx]) && (
                     <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
                       <Edit2 className="w-3.5 h-3.5 shrink-0" />
-                      <p className="text-2xs font-semibold">
+                      <p className="text-xs font-semibold">
                         {t('workout.editingLoggedSet', { n: activeSetIdx + 1 })}
                       </p>
                     </div>
@@ -2944,12 +2919,12 @@ export default function ActiveWorkoutScreen({
                           </span>
                         </div>
                         {isCurrentBodyweight && (
-                          <span className="text-2xs text-accent-text font-semibold mt-0.5">
+                          <span className="text-xs text-accent-text font-semibold mt-0.5">
                             {currentExercise.sets[activeSetIdx]?.weight === undefined || currentExercise.sets[activeSetIdx]?.weight === 0 ? t('workout.bodyweight') : `+${currentExercise.sets[activeSetIdx]?.weight} ${userUnit}`}
                           </span>
                         )}
                         {isCurrentDumbbell && (
-                          <span className="text-2xs font-mono font-medium text-amber-500/90 mt-0.5" title="Weight per dumbbell">
+                          <span className="text-xs font-mono font-medium text-amber-500/90 mt-0.5" title="Weight per dumbbell">
                             {t('workout.perDumbbell')}
                           </span>
                         )}
@@ -2984,7 +2959,7 @@ export default function ActiveWorkoutScreen({
                           type="button"
                           onClick={() => handleWeightStep(activeSetIdx, delta)}
                           aria-label={t('workout.adjustWeightBy', { delta: delta > 0 ? `+${delta}` : delta, unit: userUnit })}
-                          className="px-2.5 py-1 min-h-[44px] rounded-lg bg-bg-card hover:bg-bg-tertiary border border-border/70 text-text-secondary hover:text-text-primary text-2xs font-mono font-bold active:scale-95 transition-all cursor-pointer"
+                          className="px-2.5 py-1 min-h-[44px] rounded-lg bg-bg-card hover:bg-bg-tertiary border border-border/70 text-text-secondary hover:text-text-primary text-xs font-mono font-bold active:scale-95 transition-all cursor-pointer"
                         >
                           {delta > 0 ? `+${delta}` : delta}
                         </button>
@@ -3047,7 +3022,7 @@ export default function ActiveWorkoutScreen({
                     title="Tap to select target effort / RPE"
                   >
                     <span className="text-accent-text font-black text-xs sm:text-sm">{currentExercise.sets[activeSetIdx]?.rpe ? `@${currentExercise.sets[activeSetIdx].rpe}` : 'RPE'}</span>
-                    <span className="text-text-muted text-2xs font-sans whitespace-normal text-center leading-snug">
+                    <span className="text-text-muted text-xs font-sans whitespace-normal text-center leading-snug">
                       {t('workout.effortRpe')}
                     </span>
                   </button>
@@ -3078,7 +3053,7 @@ export default function ActiveWorkoutScreen({
                   <button
                     type="button"
                     onClick={() => setActiveExerciseIdx((prev) => prev - 1)}
-                    className="w-full py-2 min-h-[44px] text-2xs text-text-muted hover:text-text-primary flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                    className="w-full py-2 min-h-[44px] text-xs text-text-muted hover:text-text-primary flex items-center justify-center gap-1 transition-colors cursor-pointer"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                     <span>{t('workout.previousWithName', { name: exercises[activeExerciseIdx - 1]?.name })}</span>
@@ -3145,7 +3120,7 @@ export default function ActiveWorkoutScreen({
                         <span className="text-2xs sm:text-2xs text-text-muted font-medium ml-0.5 shrink-0">{userUnit}</span>
                       </div>
                       {isCurrentDumbbell && (
-                        <span className="text-2xs font-mono text-amber-500/90 mt-0.5 truncate max-w-[80px] sm:max-w-[100px] text-center" title="Weight per dumbbell">
+                        <span className="text-xs font-mono text-amber-500/90 mt-0.5 truncate max-w-[80px] sm:max-w-[100px] text-center" title="Weight per dumbbell">
                           / db
                         </span>
                       )}
@@ -3195,7 +3170,7 @@ export default function ActiveWorkoutScreen({
                     <button
                       type="button"
                       onClick={() => setActiveRpePickerSetIdx(sIdx)}
-                      className="min-w-[42px] px-2 py-2 min-h-[44px] text-2xs sm:text-xs font-mono font-bold rounded-xl bg-bg-secondary border border-border/60 text-text-secondary hover:text-accent-text hover:border-accent/40 active:scale-95 transition-all shrink-0 text-center cursor-pointer"
+                      className="min-w-[42px] px-2 py-2 min-h-[44px] text-xs sm:text-xs font-mono font-bold rounded-xl bg-bg-secondary border border-border/60 text-text-secondary hover:text-accent-text hover:border-accent/40 active:scale-95 transition-all shrink-0 text-center cursor-pointer"
                       title={t('workout.rpeBadgeTitle')}
                     >
                       {set.rpe ? `@${set.rpe}` : 'RPE'}
@@ -3207,7 +3182,7 @@ export default function ActiveWorkoutScreen({
                     <button
                       type="button"
                       onClick={() => handleSkipSet(sIdx)}
-                      className={`px-2.5 sm:px-3 py-2 min-h-[44px] rounded-lg text-2xs sm:text-2xs font-mono font-semibold transition-all border cursor-pointer ${
+                      className={`px-2.5 sm:px-3 py-2 min-h-[44px] rounded-lg text-xs sm:text-xs font-mono font-semibold transition-all border cursor-pointer ${
                         set.status === 'skipped'
                           ? 'bg-amber-500/20 text-amber-400 border-amber-500/40'
                           : 'text-text-muted hover:text-text-primary border-transparent hover:border-border/60'
@@ -3266,7 +3241,7 @@ export default function ActiveWorkoutScreen({
                     <p className="text-xs font-black text-text-primary">
                       {t('workout.exerciseComplete', { name: currentExercise.name })}
                     </p>
-                    <p className="text-2xs text-text-muted">
+                    <p className="text-xs text-text-muted">
                       {t('workout.allSetsLogged', { count: currentExercise.sets.length })}
                     </p>
                   </div>
@@ -3301,7 +3276,7 @@ export default function ActiveWorkoutScreen({
                 <button
                   type="button"
                   onClick={() => setActiveExerciseIdx((prev) => prev - 1)}
-                  className="w-full py-2 min-h-[44px] text-2xs text-text-muted hover:text-text-primary flex items-center justify-center gap-1 transition-colors"
+                  className="w-full py-2 min-h-[44px] text-xs text-text-muted hover:text-text-primary flex items-center justify-center gap-1 transition-colors"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   <span>{t('workout.previousWithName', { name: exercises[activeExerciseIdx - 1]?.name })}</span>
@@ -3600,10 +3575,10 @@ export default function ActiveWorkoutScreen({
                   {t('workout.addWorkingWeightFirst')}
                 </p>
               ) : (
-              <div className="p-3 rounded-xl bg-bg-secondary border border-border/80 space-y-2 font-mono text-2xs">
+              <div className="p-3 rounded-xl bg-bg-secondary border border-border/80 space-y-2 font-mono text-xs">
                 <div className="flex items-center justify-between text-accent font-bold">
                   <span>{t('workout.plannedWarmup')}</span>
-                  <span className="text-text-muted font-normal text-2xs">
+                  <span className="text-text-muted font-normal text-xs">
                     {t('workout.targetLabel', { weight: generatedWarmupPreview.workingWeight, unit: userUnit })}
                   </span>
                 </div>
@@ -3691,7 +3666,7 @@ export default function ActiveWorkoutScreen({
                 <Bot className="w-5 h-5 text-accent" />
                 <div>
                   <h3 className="font-bold text-text-primary">{t('workout.whyThisTarget')}</h3>
-                  <p className="text-2xs text-text-muted">{currentExercise?.name}</p>
+                  <p className="text-xs text-text-muted">{currentExercise?.name}</p>
                 </div>
               </div>
               <button
@@ -3711,7 +3686,7 @@ export default function ActiveWorkoutScreen({
                 {prescription.whyThisWeight}
               </p>
               {prescription.lastPerformance && (
-                <div className="p-2.5 rounded-xl bg-bg-secondary border border-border/60 text-2xs text-text-muted">
+                <div className="p-2.5 rounded-xl bg-bg-secondary border border-border/60 text-xs text-text-muted">
                   {t('workout.lastTimeColon')} <span className="font-bold text-text-primary font-mono">
                     {t('workout.lastPerformance', {
                       weight: prescription.lastPerformance.weight,
@@ -3788,7 +3763,7 @@ export default function ActiveWorkoutScreen({
                     +2.5
                   </button>
                 </div>
-                <span className="text-2xs font-mono text-text-secondary block">
+                <span className="text-xs font-mono text-text-secondary block">
                   {plateResult.barWeight} {userUnit} {t('workout.barWord')} +{' '}
                   <strong className="text-text-primary">{t('workout.perSide', { weight: plateResult.weightPerSide, unit: userUnit })}</strong>
                 </span>
@@ -3806,7 +3781,7 @@ export default function ActiveWorkoutScreen({
                         key={preset.id}
                         type="button"
                         onClick={() => setPlateBarWeight(presetWeight)}
-                        className={`px-2 py-1 rounded-lg text-2xs font-mono transition-colors cursor-pointer ${
+                        className={`px-2 py-1 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
                           isSelected
                             ? 'bg-accent text-bg-primary font-bold shadow-xs'
                             : 'bg-bg-secondary hover:bg-bg-card text-text-secondary border border-border/70'
@@ -3870,7 +3845,7 @@ export default function ActiveWorkoutScreen({
             <div className="flex items-start justify-between">
               <div>
                 <h3 className="font-bold text-text-primary text-sm">{t('workout.swapTitle', { name: currentExercise.name })}</h3>
-                <p className="text-2xs text-text-muted mt-0.5">{t('workout.swapSubtitle')}</p>
+                <p className="text-xs text-text-muted mt-0.5">{t('workout.swapSubtitle')}</p>
               </div>
               <button
                 type="button"
@@ -3902,7 +3877,7 @@ export default function ActiveWorkoutScreen({
                 ))}
               </div>
               {swapReason === 'hurts' && (
-                <p className="text-2xs text-amber-400 leading-relaxed pt-1">
+                <p className="text-xs text-amber-400 leading-relaxed pt-1">
                   {t('workout.swapHurtsNote', { name: currentExercise.name })}
                 </p>
               )}
@@ -3931,7 +3906,7 @@ export default function ActiveWorkoutScreen({
                       className="w-full text-left p-3 rounded-xl bg-bg-secondary border border-border/70 hover:border-accent/60 transition-all cursor-pointer"
                     >
                       <span className="block text-sm font-bold text-text-primary">{sub.name}</span>
-                      <span className="block text-2xs text-text-muted mt-0.5">{sub.reason}</span>
+                      <span className="block text-xs text-text-muted mt-0.5">{sub.reason}</span>
                     </button>
                   ));
                 }
@@ -3948,7 +3923,7 @@ export default function ActiveWorkoutScreen({
                 if (fallbacks.length === 0) {
                   return (
                     <div className="space-y-2">
-                      <p className="text-2xs text-text-secondary leading-relaxed">
+                      <p className="text-xs text-text-secondary leading-relaxed">
                         {t('workout.swapNoneNote', { name: currentExercise.name })}
                       </p>
                       <button
@@ -3967,7 +3942,7 @@ export default function ActiveWorkoutScreen({
                 return (
                   <div className="space-y-2">
                     <p className="text-xs font-bold text-text-primary">{t('workout.swapFallbackTitle')}</p>
-                    <p className="text-2xs text-text-muted leading-relaxed">{t('workout.swapFallbackNote')}</p>
+                    <p className="text-xs text-text-muted leading-relaxed">{t('workout.swapFallbackNote')}</p>
                     {fallbacks.map((f) => (
                       <button
                         key={f.name}
@@ -3976,9 +3951,9 @@ export default function ActiveWorkoutScreen({
                         className="w-full text-left p-3 rounded-xl bg-bg-secondary border border-border/70 hover:border-accent/60 transition-all cursor-pointer"
                       >
                         <span className="block text-sm font-bold text-text-primary">{f.name}</span>
-                        <span className="block text-2xs text-text-muted mt-0.5">{f.reason}</span>
+                        <span className="block text-xs text-text-muted mt-0.5">{f.reason}</span>
                         {f.sharedJoints.length > 0 && (
-                          <span className="flex items-center gap-1 text-2xs font-semibold text-amber-400 mt-1">
+                          <span className="flex items-center gap-1 text-xs font-semibold text-amber-400 mt-1">
                             <AlertTriangle className="w-3 h-3 shrink-0" />
                             {t('workout.swapFallbackCaution', {
                               joints: f.sharedJoints.map((j) => j.replace(/_/g, ' ')).join(', '),
@@ -3990,7 +3965,7 @@ export default function ActiveWorkoutScreen({
                   </div>
                 );
               })()}
-              <p className="text-2xs text-text-muted text-center pt-1">
+              <p className="text-xs text-text-muted text-center pt-1">
                 {t('workout.swapNeedOther')}
               </p>
             </div>
@@ -4002,59 +3977,7 @@ export default function ActiveWorkoutScreen({
       <ExerciseSelectorModal
         isOpen={isAddExerciseModalOpen}
         onClose={() => setIsAddExerciseModalOpen(false)}
-        onSelectExercise={(selected) => {
-          const isBW = selected.isBodyweight || isBodyweightExercise(selected.name);
-          const defaultW = isBW ? 0 : (selected.defaultWeightKg || (userUnit === 'lbs' ? 115 : 50));
-          const defaultR = selected.defaultReps || defaultTargetReps;
-
-          setExercises((prev) => [
-            ...prev,
-            {
-              name: selected.name,
-              sets: [
-                {
-                  weight: defaultW,
-                  reps: defaultR,
-                  unit: userUnit,
-                  completed: false,
-                  status: 'pending',
-                  rpe: 8,
-                  prescribedWeight: isBW ? 0 : (defaultW > 0 ? defaultW : undefined),
-                  prescribedReps: defaultR,
-                  prescribedRpe: 8,
-                  prescribedUnit: userUnit,
-                },
-                {
-                  weight: defaultW,
-                  reps: defaultR,
-                  unit: userUnit,
-                  completed: false,
-                  status: 'pending',
-                  rpe: 8,
-                  prescribedWeight: isBW ? 0 : (defaultW > 0 ? defaultW : undefined),
-                  prescribedReps: defaultR,
-                  prescribedRpe: 8,
-                  prescribedUnit: userUnit,
-                },
-                {
-                  weight: defaultW,
-                  reps: defaultR,
-                  unit: userUnit,
-                  completed: false,
-                  status: 'pending',
-                  rpe: 8,
-                  prescribedWeight: isBW ? 0 : (defaultW > 0 ? defaultW : undefined),
-                  prescribedReps: defaultR,
-                  prescribedRpe: 8,
-                  prescribedUnit: userUnit,
-                },
-              ],
-            },
-          ]);
-          setActiveExerciseIdx(exercises.length);
-          setIsAddExerciseModalOpen(false);
-          toast.success(t('workout.toastExerciseAdded', { name: selected.name }), t('workout.toastExerciseAddedTitle'));
-        }}
+        onSelectExercise={handleAddExerciseSelected}
       />
 
       {/* ── Change Exercise Modal (Full Library Browser) ──────────────────── */}
@@ -4070,6 +3993,18 @@ export default function ActiveWorkoutScreen({
       />
 
       {/* ── Discard Confirmation Modal ───────────────────────────────────── */}
+      {/* FUNC-48: removing a completed set needs confirmation */}
+      <ConfirmationModal
+        isOpen={setToRemove !== null}
+        onClose={() => setSetToRemove(null)}
+        onConfirm={() => { if (setToRemove !== null) confirmRemoveSet(setToRemove); }}
+        title={t('workout.removeSetTitle')}
+        message={t('workout.removeSetMsg')}
+        confirmText={t('workout.remove')}
+        cancelText={t('workout.keep')}
+        variant="danger"
+      />
+
       {/* ── Remove Exercise Confirmation (only when completed sets exist) ── */}
       <ConfirmationModal
         isOpen={exerciseToRemove !== null}
@@ -4198,7 +4133,7 @@ export default function ActiveWorkoutScreen({
                 </span>
 
                 {!postWorkoutLedger.hasData ? (
-                  <p className="text-2xs text-text-muted leading-snug">
+                  <p className="text-xs text-text-muted leading-snug">
                     {t('workout.notEnoughData')}
                   </p>
                 ) : (
@@ -4210,7 +4145,7 @@ export default function ActiveWorkoutScreen({
                     <Check className="w-3.5 h-3.5 stroke-[3]" />
                     <span>{t('workout.whatImproved')}</span>
                   </div>
-                  <ul className="text-2xs text-text-secondary space-y-0.5 list-disc list-inside">
+                  <ul className="text-xs text-text-secondary space-y-0.5 list-disc list-inside">
                     {postWorkoutLedger.improved.map((item, idx) => (
                       <li key={idx} className="leading-snug">{item}</li>
                     ))}
@@ -4225,7 +4160,7 @@ export default function ActiveWorkoutScreen({
                     <Layers className="w-3.5 h-3.5 text-text-muted" />
                     <span>{t('workout.whatStays')}</span>
                   </div>
-                  <ul className="text-2xs text-text-muted space-y-0.5 list-disc list-inside">
+                  <ul className="text-xs text-text-muted space-y-0.5 list-disc list-inside">
                     {postWorkoutLedger.steady.map((item, idx) => (
                       <li key={idx} className="leading-snug">{item}</li>
                     ))}
@@ -4240,7 +4175,7 @@ export default function ActiveWorkoutScreen({
                     <ArrowRight className="w-3.5 h-3.5" />
                     <span>{t('workout.whatChanges')}</span>
                   </div>
-                  <ul className="text-2xs text-text-secondary space-y-0.5 list-disc list-inside">
+                  <ul className="text-xs text-text-secondary space-y-0.5 list-disc list-inside">
                     {postWorkoutLedger.nextRules.map((item, idx) => (
                       <li key={idx} className="leading-snug">
                         {item.summary}
@@ -4294,7 +4229,7 @@ export default function ActiveWorkoutScreen({
                 <h3 className="font-bold text-text-primary text-sm font-sans">
                   {t('workout.howHardSet')}
                 </h3>
-                <p className="text-2xs text-text-muted">
+                <p className="text-xs text-text-muted">
                   {t('workout.rpeExplainer', { n: activeRpePickerSetIdx + 1 })}
                 </p>
               </div>
@@ -4343,8 +4278,8 @@ export default function ActiveWorkoutScreen({
                         {t(item.rirKey as StringKey)}
                       </span>
                     </div>
-                    <div className="text-2xs font-bold leading-tight">{t(item.labelKey as StringKey)}</div>
-                    <div className="text-2xs text-text-muted leading-tight mt-0.5">{t(item.descKey as StringKey)}</div>
+                    <div className="text-xs font-bold leading-tight">{t(item.labelKey as StringKey)}</div>
+                    <div className="text-xs text-text-muted leading-tight mt-0.5">{t(item.descKey as StringKey)}</div>
                   </button>
                 );
               })}

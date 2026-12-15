@@ -55,7 +55,7 @@ export default function CoachWeeklyReviewModal({ isOpen, onClose, review }: Coac
               <h3 className="font-bold text-base text-text-primary leading-tight">
                 {t('weeklyReview.title')}
               </h3>
-              <p className="text-2xs text-text-muted font-mono">
+              <p className="text-xs text-text-muted font-mono">
                 {review.weekMonday} → {review.weekSunday}
               </p>
             </div>
@@ -96,7 +96,7 @@ export default function CoachWeeklyReviewModal({ isOpen, onClose, review }: Coac
               <span className="text-text-muted text-sm font-semibold"> / {review.sessionsPlanned}</span>
             </p>
             {review.missedDays.length > 0 && (
-              <p className="text-2xs text-text-muted">
+              <p className="text-xs text-text-muted">
                 {t('weeklyReview.missed', { days: review.missedDays.map((d) => localizeDay(d, language)).join(', ') })}
               </p>
             )}
@@ -109,7 +109,7 @@ export default function CoachWeeklyReviewModal({ isOpen, onClose, review }: Coac
               {formatNumber(Math.round(review.tonnageKg))} kg
             </p>
             {review.tonnageDeltaPct !== null && (
-              <p className="text-2xs text-text-muted flex items-center gap-1">
+              <p className="text-xs text-text-muted flex items-center gap-1">
                 <TrendingUp className="w-3 h-3" />
                 {review.tonnageDeltaPct >= 0 ? '+' : ''}
                 {review.tonnageDeltaPct}% {t('weeklyReview.vsLastWeek')}
@@ -197,7 +197,7 @@ export default function CoachWeeklyReviewModal({ isOpen, onClose, review }: Coac
                   <p className="text-xs text-text-secondary">{renderLocalizedSentence(t, language, rev.textI18n, rev.text)}</p>
                   {rev.kind === 'schedule_move' &&
                     (rev.applied ? (
-                      <p className="text-2xs text-accent-text font-semibold mt-1.5 flex items-center gap-1">
+                      <p className="text-xs text-accent-text font-semibold mt-1.5 flex items-center gap-1">
                         <Check className="w-3 h-3" /> {t('weeklyReview.moveApplied')}
                       </p>
                     ) : (
@@ -216,7 +216,7 @@ export default function CoachWeeklyReviewModal({ isOpen, onClose, review }: Coac
         )}
 
         {scheduleMove === undefined && review.revisions.length === 0 && (
-          <p className="text-2xs text-text-muted">{t('weeklyReview.noRevisions')}</p>
+          <p className="text-xs text-text-muted">{t('weeklyReview.noRevisions')}</p>
         )}
       </div>
     </div>

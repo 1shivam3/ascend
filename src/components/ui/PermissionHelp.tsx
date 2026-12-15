@@ -71,7 +71,7 @@ export default function PermissionHelp({
     >
       <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
       <div className="flex-1 min-w-0 space-y-2">
-        <div className="text-2xs text-amber-200 leading-relaxed">
+        <div className="text-xs text-amber-200 leading-relaxed">
           <span className="font-bold block">{t('perm.title')}</span>
           <span>{t(WHY_KEY[permission])}</span>{' '}
           {!native && <span>{t(WEB_PATH_KEY[permission])}</span>}
@@ -82,7 +82,7 @@ export default function PermissionHelp({
               <button
                 type="button"
                 onClick={handleOpenSettings}
-                className="btn-primary shrink-0 text-2xs px-3 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5"
+                className="btn-primary shrink-0 text-xs px-3 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5"
               >
                 <Settings className="w-3.5 h-3.5" />
                 {t('perm.openSettings')}
@@ -92,7 +92,7 @@ export default function PermissionHelp({
               <button
                 type="button"
                 onClick={onRetry}
-                className="shrink-0 text-2xs px-3 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5 rounded-lg bg-bg-secondary border border-border text-text-primary hover:bg-bg-secondary/80 transition-colors"
+                className="shrink-0 text-xs px-3 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5 rounded-lg bg-bg-secondary border border-border text-text-primary hover:bg-bg-secondary/80 transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 {t('perm.tryAgain')}

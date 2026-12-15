@@ -1590,3 +1590,23 @@ export function validatePolicyDecisionApplication(
     message: 'Valid for application.',
   };
 }
+
+/**
+ * FUNC-52: cap the persisted policy-records map. Pending records are
+ * never pruned (they still need a decision); resolved records keep
+ * only the newest `cap` by createdAt.
+ */
+export const MAX_POLICY_DECISION_RECORDS = 200;
+export function prunePolicyDecisionRecords(
+  records: Record<string, TrainingDecisionRecord>,
+  cap: number = MAX_POLICY_DECISION_RECORDS
+): Record<string, TrainingDecisionRecord> {
+  const all = Object.values(records || {});
+  if (all.length <= cap) return records;
+  const pending = all.filter((d) => d.status === 'pending');
+  const resolved = all
+    .filter((d) => d.status !== 'pending')
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const keep = [...pending, ...resolved.slice(0, Math.max(0, cap - pending.length))];
+  return Object.fromEntries(keep.map((d) => [d.id, d]));
+}

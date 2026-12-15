@@ -205,10 +205,10 @@ RULES FOR PRECISION:
     if (err instanceof MalformedJsonBodyError) {
       return malformedJsonBodyResponse();
     }
-    const rawMsg = err?.message || 'Failed to parse meal.';
+    // SEC-6: generic client message; detail in server logs only.
     reportServerError(req, '/api/ai/parse-meal', err); // REL-5
     return NextResponse.json(
-      { error: 'SERVER_ERROR', message: redactSecrets(rawMsg) },
+      { error: 'SERVER_ERROR', message: 'Could not parse that meal. Please try again.' },
       { status: 500 }
     );
   }

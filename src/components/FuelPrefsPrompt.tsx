@@ -121,7 +121,7 @@ export default function FuelPrefsPrompt({ onDone }: FuelPrefsPromptProps) {
       </div>
 
       {error && (
-        <p className="text-2xs text-accent-text">{error}</p>
+        <p className="text-xs text-accent-text">{error}</p>
       )}
 
       <div className="space-y-2">

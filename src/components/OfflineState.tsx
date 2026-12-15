@@ -75,21 +75,21 @@ export default function OfflineState({
       <div className="p-3.5 rounded-xl bg-bg-secondary/70 border border-border/70 text-left space-y-2">
         <div className="flex items-start gap-2.5">
           <CheckCircle2 className="w-4 h-4 text-sage shrink-0 mt-0.5" />
-          <p className="text-2xs text-text-secondary leading-snug">
+          <p className="text-xs text-text-secondary leading-snug">
             <strong className="text-text-primary font-semibold block">{t('offline.localTitle')}</strong>
             {t('offline.localDesc')}
           </p>
         </div>
         <div className="flex items-start gap-2.5">
           <CheckCircle2 className="w-4 h-4 text-sage shrink-0 mt-0.5" />
-          <p className="text-2xs text-text-secondary leading-snug">
+          <p className="text-xs text-text-secondary leading-snug">
             <strong className="text-text-primary font-semibold block">{t('offline.engineTitle')}</strong>
             {t('offline.engineDesc')}
           </p>
         </div>
         <div className="flex items-start gap-2.5">
           <ShieldCheck className="w-4 h-4 text-sage shrink-0 mt-0.5" />
-          <p className="text-2xs text-text-secondary leading-snug">
+          <p className="text-xs text-text-secondary leading-snug">
             <strong className="text-text-primary font-semibold block">{t('offline.syncTitle')}</strong>
             {t('offline.syncDesc')}
           </p>

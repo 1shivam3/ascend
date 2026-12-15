@@ -35,15 +35,30 @@ describe('FUNC-11 Adapt never deletes or rewrites logged work', () => {
       { name: 'Row', sets: [set({}), set({})] },
       { name: 'Fly', sets: [done({ weight: 20 })] },
     ];
-    const { adaptedExercises } = adaptWorkoutForConstraints(exercises, {
+    const { adaptedExercises, estimatedMinutes, changesSummary } = adaptWorkoutForConstraints(exercises, {
       type: 'time',
       availableMinutes: 30,
     });
-    // 4 completed bench sets survive the cap of 3; pending trimmed.
-    expect(adaptedExercises[0].sets).toHaveLength(4);
-    expect(adaptedExercises[0].sets.every((s) => s.completed)).toBe(true);
+    // FUNC-53 replaced the fixed caps with estimate-driven trimming
+    // from the lowest-priority end: accessories trim to their floor
+    // first, then primary pending sets, until the estimate fits.
+    // The FUNC-11 invariant is unchanged and asserted exactly: all
+    // 4 logged bench sets survive verbatim, only pending sets drop.
+    expect(adaptedExercises[0].sets.filter((s) => s.completed).map((s) => s.weight))
+      .toEqual([80, 80, 75, 70]);
+    expect(adaptedExercises[0].sets).toHaveLength(5); // 4 logged + 1 pending kept
+    expect(adaptedExercises.map((e) => [e.name, e.sets.length])).toEqual([
+      ['Bench Press', 5],
+      ['Curl', 1],
+      ['Row', 1],
+      ['Fly', 1],
+    ]);
+    // The estimate now honestly fits the limit it claims.
+    expect(estimatedMinutes).toBeLessThanOrEqual(30);
+    expect(changesSummary.join(' ')).toMatch(/fit within ~30m/);
     // Last exercise has logged work: not dropped.
     expect(adaptedExercises.map((e) => e.name)).toContain('Fly');
+    expect(adaptedExercises[3].sets[0]).toMatchObject({ completed: true, weight: 20 });
   });
 
   it('readiness mode does not rewrite logged RPE or fabricate absent RPE', () => {
@@ -67,15 +82,19 @@ describe('FUNC-11 Adapt never deletes or rewrites logged work', () => {
         sets: [done({ weight: 80, reps: 5 }), done({ weight: 80, reps: 5 }), set({ weight: 80 }), set({ weight: 80 })],
       },
     ];
+    // FUNC-53: only authored substitutes swap ('Dumbbell Press' is
+    // the authored Bench Press swap; an unknown name is a no-op —
+    // pinned in batch11a-workout). The FUNC-11 split invariant
+    // below is unchanged.
     const { adaptedExercises } = adaptWorkoutForConstraints(exercises, {
       type: 'equipment',
       targetExerciseName: 'Bench Press',
-      substituteExerciseName: 'Dumbbell Bench Press',
+      substituteExerciseName: 'Dumbbell Press',
     });
     expect(adaptedExercises[0].name).toBe('Bench Press');
     expect(adaptedExercises[0].sets).toHaveLength(2);
     expect(adaptedExercises[0].sets.every((s) => s.completed && s.weight === 80)).toBe(true);
-    expect(adaptedExercises[1].name).toBe('Dumbbell Bench Press');
+    expect(adaptedExercises[1].name).toBe('Dumbbell Press');
     expect(adaptedExercises[1].sets).toHaveLength(2);
     expect(adaptedExercises[1].sets.every((s) => !s.completed)).toBe(true);
   });
@@ -84,10 +103,12 @@ describe('FUNC-11 Adapt never deletes or rewrites logged work', () => {
     const exercises: WorkoutExercise[] = [
       { name: 'Bench Press', sets: [done({}), done({})] },
     ];
+    // Authored substitute (FUNC-53) so the fully-logged guard —
+    // not the unknown-substitute no-op — is what stops the swap.
     const { adaptedExercises } = adaptWorkoutForConstraints(exercises, {
       type: 'equipment',
       targetExerciseName: 'Bench Press',
-      substituteExerciseName: 'Dumbbell Bench Press',
+      substituteExerciseName: 'Dumbbell Press',
     });
     expect(adaptedExercises).toHaveLength(1);
     expect(adaptedExercises[0].name).toBe('Bench Press');

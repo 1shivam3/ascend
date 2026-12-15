@@ -70,7 +70,8 @@ function fromBase64Unicode(str: string): string {
 export function encodeProgramForSharing(
   plan: PlannedWorkout,
   coachName?: string,
-  notes?: string
+  notes?: string,
+  opts?: { includeDescription?: boolean }
 ): string {
   const payload = {
     v: 1, // schema version
@@ -78,7 +79,12 @@ export function encodeProgramForSharing(
     c: coachName || undefined,
     nt: notes || undefined,
     // Plan-level context used to be silently dropped in transit.
-    d: plan.description || undefined,
+    // FUNC-66: the share modal seeds its note field FROM the
+    // description, so once the sender edits (or clears) that field
+    // the description must not ride along separately — clearing the
+    // note used to leave the same text encoded as `d`. Callers that
+    // seeded the note pass includeDescription:false once touched.
+    d: opts?.includeDescription === false ? undefined : plan.description || undefined,
     g: plan.goalTag || undefined,
     im: plan.intensityMode === 'percent' ? 'percent' : undefined,
     ex: plan.exercises.map((e) => ({
@@ -121,12 +127,19 @@ export function decodeProgramFromHash(hashString: string): DecodedProgram | null
     const jsonStr = fromBase64Unicode(b64);
     const parsed = JSON.parse(jsonStr);
 
+    // FUNC-67: a corrupt/truncated/future link must fail loudly at
+    // the caller, never import a hollow program. Require the exact
+    // schema version this build writes, a non-blank name, and at
+    // least one exercise.
     if (
       !parsed ||
       typeof parsed !== 'object' ||
       Array.isArray(parsed) ||
-      !parsed.n ||
+      parsed.v !== 1 ||
+      typeof parsed.n !== 'string' ||
+      !parsed.n.trim() ||
       !Array.isArray(parsed.ex) ||
+      parsed.ex.length === 0 ||
       Object.prototype.hasOwnProperty.call(parsed, '__proto__')
     ) {
       return null;
@@ -141,7 +154,7 @@ export function decodeProgramFromHash(hashString: string): DecodedProgram | null
       const weight = typeof item?.w === 'number' && !isNaN(item.w) ? Math.min(1000, Math.max(0, item.w)) : undefined;
 
       return {
-        name: String(item?.n || 'Exercise').slice(0, 100).trim(),
+        name: String(item?.n || '').slice(0, 100).trim(),
         targetSets: !isNaN(sets) ? Math.min(30, Math.max(1, sets)) : 3,
         targetReps: !isNaN(reps) ? Math.min(200, Math.max(1, reps)) : 8,
         targetWeight: weight,
@@ -152,7 +165,9 @@ export function decodeProgramFromHash(hashString: string): DecodedProgram | null
             : undefined,
         notes: item?.nt ? String(item.nt).slice(0, 200).trim() : undefined,
       };
-    });
+    }).filter((e: PlannedExercise) => e.name.length > 0);
+
+    if (exercises.length === 0) return null;
 
     return {
       name: String(parsed.n).slice(0, 100).trim(),

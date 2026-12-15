@@ -113,7 +113,7 @@ export default function ImportProgramModal({
               <h3 className="font-bold text-base text-text-primary leading-tight">
                 {t('import.title')}
               </h3>
-              <p className="text-2xs text-text-muted font-mono">{t('import.subtitle')}</p>
+              <p className="text-xs text-text-muted font-mono">{t('import.subtitle')}</p>
             </div>
           </div>
           <button
@@ -145,7 +145,7 @@ export default function ImportProgramModal({
           )}
 
           {program.notes && (
-            <p className="text-2xs text-text-muted italic bg-bg-secondary p-2 rounded-lg border border-border/60">
+            <p className="text-xs text-text-muted italic bg-bg-secondary p-2 rounded-lg border border-border/60">
               &quot;{program.notes}&quot;
             </p>
           )}
@@ -163,7 +163,7 @@ export default function ImportProgramModal({
                 className="flex items-center justify-between p-2 rounded-lg bg-bg-card border border-border/40 text-xs font-mono"
               >
                 <div className="flex items-center gap-2">
-                  <span className="text-2xs text-accent-text font-bold">#{idx + 1}</span>
+                  <span className="text-xs text-accent-text font-bold">#{idx + 1}</span>
                   <span className="font-bold text-text-primary">{ex.name}</span>
                 </div>
                 <div className="text-2xs text-text-secondary">

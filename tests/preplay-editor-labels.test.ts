@@ -55,10 +55,18 @@ describe('pre-play editor label association (D-A11Y-1)', () => {
 
 describe('pre-play meal-add honesty (D-UX-7)', () => {
   it('match state resolves on name entry, before any quantity', () => {
-    // The name-change branch refreshes isUnmatched/isApproximateMatch
-    // even when quantity is unset, and the banner renders outside the
-    // quantity-gated branch.
-    expect(meals).toContain('Pre-play D-UX-7: resolve the match state');
+    // FUNC-72 moved the name-change decision into macros.ts
+    // (nextFoodItemOnNameChange): it refreshes
+    // isUnmatched/isApproximateMatch from a nominal estimate even
+    // when quantity is unset (and now zeroes the previous food's
+    // macros), and the banner renders outside the quantity-gated
+    // branch. The old inline D-UX-7 branch must not come back.
+    expect(meals).toContain('nextFoodItemOnNameChange(prev[index], value as string)');
+    expect(meals).not.toContain('estimateMacros(name, 100');
+    const macros = read('src/lib/macros.ts');
+    expect(macros).toContain('export function nextFoodItemOnNameChange');
+    expect(macros).toContain('estimateMacros(name, 100, prevItem.unit)');
+    expect(macros).toContain('isUnmatched: est ? est.isUnmatched : prevItem.isUnmatched');
     const bannerIdx = meals.indexOf("(food.isUnmatched || food.isApproximateMatch) && (");
     const qtyGateIdx = meals.indexOf('{!isQtySet ? (');
     expect(bannerIdx).toBeGreaterThan(-1);

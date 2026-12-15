@@ -203,16 +203,19 @@ export async function POST(req: Request) {
       { onConflict: 'user_id' }
     );
     if (error) {
+      // SEC-6: detail in server logs only, generic client message.
+      console.error('Notification preferences save error:', redactSecrets(error.message));
       return NextResponse.json(
-        { error: 'DATABASE_ERROR', message: redactSecrets(error.message) },
+        { error: 'DATABASE_ERROR', message: 'Could not save notification preferences.' },
         { status: 500 }
       );
     }
 
     return NextResponse.json({ success: true, preferences });
   } catch (err: any) {
+    console.error('Notification preferences error:', redactSecrets(err?.message || 'Failed'));
     return NextResponse.json(
-      { error: 'PREFERENCES_ERROR', message: redactSecrets(err?.message || 'Failed') },
+      { error: 'PREFERENCES_ERROR', message: 'Could not save notification preferences.' },
       { status: 500 }
     );
   }

@@ -58,3 +58,10 @@ export async function ensureDeleteWillPersist(
   }
   return true;
 }
+
+/**
+ * FUNC-74: same takeover guard for backup/CSV imports — a follower
+ * tab import used to toast success while persist was suppressed, so
+ * the restore vanished on reload (or the leader overwrote it).
+ */
+export const ensureImportWillPersist = ensureDeleteWillPersist;

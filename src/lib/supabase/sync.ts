@@ -130,9 +130,10 @@ export async function fetchAllUserRowsPaged(
  * fetchAllUserRowsPaged's `id` ordering — this twin pages by
  * record_id with the same feature-detection posture for client
  * doubles. Rows for unknown collections are dropped defensively.
- * ANY error (including the pre-migration missing-table error) comes
- * back as `error`, and every caller treats that as "layer
- * unavailable" — the pre-convergence behaviour, never a sync failure.
+ * Errors come back as `error`; the caller (fetchSyncTombstones)
+ * treats ONLY missing-table codes as "layer unavailable"
+ * (pre-convergence behaviour) and aborts the cycle on any other
+ * failure (FUNC-35).
  */
 const SYNC_TOMBSTONE_COLLECTIONS: readonly TombstoneCollection[] = [
   'planned_workouts',
@@ -566,10 +567,24 @@ export function nextCoachBlocksSyncMeta(
   return null;
 }
 
-export function readCoachBlocksSyncMeta(): CoachBlocksSyncMeta | null {
+/**
+ * FUNC-41: singleton sync baselines are PER-USER. The global key
+ * meant an account switch decided adopt/keep against the PREVIOUS
+ * account's baseline (sig + remote stamp + localEditedAt). With a
+ * userId the key is namespaced; the legacy global key is never
+ * adopted for a user (it cannot be attributed) — the gate falls
+ * back to its no-baseline rules and re-seeds per-user. No-arg
+ * calls keep the legacy key for existing tests/callers without a
+ * session context.
+ */
+export function coachBlocksSyncMetaKey(userId?: string | null): string {
+  return userId ? `${COACH_BLOCKS_SYNC_META_KEY}:${userId}` : COACH_BLOCKS_SYNC_META_KEY;
+}
+
+export function readCoachBlocksSyncMeta(userId?: string | null): CoachBlocksSyncMeta | null {
   try {
     if (typeof window === 'undefined') return null;
-    const raw = localStorage.getItem(COACH_BLOCKS_SYNC_META_KEY);
+    const raw = localStorage.getItem(coachBlocksSyncMetaKey(userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CoachBlocksSyncMeta>;
     if (typeof parsed.sig !== 'string') return null;
@@ -583,10 +598,13 @@ export function readCoachBlocksSyncMeta(): CoachBlocksSyncMeta | null {
   }
 }
 
-export function writeCoachBlocksSyncMeta(meta: CoachBlocksSyncMeta): void {
+export function writeCoachBlocksSyncMeta(
+  meta: CoachBlocksSyncMeta,
+  userId?: string | null,
+): void {
   try {
     if (typeof window === 'undefined') return;
-    localStorage.setItem(COACH_BLOCKS_SYNC_META_KEY, JSON.stringify(meta));
+    localStorage.setItem(coachBlocksSyncMetaKey(userId), JSON.stringify(meta));
   } catch {
     // Best-effort — a missing baseline fails safe to keep-local.
   }
@@ -871,10 +889,14 @@ export function userStateSlicesFromPayload(
   return sanitizeStateSlices(picked).state;
 }
 
-export function readUserStateSyncMeta(): CoachBlocksSyncMeta | null {
+export function userStateSyncMetaKey(userId?: string | null): string {
+  return userId ? `${USER_STATE_SYNC_META_KEY}:${userId}` : USER_STATE_SYNC_META_KEY;
+}
+
+export function readUserStateSyncMeta(userId?: string | null): CoachBlocksSyncMeta | null {
   try {
     if (typeof window === 'undefined') return null;
-    const raw = localStorage.getItem(USER_STATE_SYNC_META_KEY);
+    const raw = localStorage.getItem(userStateSyncMetaKey(userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CoachBlocksSyncMeta>;
     if (typeof parsed.sig !== 'string') return null;
@@ -888,10 +910,13 @@ export function readUserStateSyncMeta(): CoachBlocksSyncMeta | null {
   }
 }
 
-export function writeUserStateSyncMeta(meta: CoachBlocksSyncMeta): void {
+export function writeUserStateSyncMeta(
+  meta: CoachBlocksSyncMeta,
+  userId?: string | null,
+): void {
   try {
     if (typeof window === 'undefined') return;
-    localStorage.setItem(USER_STATE_SYNC_META_KEY, JSON.stringify(meta));
+    localStorage.setItem(userStateSyncMetaKey(userId), JSON.stringify(meta));
   } catch {
     // Best-effort — a missing baseline fails safe to keep-local.
   }
@@ -1107,6 +1132,10 @@ export function isMissingCoachBlocksTable(
   return /could not find the table/i.test(msg) || /relation .* does not exist/i.test(msg);
 }
 
+/** FUNC-35: the same missing-table signature, named for the
+ *  tombstone layer (and any optional table) it also gates. */
+export const isMissingTableError = isMissingCoachBlocksTable;
+
 /**
  * Task 2.2: verdict for the accountHasCloudData probe (Task 1.4's
  * merge choice). Pure + exported so the decision is unit-testable
@@ -1221,7 +1250,12 @@ export type SyncQuarantineCollection =
   | 'workouts'
   | 'meals'
   | 'body_metrics'
-  | 'planned_workouts';
+  | 'planned_workouts'
+  // FUNC-37: singleton steps quarantine under the same mechanism
+  // (rowId = userId, stamp = profile stamp / content signature).
+  | 'profiles'
+  | 'coach_blocks'
+  | 'user_state';
 
 export interface QuarantinedSyncRow {
   collection: SyncQuarantineCollection;
@@ -1396,6 +1430,9 @@ const SYNC_QUARANTINE_COLLECTIONS: readonly SyncQuarantineCollection[] = [
   'meals',
   'body_metrics',
   'planned_workouts',
+  'profiles',
+  'coach_blocks',
+  'user_state',
 ];
 
 /**
@@ -1961,14 +1998,62 @@ class SupabaseSyncEngine {
     return guard.shouldSuppressWrites() || guard.isOtherLeaderActive();
   }
 
+  /**
+   * FUNC-34: true when `gen` belongs to a torn-down session. Every
+   * push step checks this before writing (server or local) — the
+   * completion guard alone let an in-flight push keep upserting,
+   * deleting and clearing tombstones after logout/delete wipe.
+   */
+  private isStaleGeneration(gen?: number): boolean {
+    return gen !== undefined && gen !== this.generation;
+  }
+
+  /**
+   * FUNC-33: claim the single sync slot SYNCHRONOUSLY. The dedupe
+   * promise used to be assigned only after awaits (logged-out
+   * latch getSession, session resolution), so concurrent triggers
+   * each ran a full pull+push. The placeholder is installed in the
+   * same tick as the dedupe check; the run settles it. The
+   * placeholder never rejects (FUNC-43): floating triggerSyncNow
+   * callers cannot produce unhandled rejections — failures are
+   * already published through the sync state machine.
+   */
+  private claimSyncSlot(run: () => Promise<void>): Promise<void> {
+    if (this.pendingSyncPromise) return this.pendingSyncPromise;
+    let settle!: () => void;
+    const placeholder = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    this.pendingSyncPromise = placeholder;
+    void (async () => {
+      try {
+        await run();
+      } catch (err) {
+        console.warn('[sync] sync run failed outside its failure funnel:', err);
+      } finally {
+        if (this.pendingSyncPromise === placeholder) {
+          this.pendingSyncPromise = null;
+        }
+        settle();
+      }
+    })();
+    return placeholder;
+  }
+
   public subscribe(cb: SyncListener) {
     this.listeners.add(cb);
-    cb(
-      toLegacySyncStatus(this.state),
-      this.lastSyncedAt,
-      syncStateError(this.state)?.message ?? null,
-      this.currentUser,
-    );
+    // FUNC-43: a throwing listener must not break subscribe/notify
+    // (and, through dispatch, reject a floating triggerSyncNow).
+    try {
+      cb(
+        toLegacySyncStatus(this.state),
+        this.lastSyncedAt,
+        syncStateError(this.state)?.message ?? null,
+        this.currentUser,
+      );
+    } catch (err) {
+      console.warn('[sync] sync listener threw on subscribe:', err);
+    }
     return () => {
       this.listeners.delete(cb);
     };
@@ -1977,7 +2062,13 @@ class SupabaseSyncEngine {
   private notify() {
     const status = toLegacySyncStatus(this.state);
     const error = syncStateError(this.state)?.message ?? null;
-    this.listeners.forEach((cb) => cb(status, this.lastSyncedAt, error, this.currentUser));
+    this.listeners.forEach((cb) => {
+      try {
+        cb(status, this.lastSyncedAt, error, this.currentUser);
+      } catch (err) {
+        console.warn('[sync] sync listener threw:', err);
+      }
+    });
   }
 
   public getStatus() {
@@ -2028,12 +2119,28 @@ class SupabaseSyncEngine {
     // the outcome.
     window.addEventListener('online', () => {
       this.dispatch({ type: 'came-online' });
-      this.triggerSyncNow();
+      void this.triggerSyncNow();
     });
 
     window.addEventListener('offline', () => {
       this.dispatch({ type: 'went-offline' });
     });
+
+    // FUNC-36: returning to the app is a sync trigger. On Android
+    // (Capacitor) resume fires visibilitychange, and timers —
+    // including the backoff retry — may have been frozen while
+    // backgrounded; without this, a stranded offline retry waited
+    // for the next edit or relaunch. Dedupe makes overlap harmless.
+    // Guarded like every other DOM access here: init must never throw
+    // before the onAuthStateChange registration below (a throw there
+    // stranded the ascend_logged_out latch on login recovery).
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          void this.triggerSyncNow();
+        }
+      });
+    }
 
     // Native OAuth return (AND-5): deep-link listener completes the
     // session; onAuthStateChange below drives sync. No-op on web.
@@ -2111,20 +2218,21 @@ class SupabaseSyncEngine {
       // whose time matters. (isSyncing above excludes the engine's
       // own pull-applied changes; adoptions settle the baseline
       // before applying, so they never land here as "edits".)
-      if (state.coachBlocks !== prevState.coachBlocks) {
+      if (state.coachBlocks !== prevState.coachBlocks && this.currentUser) {
         // §11 (Phase 2.3): one pure transition maintains the stamp —
         // set on divergence, CLEARED when the state returns to the
         // baseline signature (a reverted edit is not an edit).
         const nextMeta = nextCoachBlocksSyncMeta(
-          readCoachBlocksSyncMeta(),
+          readCoachBlocksSyncMeta(this.currentUser?.id),
           coachBlocksSignature(state.coachBlocks),
           new Date().toISOString(),
         );
-        if (nextMeta) writeCoachBlocksSyncMeta(nextMeta);
+        if (nextMeta) writeCoachBlocksSyncMeta(nextMeta, this.currentUser?.id);
       }
       // FUNC-8: same divergence tracking for the user_state
       // singleton baseline.
       if (
+        this.currentUser &&
         USER_STATE_SLICE_KEYS.some(
           (key) =>
             (state as unknown as Record<string, unknown>)[key] !==
@@ -2132,11 +2240,11 @@ class SupabaseSyncEngine {
         )
       ) {
         const nextMeta = nextCoachBlocksSyncMeta(
-          readUserStateSyncMeta(),
+          readUserStateSyncMeta(this.currentUser?.id),
           userStateSignature(state as unknown as Record<string, unknown>),
           new Date().toISOString(),
         );
-        if (nextMeta) writeUserStateSyncMeta(nextMeta);
+        if (nextMeta) writeUserStateSyncMeta(nextMeta, this.currentUser?.id);
       }
       if (!navigator.onLine) return;
       // QA4-010: a follower tab never pushes — its in-memory state is
@@ -2857,17 +2965,21 @@ class SupabaseSyncEngine {
     }, 2500);
   }
 
-  public async triggerSyncNow() {
+  public triggerSyncNow(): Promise<void> {
+    // Not async: concurrent callers must receive the SAME
+    // placeholder promise (FUNC-33), not per-call wrappers.
     return this.startSyncNow(true);
   }
 
-  private async startSyncNow(resetBackoff: boolean) {
+  private startSyncNow(resetBackoff: boolean): Promise<void> {
     // FUNC-10: follower tabs never run a full sync (see isFollowerTab).
-    if (this.isFollowerTab()) return;
-    // Deduplicate concurrent sync calls by returning the in-flight promise
-    if (this.pendingSyncPromise) {
-      return this.pendingSyncPromise;
-    }
+    if (this.isFollowerTab()) return Promise.resolve();
+    // FUNC-33: claim synchronously — no await between the dedupe
+    // check and the placeholder assignment.
+    return this.claimSyncSlot(() => this.runStartSyncNow(resetBackoff));
+  }
+
+  private async runStartSyncNow(resetBackoff: boolean) {
     // QA-hardening R6: a manual/event-driven sync cancels any pending
     // backoff retry and restarts the backoff ladder; scheduled
     // retries call startSyncNow(false) so the ladder keeps growing.
@@ -2904,6 +3016,12 @@ class SupabaseSyncEngine {
 
     if (!navigator.onLine) {
       this.dispatch({ type: 'went-offline' });
+      // FUNC-36: an offline return must not strand the retry —
+      // reschedule (the 'online' event and visibilitychange also
+      // trigger, whichever comes first). Only when a session is
+      // known or this WAS a retry: a signed-out manual trigger
+      // offline has nothing to retry.
+      if (this.currentUser || !resetBackoff) this.scheduleSyncRetry();
       return;
     }
 
@@ -2962,7 +3080,10 @@ class SupabaseSyncEngine {
       // the pull and the push untouched until resolveMergeChoice.
       if (await this.shouldGateForMergeChoice(user)) {
         return;
-      };
+      }
+      // FUNC-34: teardown during the gate/pull discards the run
+      // before any archive/merge/setState below.
+      if (gen !== this.generation) return;
 
       // 2. Pull remote records (DI2-1: the five collection reads page
       // past the 1,000-row PostgREST cap via fetchAllUserRowsPaged;
@@ -2985,6 +3106,7 @@ class SupabaseSyncEngine {
       // failure with backoff and local state stays untouched. The
       // coach-blocks and tombstone reads below stay tolerant: they
       // are optional layers with explicit fallbacks.
+      if (gen !== this.generation) return;
       assertPullSucceeded([
         ['profiles', remoteProfile],
         ['personal_records', remotePRs],
@@ -3549,7 +3671,7 @@ class SupabaseSyncEngine {
       // settled sync wins, ordered by stamps, instead of the local
       // side silently winning every push.
       if (remoteCoachBlocksState) {
-        const cbMeta = readCoachBlocksSyncMeta();
+        const cbMeta = readCoachBlocksSyncMeta(user.id);
         const cbDecision = decideCoachBlocksSync({
           isCrossAccountSwitch,
           local: freshState.coachBlocks,
@@ -3567,7 +3689,7 @@ class SupabaseSyncEngine {
             sig: coachBlocksSignature(remoteCoachBlocksState),
             remoteStamp: remoteCoachBlocksUpdatedAt,
             localEditedAt: null,
-          });
+          }, user.id);
         } else if (!cbMeta && !isCrossAccountSwitch) {
           // Bootstrap: both sides settled without a baseline — seed
           // one from this state so future divergence is stamp-gated.
@@ -3576,7 +3698,7 @@ class SupabaseSyncEngine {
             sig: coachBlocksSignature(freshState.coachBlocks),
             remoteStamp: remoteCoachBlocksUpdatedAt,
             localEditedAt: null,
-          });
+          }, user.id);
         }
       }
       // FUNC-8: user_state adoption — same stamp gate, decided
@@ -3584,7 +3706,7 @@ class SupabaseSyncEngine {
       // slices override the reset slate with the new account's own
       // document; slices absent/sanitized-away keep reset values.
       if (remoteUserStateRowExists) {
-        const usMeta = readUserStateSyncMeta();
+        const usMeta = readUserStateSyncMeta(user.id);
         const freshRecord = freshState as unknown as Record<string, unknown>;
         const usDecision = decideSingletonSync({
           isCrossAccountSwitch,
@@ -3615,13 +3737,13 @@ class SupabaseSyncEngine {
             }),
             remoteStamp: remoteUserStateUpdatedAt,
             localEditedAt: null,
-          });
+          }, user.id);
         } else if (!usMeta && !isCrossAccountSwitch) {
           writeUserStateSyncMeta({
             sig: userStateSignature(freshRecord),
             remoteStamp: remoteUserStateUpdatedAt,
             localEditedAt: null,
-          });
+          }, user.id);
         }
       }
       // S1/S2 post-pass: apply the server tombstone layer to the
@@ -3707,12 +3829,12 @@ class SupabaseSyncEngine {
       // S2: clear the server tombstones newer local/remote edits beat,
       // so the resurrected records are not re-deleted by later pulls.
       if (resurrectedServerTombs.length > 0) {
-        await this.clearSyncTombstones(user.id, resurrectedServerTombs);
+        await this.clearSyncTombstones(user.id, resurrectedServerTombs, gen);
       }
 
       // 4. Push Local -> Cloud (Initial Migration or Incremental Updates)
       if (!isCrossAccountSwitch) {
-        await this.pushLocalData(user.id);
+        await this.pushLocalData(user.id, gen);
       }
 
       // §1: a sign-out during the push discards the success too.
@@ -3725,14 +3847,7 @@ class SupabaseSyncEngine {
     }
     };
 
-    // Identity-guarded cleanup: a detached (signed-out) run must
-    // not clear the promise of a NEWER run when it settles.
-    let tracked: Promise<void>;
-    tracked = sync().finally(() => {
-      if (this.pendingSyncPromise === tracked) this.pendingSyncPromise = null;
-    });
-    this.pendingSyncPromise = tracked;
-    return tracked;
+    await sync();
   }
 
   /**
@@ -3797,30 +3912,42 @@ class SupabaseSyncEngine {
 
   /**
    * S1/S2: read the server tombstone layer (deletions made on other
-   * devices, stamped), grouped by collection. Returns null when the
-   * layer is unavailable — pre-migration the sync_tombstones table
-   * does not exist yet — and EVERY consumer treats null as "fall back
-   * to the pre-convergence behaviour" (today's semantics), never as
-   * an error and never as "no deletions happened".
+   * devices, stamped), grouped by collection. Returns null ONLY
+   * when the layer is unavailable — pre-migration the
+   * sync_tombstones table does not exist yet (missing-table codes)
+   * — and consumers treat null as "fall back to the
+   * pre-convergence behaviour".
+   *
+   * FUNC-35: any OTHER failure THROWS, aborting the cycle. The old
+   * any-error-is-unavailable rule meant a transient failure read
+   * as pre-migration: deletes pruned locally without a server
+   * record and other devices resurrected the records. Aborting
+   * keeps local tombstones for the backoff retry instead.
    */
   private async fetchSyncTombstones(
     userId: string,
   ): Promise<Map<TombstoneCollection, StampedTombstone[]> | null> {
-    try {
-      const supabase = getSupabase();
-      if (!supabase) return null;
-      const { data, error } = await fetchSyncTombstoneRows(supabase, userId);
-      if (error || !data) return null;
-      const byCollection = new Map<TombstoneCollection, StampedTombstone[]>();
-      for (const row of data) {
-        const list = byCollection.get(row.collection) || [];
-        list.push({ id: row.recordId, deletedAt: row.deletedAt });
-        byCollection.set(row.collection, list);
-      }
-      return byCollection;
-    } catch {
-      return null;
+    const supabase = getSupabase();
+    if (!supabase) return null;
+    const { data, error } = await fetchSyncTombstoneRows(supabase, userId);
+    if (error) {
+      if (isMissingTableError(error)) return null;
+      const failure: Error & { cause?: unknown } = new Error(
+        `Sync tombstone read failed: ${(error as { message?: string })?.message || 'unknown error'}`,
+      );
+      failure.cause = error;
+      throw failure;
     }
+    if (!data) {
+      throw new Error('Sync tombstone read returned no data');
+    }
+    const byCollection = new Map<TombstoneCollection, StampedTombstone[]>();
+    for (const row of data) {
+      const list = byCollection.get(row.collection) || [];
+      list.push({ id: row.recordId, deletedAt: row.deletedAt });
+      byCollection.set(row.collection, list);
+    }
+    return byCollection;
   }
 
   /**
@@ -3834,6 +3961,7 @@ class SupabaseSyncEngine {
     userId: string,
     collection: TombstoneCollection,
     tombs: StampedTombstone[],
+    gen?: number,
   ): Promise<boolean> {
     try {
       if (tombs.length === 0) return true;
@@ -3847,6 +3975,8 @@ class SupabaseSyncEngine {
       }));
       // FUNC-9: bounded statements, same chunk discipline as pushes.
       for (let i = 0; i < rows.length; i += PUSH_CHUNK_SIZE) {
+        // FUNC-34: no server writes after session teardown.
+        if (this.isStaleGeneration(gen)) return false;
         const { error } = await supabase
           .from('sync_tombstones')
           .upsert(rows.slice(i, i + PUSH_CHUNK_SIZE), {
@@ -3869,6 +3999,7 @@ class SupabaseSyncEngine {
   private async clearSyncTombstones(
     userId: string,
     entries: { collection: TombstoneCollection; id: string }[],
+    gen?: number,
   ): Promise<void> {
     try {
       if (entries.length === 0) return;
@@ -3882,6 +4013,7 @@ class SupabaseSyncEngine {
       }
       for (const [collection, ids] of byCollection) {
         for (let i = 0; i < ids.length; i += PUSH_CHUNK_SIZE) {
+          if (this.isStaleGeneration(gen)) return;
           await supabase
             .from('sync_tombstones')
             .delete()
@@ -3932,6 +4064,8 @@ class SupabaseSyncEngine {
     onConflict?: string;
     bareVariant?: (rows: any[]) => any[];
     bareNote?: string;
+    /** FUNC-34: session generation; stale = stop writing. */
+    gen?: number;
   }): Promise<{ okIds: string[]; permanentFailures: { id: string; error: unknown; stamp: string | null }[]; transientError: unknown }> {
     const outcome = {
       okIds: [] as string[],
@@ -3996,6 +4130,7 @@ class SupabaseSyncEngine {
     };
 
     const pushChunk = async (chunk: any[]): Promise<void> => {
+      if (this.isStaleGeneration(opts.gen)) return;
       const { error } = await upsertChunk(chunk);
       if (!error) {
         outcome.okIds.push(...chunk.map((r) => r.id as string));
@@ -4016,6 +4151,7 @@ class SupabaseSyncEngine {
         return;
       }
       for (const row of chunk) {
+        if (this.isStaleGeneration(opts.gen)) return;
         const res = await upsertChunk([row]);
         if (!res.error) outcome.okIds.push(row.id as string);
         else if (isSchemaPushError(res.error)) {
@@ -4037,6 +4173,7 @@ class SupabaseSyncEngine {
     };
 
     for (let i = 0; i < rows.length; i += PUSH_CHUNK_SIZE) {
+      if (this.isStaleGeneration(opts.gen)) break;
       await pushChunk(rows.slice(i, i + PUSH_CHUNK_SIZE));
     }
     return outcome;
@@ -4054,7 +4191,10 @@ class SupabaseSyncEngine {
     collection: SyncQuarantineCollection,
     outcome: { okIds: string[]; permanentFailures: { id: string; error: unknown; stamp: string | null }[]; transientError: unknown },
     record: (e: { message?: string } | null | undefined) => void,
+    gen?: number,
   ): void {
+    // FUNC-34: quarantine bookkeeping is a local write — not after teardown.
+    if (this.isStaleGeneration(gen)) return;
     if (outcome.okIds.length > 0) releaseSyncQuarantine(userId, collection, outcome.okIds);
     for (const failure of outcome.permanentFailures) {
       const e = failure.error as { code?: unknown } | null;
@@ -4107,7 +4247,55 @@ class SupabaseSyncEngine {
     });
   }
 
-  private async pushLocalData(userId: string) {
+  /**
+   * FUNC-37: singleton steps (profile / coach_blocks / user_state)
+   * had no quarantine — a permanent rejection (e.g. bodyweight
+   * numeric overflow) failed every cycle forever, holding the
+   * error banner up and masking real failures. Same classification
+   * as row quarantine: permanent + non-schema errors quarantine
+   * under (collection, userId, stamp); the step is skipped while
+   * the stamp is unchanged and retried once the user edits (stamp
+   * moves). Returns true when the error was quarantined (caller
+   * must NOT record it as a cycle failure).
+   */
+  private isSingletonQuarantined(
+    userId: string,
+    collection: SyncQuarantineCollection,
+    stamp: string | null,
+  ): boolean {
+    const entry = readSyncQuarantine(userId).find(
+      (q) => q.collection === collection && q.rowId === userId,
+    );
+    return !!entry && entry.stamp === stamp;
+  }
+
+  private quarantineSingletonError(
+    userId: string,
+    collection: SyncQuarantineCollection,
+    stamp: string | null,
+    error: unknown,
+  ): boolean {
+    if (!error || isSchemaPushError(error) || !isPermanentRowError(error)) {
+      return false;
+    }
+    const e = error as { code?: unknown };
+    quarantineSyncRow(userId, {
+      collection,
+      rowId: userId,
+      stamp,
+      code: typeof e?.code === 'string' ? e.code : null,
+      errorClass: syncErrorClass(error),
+      quarantinedAt: new Date().toISOString(),
+    });
+    console.warn(
+      `[sync] quarantined ${collection} singleton (${typeof e?.code === 'string' ? e.code : 'permanent'}): permanently rejected by the server; excluded from future pushes until edited`,
+    );
+    return true;
+  }
+
+  private async pushLocalData(userId: string, gen?: number) {
+    // FUNC-34: a push from a torn-down session writes nothing.
+    if (this.isStaleGeneration(gen)) return;
     const supabase = getSupabase();
     if (!supabase) return;
 
@@ -4137,6 +4325,7 @@ class SupabaseSyncEngine {
     // push — re-uploading them was the S1 resurrection path; the
     // pull removes them locally.
     const serverTombstones = await this.fetchSyncTombstones(userId);
+    if (this.isStaleGeneration(gen)) return;
     const visibleRows = <T extends { id: string; updatedAt?: string }>(
       rows: T[],
       collection: TombstoneCollection,
@@ -4193,7 +4382,12 @@ class SupabaseSyncEngine {
     // pull's profile LWW stays as the complementary half: when remote
     // is newer, the pull rebuilds local from remote first, so a
     // skipped profile push is a no-op, not a divergence.
-    if (state.profile) {
+    if (
+      state.profile &&
+      // FUNC-37: a permanently-rejected profile at this stamp is
+      // quarantined — skip silently until the user edits it.
+      !this.isSingletonQuarantined(userId, 'profiles', state.profile.updatedAt ?? null)
+    ) {
       const profileStamps = await this.fetchRemoteStamps('profiles', 'id', userId);
       if (profileStamps === null) {
         record({ message: 'Could not read remote profile stamp; profile push skipped' });
@@ -4223,6 +4417,7 @@ class SupabaseSyncEngine {
         // new phone restored with blank DOB and macro goals clamped
         // to maintenance. Pre-migration the bare retry strips all
         // three optional columns; post-migration they sync.
+        if (this.isStaleGeneration(gen)) return;
         let { error: profileError } = await supabase.from('profiles').upsert({
           ...profileRow,
           avatar_url: state.profile.avatar ?? null,
@@ -4232,10 +4427,24 @@ class SupabaseSyncEngine {
         if (profileError && isMissingColumnError(profileError)) {
           ({ error: profileError } = await supabase.from('profiles').upsert(profileRow));
         }
-        record(profileError);
+        // FUNC-37: permanent profile rejections quarantine instead
+        // of failing every cycle; success releases any entry.
+        if (!profileError) {
+          releaseSyncQuarantine(userId, 'profiles', [userId]);
+        } else if (
+          !this.quarantineSingletonError(
+            userId,
+            'profiles',
+            state.profile.updatedAt ?? null,
+            profileError,
+          )
+        ) {
+          record(profileError);
+        }
       }
     }
 
+    if (this.isStaleGeneration(gen)) return;
     // 2. PRs
     if (state.prs && state.prs.length > 0) {
       const prStamps = await this.fetchRemoteStamps('personal_records', 'user_id', userId);
@@ -4269,15 +4478,17 @@ class SupabaseSyncEngine {
           }));
           const outcome = await this.pushRowBatch({
             table: 'personal_records',
+            gen,
             payloads: prRows,
             onConflict: 'user_id,id',
             bareVariant: (rows) => rows.map(({ extras: _extras, ...rest }) => rest),
           });
-          this.applyPushOutcome(userId, 'personal_records', outcome, record);
+          this.applyPushOutcome(userId, 'personal_records', outcome, record, gen);
         }
       }
     }
 
+    if (this.isStaleGeneration(gen)) return;
     // 3. Workouts
     if (state.workouts && state.workouts.length > 0) {
       const workoutStamps = await this.fetchRemoteStamps('workouts', 'user_id', userId);
@@ -4307,15 +4518,17 @@ class SupabaseSyncEngine {
           }));
           const outcome = await this.pushRowBatch({
             table: 'workouts',
+            gen,
             payloads: workoutRows,
             onConflict: 'user_id,id',
             bareVariant: (rows) => rows.map(({ extras: _extras, ...rest }) => rest),
           });
-          this.applyPushOutcome(userId, 'workouts', outcome, record);
+          this.applyPushOutcome(userId, 'workouts', outcome, record, gen);
         }
       }
     }
 
+    if (this.isStaleGeneration(gen)) return;
     // 4. Meals
     if (state.meals && state.meals.length > 0) {
       const mealStamps = await this.fetchRemoteStamps('meals', 'user_id', userId);
@@ -4338,12 +4551,13 @@ class SupabaseSyncEngine {
             foods: m.foods || [],
             updated_at: m.updatedAt || new Date().toISOString(),
           }));
-          const outcome = await this.pushRowBatch({ table: 'meals', payloads: mealRows, onConflict: 'user_id,id' });
-          this.applyPushOutcome(userId, 'meals', outcome, record);
+          const outcome = await this.pushRowBatch({ table: 'meals', payloads: mealRows, onConflict: 'user_id,id', gen });
+          this.applyPushOutcome(userId, 'meals', outcome, record, gen);
         }
       }
     }
 
+    if (this.isStaleGeneration(gen)) return;
     // 5. Body Metrics — D-Q2-1: the gate is date-aware, not just
     // id-aware (see planBodyMetricPush). Local state can also carry
     // same-date duplicates (legacy blobs, pre-guard baselines): the
@@ -4379,23 +4593,25 @@ class SupabaseSyncEngine {
         if (plan.idUpserts.length > 0) {
           const outcome = await this.pushRowBatch({
             table: 'body_metrics',
+            gen,
             payloads: plan.idUpserts.map((r) => bodyMetricRowForPush(r, userId)),
             onConflict: 'user_id,id',
             bareVariant: bareBodyMetrics,
             bareNote: '[sync] body_metrics measurement columns not present on server yet — retrying without them',
           });
-          this.applyPushOutcome(userId, 'body_metrics', outcome, record);
+          this.applyPushOutcome(userId, 'body_metrics', outcome, record, gen);
           outcome.okIds.forEach((id) => landedIds.add(id));
         }
         if (plan.dateUpserts.length > 0) {
           const outcome = await this.pushRowBatch({
             table: 'body_metrics',
+            gen,
             payloads: plan.dateUpserts.map((r) => bodyMetricRowForPush(r, userId)),
             onConflict: 'user_id,date',
             bareVariant: bareBodyMetrics,
             bareNote: '[sync] body_metrics measurement columns not present on server yet — retrying without them',
           });
-          this.applyPushOutcome(userId, 'body_metrics', outcome, record);
+          this.applyPushOutcome(userId, 'body_metrics', outcome, record, gen);
           outcome.okIds.forEach((id) => landedIds.add(id));
         }
         if (supersededIds.length > 0) {
@@ -4442,7 +4658,7 @@ class SupabaseSyncEngine {
             }
             return true;
           });
-          if (toSupersede.length > 0) {
+          if (toSupersede.length > 0 && !this.isStaleGeneration(gen)) {
             useStore.setState({
               bodyMetrics: (fresh.bodyMetrics || []).filter((b) => !toSupersede.includes(b.id)),
               deletedBodyMetricIds: [
@@ -4458,6 +4674,7 @@ class SupabaseSyncEngine {
         }
       }
     }
+    if (this.isStaleGeneration(gen)) return;
     // 6. Planned Workouts — description / goalTag / intensityMode have no
     // columns on the table, so they travel in the `extras` jsonb payload
     // (QA4-006). The column exists only after the user runs the migration
@@ -4488,16 +4705,18 @@ class SupabaseSyncEngine {
           }));
           const outcome = await this.pushRowBatch({
             table: 'planned_workouts',
+            gen,
             payloads: planRows,
             onConflict: 'user_id,id',
             // LOOP-2: the bare retry exists ONLY for the pre-migration
             // case where the `extras` column itself is missing.
             bareVariant: (rows) => rows.map(({ extras: _extras, ...rest }) => rest),
           });
-          this.applyPushOutcome(userId, 'planned_workouts', outcome, record);
+          this.applyPushOutcome(userId, 'planned_workouts', outcome, record, gen);
         }
       }
     }
+    if (this.isStaleGeneration(gen)) return;
     // 6b. Coach blocks (F-11) + FUNC-6 — the singleton
     // coach_blocks row, stamp-gated on the PUSH path too. The old
     // push gate was content-diff only: a stale device clobbered a
@@ -4521,7 +4740,18 @@ class SupabaseSyncEngine {
           .eq('user_id', userId)
           .maybeSingle();
         if (cbReadError) {
-          if (!isMissingCoachBlocksTable(cbReadError)) record(cbReadError);
+          // FUNC-37: permanent read rejections quarantine by sig.
+          if (
+            !isMissingCoachBlocksTable(cbReadError) &&
+            !this.quarantineSingletonError(
+              userId,
+              'coach_blocks',
+              coachBlocksSignature(state.coachBlocks),
+              cbReadError,
+            )
+          ) {
+            record(cbReadError);
+          }
         } else {
           const remoteState = existingCb
             ? coachBlocksStateFromPayload(existingCb.payload)
@@ -4535,7 +4765,7 @@ class SupabaseSyncEngine {
             remote: remoteState,
             remoteUpdatedAt: remoteStamp,
             localSignature: localSig,
-            meta: readCoachBlocksSyncMeta(),
+            meta: readCoachBlocksSyncMeta(userId),
           });
           if (decision === 'adopt') {
             // Remote wins: pull it in on a fresh full sync. Deferred
@@ -4554,12 +4784,17 @@ class SupabaseSyncEngine {
               sig: localSig,
               remoteStamp,
               localEditedAt: null,
-            });
-          } else if (coachBlocksSignature(remoteState) !== localSig) {
+            }, userId);
+          } else if (
+            coachBlocksSignature(remoteState) !== localSig &&
+            // FUNC-37: quarantined at this signature — skip until edited.
+            !this.isSingletonQuarantined(userId, 'coach_blocks', localSig)
+          ) {
             const cbRow = coachBlocksRowForPush(state.coachBlocks, userId);
             // FUNC-1: coach_blocks PK converts to (user_id, id) in
             // 2026121501 — fall back across the migration boundary
             // exactly like pushRowBatch does.
+            if (this.isStaleGeneration(gen)) return;
             let { error: cbUpsertError } = await supabase
               .from('coach_blocks')
               .upsert(cbRow, { onConflict: 'user_id,id' });
@@ -4569,14 +4804,17 @@ class SupabaseSyncEngine {
                 .upsert(cbRow, { onConflict: 'id' }));
             }
             if (cbUpsertError && !isMissingCoachBlocksTable(cbUpsertError)) {
-              record(cbUpsertError);
+              if (!this.quarantineSingletonError(userId, 'coach_blocks', localSig, cbUpsertError)) {
+                record(cbUpsertError);
+              }
             } else if (!cbUpsertError) {
+              releaseSyncQuarantine(userId, 'coach_blocks', [userId]);
               writeCoachBlocksSyncMeta({
                 sig: localSig,
                 remoteStamp:
                   typeof cbRow.updated_at === 'string' ? cbRow.updated_at : null,
                 localEditedAt: null,
-              });
+              }, userId);
             }
           } else {
             // Payload already identical: refresh the baseline stamp.
@@ -4584,13 +4822,14 @@ class SupabaseSyncEngine {
               sig: localSig,
               remoteStamp,
               localEditedAt: null,
-            });
+            }, userId);
           }
         }
       } catch (err: any) {
         record({ message: err?.message || 'coach_blocks push failed' });
       }
     }
+    if (this.isStaleGeneration(gen)) return;
     // 6c. User state (FUNC-8) — the user_state singleton document,
     // same gate and same empty-propagation rules as coach blocks.
     // Pre-migration the table is absent: missing-table is silent
@@ -4604,7 +4843,17 @@ class SupabaseSyncEngine {
           .eq('user_id', userId)
           .maybeSingle();
         if (usReadError) {
-          if (!isMissingCoachBlocksTable(usReadError)) record(usReadError);
+          if (
+            !isMissingCoachBlocksTable(usReadError) &&
+            !this.quarantineSingletonError(
+              userId,
+              'user_state',
+              userStateSignature(stateRecord),
+              usReadError,
+            )
+          ) {
+            record(usReadError);
+          }
         } else {
           const remoteStamp =
             typeof existingUs?.updated_at === 'string' ? existingUs.updated_at : null;
@@ -4618,7 +4867,7 @@ class SupabaseSyncEngine {
               : null,
             remoteUpdatedAt: remoteStamp,
             localSignature: localSig,
-            meta: readUserStateSyncMeta(),
+            meta: readUserStateSyncMeta(userId),
           });
           if (decision === 'adopt') {
             setTimeout(() => {
@@ -4632,11 +4881,12 @@ class SupabaseSyncEngine {
               sig: localSig,
               remoteStamp,
               localEditedAt: null,
-            });
+            }, userId);
           } else if (
-            !existingUs ||
-            canonicalStringify(existingUs.payload) !==
-              canonicalStringify(userStatePayloadFromState(stateRecord))
+            (!existingUs ||
+              canonicalStringify(existingUs.payload) !==
+                canonicalStringify(userStatePayloadFromState(stateRecord))) &&
+            !this.isSingletonQuarantined(userId, 'user_state', localSig)
           ) {
             const usRow = {
               id: userId,
@@ -4644,24 +4894,28 @@ class SupabaseSyncEngine {
               payload: userStatePayloadFromState(stateRecord),
               updated_at: new Date().toISOString(),
             };
+            if (this.isStaleGeneration(gen)) return;
             const { error: usUpsertError } = await supabase
               .from('user_state')
               .upsert(usRow, { onConflict: 'id' });
             if (usUpsertError && !isMissingCoachBlocksTable(usUpsertError)) {
-              record(usUpsertError);
+              if (!this.quarantineSingletonError(userId, 'user_state', localSig, usUpsertError)) {
+                record(usUpsertError);
+              }
             } else if (!usUpsertError) {
+              releaseSyncQuarantine(userId, 'user_state', [userId]);
               writeUserStateSyncMeta({
                 sig: localSig,
                 remoteStamp: usRow.updated_at,
                 localEditedAt: null,
-              });
+              }, userId);
             }
           } else {
             writeUserStateSyncMeta({
               sig: localSig,
               remoteStamp,
               localEditedAt: null,
-            });
+            }, userId);
           }
         }
       } catch (err: any) {
@@ -4676,7 +4930,8 @@ class SupabaseSyncEngine {
     // wipes the cloud copy. S1/S2: each deletion is also recorded in the
     // server tombstone layer (when available) before its local tombstone
     // prunes, and a tombstone never deletes a NEWER remote edit.
-    await this.propagateAllDeletions(userId, serverTombstones);
+    if (this.isStaleGeneration(gen)) return;
+    await this.propagateAllDeletions(userId, serverTombstones, gen);
 
     // F29: surface the first upsert failure instead of reporting 'synced'.
     if (firstError.current) {
@@ -4694,6 +4949,8 @@ class SupabaseSyncEngine {
     // mid-push must NOT be folded into the pushed signature, or the
     // next pull would adopt over it). A later pull adopts remote edits
     // only while the fresh local signature still equals this value.
+    // FUNC-34: no local bookkeeping writes after teardown.
+    if (this.isStaleGeneration(gen)) return;
     writeLastPushedSignature(
       userId,
       syncedStateSignature(
@@ -4729,6 +4986,7 @@ class SupabaseSyncEngine {
     localIds: Set<string>,
     clearTombstones: (ids: string[]) => void,
     serverTombs: StampedTombstone[] | null,
+    gen?: number,
   ): Promise<void> {
     try {
       if (tombstones.length === 0) return;
@@ -4752,6 +5010,8 @@ class SupabaseSyncEngine {
         // FUNC-9: chunk the IN list — an unbounded delete URL can
         // exceed proxy/PostgREST limits and fail every cycle.
         for (let i = 0; i < toDelete.length; i += PUSH_CHUNK_SIZE) {
+          // FUNC-34: no server deletes after session teardown.
+          if (this.isStaleGeneration(gen)) return;
           const { error: delError } = await supabase
             .from(table)
             .delete()
@@ -4788,7 +5048,7 @@ class SupabaseSyncEngine {
           }
         }
         if (toRecord.length > 0) {
-          const ok = await this.recordSyncTombstones(userId, table, toRecord);
+          const ok = await this.recordSyncTombstones(userId, table, toRecord, gen);
           if (ok) clearable.push(...toDelete, ...toConfirm);
           // Not recorded → keep the local tombstones; the next push
           // retries (the rows are already deleted, so they land in
@@ -4799,7 +5059,7 @@ class SupabaseSyncEngine {
       } else {
         clearable.push(...toDelete, ...toConfirm);
       }
-      if (clearable.length > 0) clearTombstones([...new Set(clearable)]);
+      if (clearable.length > 0 && !this.isStaleGeneration(gen)) clearTombstones([...new Set(clearable)]);
     } catch {
       // Offline or unexpected — never block the push on this.
     }
@@ -4809,6 +5069,7 @@ class SupabaseSyncEngine {
   private async propagateAllDeletions(
     userId: string,
     serverTombstones: Map<TombstoneCollection, StampedTombstone[]> | null,
+    gen?: number,
   ): Promise<void> {
     const s = useStore.getState();
     const per = (collection: TombstoneCollection): StampedTombstone[] | null =>
@@ -4819,7 +5080,7 @@ class SupabaseSyncEngine {
       stampedTombstones(s.deletedPlanIds || [], s.tombstoneStamps, 'planned_workouts'),
       new Set((s.plannedWorkouts || []).map((p) => p.id)),
       (ids) => useStore.getState().clearDeletedPlanIds(ids),
-      per('planned_workouts'),
+      per('planned_workouts'), gen,
     );
     await this.propagateDeletions(
       userId,
@@ -4827,7 +5088,7 @@ class SupabaseSyncEngine {
       stampedTombstones(s.deletedPrIds || [], s.tombstoneStamps, 'personal_records'),
       new Set((s.prs || []).map((p) => p.id)),
       (ids) => useStore.getState().clearDeletedPrIds(ids),
-      per('personal_records'),
+      per('personal_records'), gen,
     );
     await this.propagateDeletions(
       userId,
@@ -4835,7 +5096,7 @@ class SupabaseSyncEngine {
       stampedTombstones(s.deletedWorkoutIds || [], s.tombstoneStamps, 'workouts'),
       new Set((s.workouts || []).map((w) => w.id)),
       (ids) => useStore.getState().clearDeletedWorkoutIds(ids),
-      per('workouts'),
+      per('workouts'), gen,
     );
     await this.propagateDeletions(
       userId,
@@ -4843,7 +5104,7 @@ class SupabaseSyncEngine {
       stampedTombstones(s.deletedMealIds || [], s.tombstoneStamps, 'meals'),
       new Set((s.meals || []).map((m) => m.id)),
       (ids) => useStore.getState().clearDeletedMealIds(ids),
-      per('meals'),
+      per('meals'), gen,
     );
     await this.propagateDeletions(
       userId,
@@ -4851,20 +5112,26 @@ class SupabaseSyncEngine {
       stampedTombstones(s.deletedBodyMetricIds || [], s.tombstoneStamps, 'body_metrics'),
       new Set((s.bodyMetrics || []).map((b) => b.id)),
       (ids) => useStore.getState().clearDeletedBodyMetricIds(ids),
-      per('body_metrics'),
+      per('body_metrics'), gen,
     );
   }
 
-  private async syncPush() {
+  private syncPush(): Promise<void> {
     // FUNC-10: follower tabs never push (see isFollowerTab).
-    if (this.isFollowerTab()) return;
-    // If a sync is already in flight, deduplicate by returning the same promise
-    if (this.pendingSyncPromise) {
-      return this.pendingSyncPromise;
-    }
+    if (this.isFollowerTab()) return Promise.resolve();
+    // FUNC-33: synchronous claim, same as startSyncNow.
+    return this.claimSyncSlot(() => this.runSyncPush());
+  }
 
+  private async runSyncPush() {
     const supabase = getSupabase();
-    if (!supabase || !navigator.onLine) return;
+    if (!supabase) return;
+    if (!navigator.onLine) {
+      // FUNC-36: a debounced push that lands offline reschedules
+      // instead of stranding the edit until the next change.
+      if (this.currentUser) this.scheduleSyncRetry();
+      return;
+    }
 
     // §2: a push-only run passes through the SAME transitions as a
     // full sync (syncing -> synced / error) — one machine for both.
@@ -4884,7 +5151,7 @@ class SupabaseSyncEngine {
           return;
         }
 
-        await this.pushLocalData(user.id);
+        await this.pushLocalData(user.id, gen);
         if (gen !== this.generation) return;
         this.markSyncSucceeded();
       } catch (err: any) {
@@ -4897,12 +5164,7 @@ class SupabaseSyncEngine {
       }
     };
 
-    let tracked: Promise<void>;
-    tracked = sync().finally(() => {
-      if (this.pendingSyncPromise === tracked) this.pendingSyncPromise = null;
-    });
-    this.pendingSyncPromise = tracked;
-    return tracked;
+    await sync();
   }
 }
 

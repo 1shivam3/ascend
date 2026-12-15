@@ -158,7 +158,7 @@ export default function ReadinessSheet({
               </div>
             </div>
           ))}
-          <p className="text-2xs text-text-muted pt-0.5">
+          <p className="text-xs text-text-muted pt-0.5">
             {todayCheckin
               ? t('ready.checkedIn')
               : t('ready.howFeel')}

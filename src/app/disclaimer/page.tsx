@@ -68,10 +68,10 @@ export default function DisclaimerPage() {
           <AlertTriangle className="w-4 h-4 flex-shrink-0" />
           <span>NOT MEDICAL, CLINICAL OR PROFESSIONAL HEALTHCARE ADVICE</span>
         </div>
-        <p className="text-2xs leading-relaxed">
+        <p className="text-xs leading-relaxed">
           ASCEND is an analytical workout journal, mathematical strength standards calculator, and habit tracker. The features, 1RM estimations, AI coaching insights, workout plan generators, hydration targets, and nutritional calculations are provided solely for informational and motivational purposes. ASCEND does not provide medical advice, diagnosis, treatment, physical therapy, or individualized clinical prescriptions.
         </p>
-        <p className="text-2xs leading-relaxed font-bold text-amber-900 dark:text-amber-300">
+        <p className="text-xs leading-relaxed font-bold text-amber-900 dark:text-amber-300">
           Always seek the advice of a qualified physician or licensed healthcare provider with any questions you may have regarding a medical condition or before starting any new physical training program.
         </p>
       </div>
@@ -81,7 +81,7 @@ export default function DisclaimerPage() {
         <PhoneCall className="w-4 h-4 shrink-0 mt-0.5" />
         <div className="space-y-1">
           <span className="font-bold block">MEDICAL EMERGENCY NOTICE</span>
-          <p className="text-2xs text-text-secondary leading-relaxed">
+          <p className="text-xs text-text-secondary leading-relaxed">
             If you experience chest pain, sudden shortness of breath, severe dizziness, lightheadedness, or acute trauma during exercise, STOP IMMEDIATELY and contact your local emergency medical services (such as 911, 112, or your local emergency number) or go to the nearest emergency department.
           </p>
         </div>
@@ -94,10 +94,10 @@ export default function DisclaimerPage() {
             <ShieldAlert className="w-4 h-4 text-accent" />
             1. Physical Activity Readiness Questionnaire (PAR-Q)
           </h2>
-          <p className="text-2xs">
+          <p className="text-xs">
             Prior to engaging in heavy strength training, powerlifting, or testing 1-Rep Max personal records, ask yourself the following fundamental health questions:
           </p>
-          <div className="p-3 rounded-xl bg-bg-secondary border border-border/80 space-y-2 text-2xs">
+          <div className="p-3 rounded-xl bg-bg-secondary border border-border/80 space-y-2 text-xs">
             <p>1. Has a physician ever diagnosed you with a cardiovascular condition, heart murmur, or hypertension?</p>
             <p>2. Do you experience chest pain, tightness, or shortness of breath during physical exertion or at rest?</p>
             <p>3. Do you ever experience loss of balance, dizziness, lightheadedness, or loss of consciousness?</p>
@@ -105,7 +105,7 @@ export default function DisclaimerPage() {
             <p>5. Are you currently prescribed medication for blood pressure, heart rate, or kidney function?</p>
             <p>6. Do you know of any other medical or physical condition that should prevent you from strenuous lifting?</p>
           </div>
-          <p className="text-2xs text-amber-900 dark:text-amber-300/90">
+          <p className="text-xs text-amber-900 dark:text-amber-300/90">
             <strong>If you answered YES to any question:</strong> You must consult a qualified physician and obtain medical clearance before attempting heavy lifts or high-intensity resistance training.
           </p>
         </section>
@@ -116,7 +116,7 @@ export default function DisclaimerPage() {
             <Dumbbell className="w-4 h-4 text-accent" />
             2. Barbell &amp; Powerlifting Safety Protocol
           </h2>
-          <ul className="space-y-2 text-2xs">
+          <ul className="space-y-2 text-xs">
             <li className="flex items-start gap-2 p-2.5 rounded-lg bg-bg-secondary border border-border/60">
               <CheckCircle2 className="w-3.5 h-3.5 text-accent flex-shrink-0 mt-0.5" />
               <span><strong>Always Use Spotters or Safety Pins:</strong> Never perform maximal barbell bench presses or squats without correctly positioned safety catches or an experienced spotter.</span>
@@ -142,7 +142,7 @@ export default function DisclaimerPage() {
             <Sparkles className="w-4 h-4 text-accent" />
             3. AI Coach &amp; Automated Workout Plans
           </h2>
-          <p className="text-2xs">
+          <p className="text-xs">
             The AI Coach and workout split generators utilize heuristic algorithms and large language models provided through a multi-provider chain — attempted in order: Groq Cloud, then OpenRouter, then Google Gemini (the same chain described in the Privacy Policy and Terms). AI recommendations are synthetic and may not account for individual biomechanics, past injuries, structural asymmetries, or recovery limitations. Always use common sense and cease any exercise that causes sharp, joint, or neurological pain.
           </p>
         </section>
@@ -153,7 +153,7 @@ export default function DisclaimerPage() {
             <Droplet className="w-4 h-4 text-cyan-400" />
             4. Hydration &amp; Creatine Supplementation
           </h2>
-          <p className="text-2xs">
+          <p className="text-xs">
             Calculated hydration targets (~35 ml/kg + training bonus) and creatine saturation models (3–5g daily) are standard scientific guidelines for healthy adults. Individuals with chronic renal (kidney) disease, liver impairment, or electrolyte imbalances should never alter fluid intake or supplement with creatine monohydrate without explicit guidance from their nephrologist or physician.
           </p>
         </section>
@@ -164,7 +164,7 @@ export default function DisclaimerPage() {
             <Utensils className="w-4 h-4 text-emerald-400" />
             5. Nutrition &amp; Macronutrient Estimations
           </h2>
-          <p className="text-2xs">
+          <p className="text-xs">
             Nutritional values retrieved via the barcode scanner, food staple database, and AI photo estimations are mathematical approximations. Variations exist between agricultural batches, restaurant preparations, and food formulations. These figures are not intended to treat metabolic disorders, eating disorders, or medical conditions.
           </p>
         </section>
@@ -174,7 +174,7 @@ export default function DisclaimerPage() {
           <h2 className="text-sm font-bold text-text-primary">
             6. Voluntary Assumption of Risk
           </h2>
-          <p className="text-2xs">
+          <p className="text-xs">
             By utilizing ASCEND, you acknowledge and agree that your participation in all physical training, lifting sessions, nutritional modifications, and PR attempts is conducted entirely at your own volition and discretion. To the fullest extent permissible by law, ASCEND and its developers disclaim any liability for injury, illness, accident, or damage resulting from your use of the application.
           </p>
         </section>
@@ -183,7 +183,7 @@ export default function DisclaimerPage() {
       <div className="pt-4 border-t border-border/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
         <Link
           href="/terms"
-          className="text-2xs font-mono text-accent-text hover:underline"
+          className="text-xs font-mono text-accent-text hover:underline"
         >
           View Full Terms of Service &rarr;
         </Link>

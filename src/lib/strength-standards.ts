@@ -510,7 +510,19 @@ export function getLiftLevel(
   exercise: string,
   oneRepMaxKg: number,
   bodyweightKg: number,
-  gender: Gender
+  gender: Gender,
+  options?: {
+    /**
+     * FUNC-78: for bodyweight lifts, what `oneRepMaxKg` MEANS.
+     * 'total' = bodyweight + added load (stored PR oneRepMax);
+     * 'added' = added load only (stored PR weightKg).
+     * Callers must say which they pass: the old magnitude heuristic
+     * read added load exactly equal to bodyweight as total, giving
+     * ratio 0 / Level 1 to an elite dip/pull-up. Omitted keeps the
+     * legacy heuristic for un-migrated callers/tests.
+     */
+    basis?: 'total' | 'added';
+  }
 ): LiftLevel {
   const normExercise = normalizeExerciseName(exercise);
   const equipment = getExerciseEquipment(normExercise);
@@ -529,10 +541,18 @@ export function getLiftLevel(
   const safeBW = Math.max(20, bodyweightKg || DEFAULT_BODYWEIGHT_KG);
   
   // For bodyweight exercises (Pull-ups, Dips, etc.), the standard ratios are based on added weight / bodyweight.
-  // Callers may pass either total effective mass (bodyweight + added load) or added load directly.
+  // FUNC-78: the caller declares the basis (see options.basis); the
+  // magnitude heuristic survives only as the no-basis fallback.
   let ratio: number;
   if (isBodyweightExercise(normExercise)) {
-    const addedLoad1RM = oneRepMaxKg >= safeBW ? (oneRepMaxKg - safeBW) : Math.max(0, oneRepMaxKg);
+    const addedLoad1RM =
+      options?.basis === 'total'
+        ? Math.max(0, oneRepMaxKg - safeBW)
+        : options?.basis === 'added'
+          ? Math.max(0, oneRepMaxKg)
+          : oneRepMaxKg >= safeBW
+            ? oneRepMaxKg - safeBW
+            : Math.max(0, oneRepMaxKg);
     ratio = addedLoad1RM / safeBW;
   } else {
     ratio = oneRepMaxKg / safeBW;

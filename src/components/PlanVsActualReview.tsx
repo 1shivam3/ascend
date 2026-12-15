@@ -182,14 +182,14 @@ export const PlanVsActualReview: React.FC<PlanVsActualReviewProps> = ({
                       key={sIdx}
                       className="p-2 rounded bg-bg-primary border border-border/70 space-y-1"
                     >
-                      <div className="flex items-center justify-between text-2xs">
+                      <div className="flex items-center justify-between text-xs">
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono font-bold text-text-primary">
                             {t('pva.set', { n: setComp.setIndex + 1 })}
                           </span>
                           {setComp.isWarmup && (
                             <span
-                              className="text-[0.5625rem] font-mono px-1 py-0.5 rounded bg-accent-subtle text-accent-text font-bold border border-accent/30"
+                              className="text-2xs font-mono px-1 py-0.5 rounded bg-accent-subtle text-accent-text font-bold border border-accent/30"
                               title={t('pva.warmupTitle')}
                             >
                               {t('pva.warmup')}
@@ -197,7 +197,7 @@ export const PlanVsActualReview: React.FC<PlanVsActualReviewProps> = ({
                           )}
                         </div>
                         <span
-                          className={`text-[0.5625rem] font-mono px-1.5 py-0.5 rounded font-bold ${badge.badgeClass}`}
+                          className={`text-2xs font-mono px-1.5 py-0.5 rounded font-bold ${badge.badgeClass}`}
                         >
                           {badge.label}
                         </span>

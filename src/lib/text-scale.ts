@@ -1,6 +1,6 @@
 /**
  * Text-size setting (persona-sim round 5, SIM-P1-08). The app renders
- * its type in rem-based classes (text-2xs = 0.625rem, etc.), so
+ * its type in rem-based classes (text-2xs = 0.6875rem, etc.), so
  * scaling the root font-size scales the whole UI — including the
  * small labels — without touching hundreds of call sites. 'normal'
  * clears any override (browser default 16px); large/xlarge step to

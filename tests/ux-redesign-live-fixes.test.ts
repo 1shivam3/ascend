@@ -92,12 +92,23 @@ describe('L1 summary screen ordering (static)', () => {
 
   it('the no-plan branch stages the profile instead of applying it', () => {
     const ob = src('src/components/Onboarding.tsx');
-    const finish = handlerBody(ob, 'handleFinishCalibration');
-    // The summary screen itself must be reachable from the else branch…
+    // FUNC-56 split the handler: handleFinishCalibration is the
+    // try/catch/finally wrapper (a throw used to strand the details
+    // screen in its loading state), finishCalibration holds the
+    // staging + navigation body. The L1 invariant follows the body.
+    const wrapper = handlerBody(ob, 'handleFinishCalibration');
+    expect(wrapper).toContain('await finishCalibration(details)');
+    expect(wrapper).toContain('finally');
+    const finish = handlerBody(ob, 'finishCalibration');
+    // The commit is staged, not applied…
+    expect(finish).toContain('setPendingCommit(');
+    expect(finish).toContain('stageOnboardingCommit({');
+    // …the summary screen itself must be reachable from the else branch…
     expect(finish).toContain("setCurrentScreen('summary')");
     // …but the profile must NOT be applied there (that unmounts
     // Onboarding via the page.tsx gate and the summary never paints).
     expect(finish).not.toContain('applyProfileWithAgeGuards(profileData)');
+    expect(finish).not.toContain('applyPendingProfile()');
   });
 
   it('Continue and Edit apply the staged profile', () => {

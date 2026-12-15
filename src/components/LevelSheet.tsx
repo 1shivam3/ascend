@@ -117,7 +117,7 @@ export default function LevelSheet({
           </p>
           {/* QA-hardening R4: one line saying what this level is (and
               is not), so it is never confused with the strength tier. */}
-          <p className="text-2xs text-text-muted leading-relaxed mt-1">
+          <p className="text-xs text-text-muted leading-relaxed mt-1">
             {t('level.helper')}
           </p>
           <div className="w-full h-2 rounded-full bg-border/60 overflow-hidden mt-3">
@@ -126,7 +126,7 @@ export default function LevelSheet({
               style={{ width: animated ? `${progress.pct}%` : '0%' }}
             />
           </div>
-          <p className="text-2xs text-text-muted tabular-nums mt-1.5">
+          <p className="text-xs text-text-muted tabular-nums mt-1.5">
             {t('level.inLevel', { current: formatNumber(progress.current), needed: formatNumber(progress.needed) })}
           </p>
         </div>
@@ -147,13 +147,13 @@ export default function LevelSheet({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-bold text-text-primary">{t(row.labelKey)}</p>
-                  <p className="text-2xs text-text-muted">{t(row.detailKey)}</p>
+                  <p className="text-xs text-text-muted">{t(row.detailKey)}</p>
                 </div>
                 <span className="text-xs font-bold text-accent-text tabular-nums shrink-0">+{row.xp} XP</span>
               </div>
             ))}
           </div>
-          <p className="text-2xs text-text-muted leading-relaxed">
+          <p className="text-xs text-text-muted leading-relaxed">
             {t('level.neverExpires')}
           </p>
         </div>
