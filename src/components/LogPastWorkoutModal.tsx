@@ -621,7 +621,7 @@ export default function LogPastWorkoutModal({
                         type="button"
                         onClick={() => setDate(todayStr)}
                         className={`text-2xs font-mono px-1.5 py-0.5 rounded transition-colors ${
-                          date === todayStr ? 'bg-accent text-bg-primary font-bold' : 'text-text-muted hover:text-accent-text bg-bg-card'
+                          date === todayStr ? 'bg-accent text-accent-on font-bold' : 'text-text-muted hover:text-accent-text bg-bg-card'
                         }`}
                       >
                         {t('lp.today')}
@@ -630,7 +630,7 @@ export default function LogPastWorkoutModal({
                         type="button"
                         onClick={() => setDate(yesterdayStr)}
                         className={`text-2xs font-mono px-1.5 py-0.5 rounded transition-colors ${
-                          date === yesterdayStr ? 'bg-accent text-bg-primary font-bold' : 'text-text-muted hover:text-accent-text bg-bg-card'
+                          date === yesterdayStr ? 'bg-accent text-accent-on font-bold' : 'text-text-muted hover:text-accent-text bg-bg-card'
                         }`}
                       >
                         {t('lp.yesterday')}
@@ -697,7 +697,7 @@ export default function LogPastWorkoutModal({
                         key={plan.id}
                         type="button"
                         onClick={() => handleLoadPlan(plan)}
-                        className="px-3 py-1 rounded-full bg-bg-card hover:bg-accent/15 border border-border hover:border-accent/40 text-text-secondary hover:text-accent font-semibold whitespace-nowrap transition-all active:scale-95 cursor-pointer"
+                        className="px-3 py-1 rounded-full bg-bg-card hover:bg-accent/15 border border-border hover:border-accent/40 text-text-secondary hover:text-accent font-semibold whitespace-nowrap transition-all active:scale-95 min-h-[44px] cursor-pointer"
                       >
                         {plan.name}
                       </button>
@@ -749,7 +749,7 @@ export default function LogPastWorkoutModal({
                         <button
                           type="button"
                           onClick={() => handleAddSet(exIdx)}
-                          className="text-xs font-semibold text-accent-text hover:bg-accent/10 px-2 py-1 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                          className="text-xs font-semibold text-accent-text hover:bg-accent/10 px-2 py-1 rounded-lg transition-colors flex items-center gap-1 min-h-[44px] cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>{t('lp.set')}</span>
@@ -758,7 +758,7 @@ export default function LogPastWorkoutModal({
                           <button
                             type="button"
                             onClick={() => handleRemoveExercise(exIdx)}
-                            className="p-1.5 rounded-lg text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                            className="p-1.5 rounded-lg text-text-muted hover:text-red-800 dark:hover:text-red-300 hover:bg-red-500/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                             title={t('lp.removeExercise')}
                             aria-label={t('lp.removeExercise')}
                           >
@@ -773,7 +773,7 @@ export default function LogPastWorkoutModal({
                           onClick={() => setExercises((prev) => prev.map((e, i) => i === exIdx ? { ...e, reportsPain: !e.reportsPain } : e))}
                           title={t('lp.painToggleHint')}
                             aria-label={t('lp.painToggleHint')}
-                          className={`text-xs font-semibold px-2 py-1 rounded-lg transition-colors cursor-pointer ${ex.reportsPain ? 'text-warning bg-warning/10' : 'text-text-muted hover:text-warning hover:bg-warning/10'}`}
+                          className={`text-xs font-semibold px-2 py-1 rounded-lg transition-colors min-h-[44px] cursor-pointer ${ex.reportsPain ? 'text-warning bg-warning/10' : 'text-text-muted hover:text-warning hover:bg-warning/10'}`}
                         >
                           {ex.reportsPain ? '✓ ' : ''}{t('lp.painToggle')}
                         </button>
@@ -849,7 +849,7 @@ export default function LogPastWorkoutModal({
                             <select
                               value={set.rpe || 0}
                               onChange={(e) => handleSetChange(exIdx, sIdx, 'rpe', e.target.value)}
-                              className="w-full bg-bg-secondary border border-border/60 rounded-xl px-1.5 py-1.5 text-xs font-mono font-bold text-text-primary outline-none focus:border-accent cursor-pointer text-center truncate"
+                              className="w-full bg-bg-secondary border border-border/60 rounded-xl px-1.5 py-1.5 text-xs font-mono font-bold text-text-primary outline-none focus:border-accent min-h-[44px] cursor-pointer text-center truncate"
                               title={t('lp.rpeTitle')}
                             aria-label={t('lp.rpeTitle')}
                             >
@@ -867,7 +867,7 @@ export default function LogPastWorkoutModal({
                               <button
                                 type="button"
                                 onClick={() => handleRemoveSet(exIdx, sIdx)}
-                                className="p-1 rounded text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                                className="p-1 rounded text-text-muted hover:text-red-800 dark:hover:text-red-300 hover:bg-red-500/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                                 title={t('lp.removeSet')}
                             aria-label={t('lp.removeSet')}
                               >
@@ -877,7 +877,7 @@ export default function LogPastWorkoutModal({
                               <button
                                 type="button"
                                 onClick={() => handleDuplicateSet(exIdx, sIdx)}
-                                className="p-1 rounded text-text-muted hover:text-accent hover:bg-accent/10 transition-colors cursor-pointer"
+                                className="p-1 rounded text-text-muted hover:text-accent hover:bg-accent/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                                 title={t('lp.duplicateSet')}
                             aria-label={t('lp.duplicateSet')}
                               >

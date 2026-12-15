@@ -34,10 +34,10 @@ describe('QA4-015 touch targets ≥40px in workout flows', () => {
     expect(src).toContain('py-2 min-h-[44px] rounded text-xs font-mono font-bold');
   });
 
-  it('SuggestedWorkoutModal steppers carry the tap-40 hit area (were 28px)', () => {
+  it('SuggestedWorkoutModal steppers carry the tap-44 hit area (were 28px, then tap-40; Batch 13c P2-U4)', () => {
     const src = read('src/components/SuggestedWorkoutModal.tsx');
     expect(src).not.toContain('className="w-7 h-7 flex items-center justify-center rounded text-text-muted');
-    expect(src).toContain('w-7 h-7 tap-40 flex items-center justify-center');
+    expect(src).toContain('w-7 h-7 tap-44 flex items-center justify-center');
   });
 
   it('ActiveWorkoutScreen header buttons are 44px (were 32px)', () => {

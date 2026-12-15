@@ -153,7 +153,7 @@ export default function DisclaimerPage() {
         {/* Section 4: Hydration & Creatine Safety */}
         <section className="space-y-2">
           <h2 className="text-sm font-bold text-text-primary flex items-center gap-2">
-            <Droplet className="w-4 h-4 text-cyan-400" />
+            <Droplet className="w-4 h-4 text-cyan-800 dark:text-cyan-400" />
             4. Hydration &amp; Creatine Supplementation
           </h2>
           <p className="text-xs">
@@ -164,7 +164,7 @@ export default function DisclaimerPage() {
         {/* Section 5: Nutrition Disclaimer */}
         <section className="space-y-2">
           <h2 className="text-sm font-bold text-text-primary flex items-center gap-2">
-            <Utensils className="w-4 h-4 text-emerald-400" />
+            <Utensils className="w-4 h-4 text-emerald-800 dark:text-emerald-400" />
             5. Nutrition &amp; Macronutrient Estimations
           </h2>
           <p className="text-xs">

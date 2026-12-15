@@ -452,7 +452,7 @@ export default function ReminderCenterModal({ isOpen, onClose }: ReminderCenterM
                             key={item.day}
                             type="button"
                             onClick={() => handleToggleDay(item.day)}
-                            className={`flex-1 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${
+                            className={`flex-1 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors min-h-[44px] cursor-pointer ${
                               isSelected
                                 ? 'bg-accent/20 text-accent-text border border-accent/40'
                                 : 'bg-bg-secondary text-text-muted border border-border'

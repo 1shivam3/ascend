@@ -69,7 +69,7 @@ export default function SplashScreen({ onContinue, isHydrating = false }: Splash
               e.stopPropagation();
               onContinue?.();
             }}
-            className="text-xs tracking-wider text-brand-chalk/70 hover:text-white uppercase font-medium transition-colors cursor-pointer py-2 px-4 rounded-full border border-white/10 hover:border-white/30 backdrop-blur-xs bg-black/20"
+            className="text-xs tracking-wider text-brand-chalk/70 hover:text-white uppercase font-medium transition-colors min-h-[44px] cursor-pointer py-2 px-4 rounded-full border border-white/10 hover:border-white/30 backdrop-blur-xs bg-black/20"
           >
             {t('auth.tapContinue')}
           </button>

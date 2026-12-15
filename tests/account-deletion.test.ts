@@ -942,34 +942,43 @@ describe('Account Deletion & Data Safety Specification', () => {
   it('enforces rate limiting on verification requests (blocks after 5 attempts)', async () => {
     const route = await import('../src/app/api/auth/delete-account/route');
     // SEC-16: limiter is failClosed, so the distributed RPC must
-    // answer. Model its fixed-window counting: 5 allowed, then block.
-    let rpcCount = 0;
-    mockSupabase.rpc.mockImplementation(async () => {
-      rpcCount += 1;
+    // answer. Model its fixed-window counting per key (P2-S1 added
+    // per-email/global claims alongside the per-IP one): each key
+    // allows up to its own max, then blocks.
+    const rpcCounts = new Map<string, number>();
+    mockSupabase.rpc.mockImplementation(async (_fn: string, args: any) => {
+      const key = String(args.p_key);
+      const count = (rpcCounts.get(key) ?? 0) + 1;
+      rpcCounts.set(key, count);
       return {
-        data: { allowed: rpcCount <= 5, count: rpcCount, reset_ms: 60000 },
+        data: { allowed: count <= args.p_max_requests, count, reset_ms: 60000 },
         error: null,
       };
     });
 
-    const makeReq = () =>
+    // Distinct emails so the P2-S1 per-email 3/day cap does not bind
+    // first; this test pins the per-IP 5/15min limit.
+    const makeReq = (i: number) =>
       new Request('https://ascendtonext.vercel.app/api/auth/delete-account', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-forwarded-for': '203.0.113.195',
         },
-        body: JSON.stringify({ action: 'request_verification', email: 'external@example.com' }),
+        body: JSON.stringify({
+          action: 'request_verification',
+          email: `external${i}@example.com`,
+        }),
       });
 
     // 5 requests allowed
     for (let i = 0; i < 5; i++) {
-      const res = await route.POST(makeReq());
+      const res = await route.POST(makeReq(i));
       expect(res.status).toBe(200);
     }
 
     // 6th request must be rate limited with 429 Too Many Requests
-    const resBlocked = await route.POST(makeReq());
+    const resBlocked = await route.POST(makeReq(5));
     expect(resBlocked.status).toBe(429);
     expect(resBlocked.headers.get('Retry-After')).toBeDefined();
     const dataBlocked = await resBlocked.json();

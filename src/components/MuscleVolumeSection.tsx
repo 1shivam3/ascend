@@ -22,9 +22,9 @@ import { getLocalTodayStr } from '@/lib/formatters';
 import type { WorkoutEntry } from '@/lib/types';
 
 const STATUS_STYLES: Record<RecoveryStatus, string> = {
-  fresh: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
-  recent: 'bg-sky-500/10 text-sky-400 border-sky-500/30',
-  fatigued: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
+  fresh: 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 border-emerald-500/30',
+  recent: 'bg-sky-500/10 text-sky-800 dark:text-sky-400 border-sky-500/30',
+  fatigued: 'bg-amber-500/10 text-amber-800 dark:text-amber-400 border-amber-500/30',
   never: 'bg-bg-secondary text-text-muted border-border',
 };
 
@@ -76,7 +76,7 @@ export default function MuscleVolumeSection({ workouts }: { workouts: WorkoutEnt
                   {' '}
                   vs {row.prevSets}
                   {row.delta !== 0 && (
-                    <span className={row.delta > 0 ? ' text-emerald-400' : ' text-amber-400'}>
+                    <span className={row.delta > 0 ? ' text-emerald-800 dark:text-emerald-400' : ' text-amber-800 dark:text-amber-400'}>
                       {' '}
                       ({row.delta > 0 ? '+' : ''}
                       {row.delta})

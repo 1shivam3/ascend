@@ -213,7 +213,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
                   {t('profile.strengthTier', { tier: athleteTier.title })}
                 </span>
                 {athleteTier.estimatedCount > 0 && (
-                  <p className="text-xs text-amber-500 mt-1 leading-relaxed">
+                  <p className="text-xs text-amber-800 dark:text-amber-400 mt-1 leading-relaxed">
                     {t('profile.estimatedLifts', {
                       estimated: athleteTier.estimatedCount,
                       total: athleteTier.totalLifts,
@@ -224,7 +224,7 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
                     "excluded" copy above while actually being INCLUDED.
                     Say so plainly, plus the tables' real basis. */}
                 {athleteTier.isEstimate && (
-                  <p className="text-xs text-amber-500 mt-1 leading-relaxed">
+                  <p className="text-xs text-amber-800 dark:text-amber-400 mt-1 leading-relaxed">
                     {t('profile.allEstimated')}
                   </p>
                 )}

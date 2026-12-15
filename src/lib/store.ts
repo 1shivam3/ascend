@@ -1294,6 +1294,40 @@ export function isStaleDraft(
   return Number.isFinite(savedAt) && nowMs - savedAt > DRAFT_STALE_AGE_MS;
 }
 
+/**
+ * P2-F5: what a Home "Start" tap may do with an existing draft.
+ * Plan IDs recur weekly, so same-plan is NOT automatically a
+ * resume: Monday's half-logged Push must not silently resume (and
+ * backdate) when today's Push is started, and tapping Start must
+ * never refresh savedAt — that defeated the 12h stale prompt
+ * forever. Silent resume is only for a same-plan draft from TODAY
+ * that is not stale; a same-plan draft that is stale, from another
+ * day, or undated routes through the stale-resume confirm; a
+ * different plan with logged work keeps the FUNC-14 replace
+ * confirm; anything without logged work starts fresh.
+ */
+export type HomeStartDraftAction =
+  | 'resume'
+  | 'stale-confirm'
+  | 'replace-confirm'
+  | 'start-fresh';
+
+export function homeStartDraftAction(
+  draft: ActiveWorkoutDraft | null | undefined,
+  incomingPlanId: string | null | undefined,
+  nowMs: number,
+  todayStr: string,
+): HomeStartDraftAction {
+  if (!incomingPlanId || !draftHasLoggedWork(draft)) return 'start-fresh';
+  const existingPlanId = draft!.startedFromPlanId || draft!.planId || null;
+  if (existingPlanId !== incomingPlanId) return 'replace-confirm';
+  if (isStaleDraft(draft, nowMs)) return 'stale-confirm';
+  // Same plan, young, but not today's session (or undated): the
+  // session date would backdate the finished workout — ask.
+  if (draft!.date !== todayStr) return 'stale-confirm';
+  return 'resume';
+}
+
 export function stampEditedRow<T>(row: T): T & { updatedAt: string } {
   return { ...row, updatedAt: new Date().toISOString() };
 }
@@ -4724,38 +4758,26 @@ export const useAppStore = create<AppState>()(
         }
 
         if (options?.clearLocalData) {
+          // P2-F4: spread the canonical fresh-history slate, exactly
+          // like clearAllData — the hand list this replaces omitted
+          // activeWorkoutDraft / weeklySchedule / goals /
+          // dailyCheckins / gymLogs / tombstoneStamps /
+          // deletedWorkoutIds (and xp/streak/challenges/runProgram/
+          // portion prefs/custom muscles), so they survived in
+          // memory and the next set() re-persisted them under the
+          // next profile. The explicit fields are the ones the
+          // slate deliberately leaves to callers, mirroring
+          // clearAllData; themeMode + notificationPreferences stay
+          // (device preferences, kept by every reset path).
           set({
+            ...buildFreshHistoryState(),
             profile: null,
-            prs: [],
-            workouts: [],
-            meals: [],
-            bodyMetrics: [],
-            prTargets: {},
-            macroGoals: null,
-            autoRecalculateGoals: true,
-            goalRecalcPromptSeen: false,
-            goalDiagnostics: [],
-            plannedWorkouts: [],
-            favoriteFoods: DEFAULT_FAVORITE_FOODS,
-            customFoods: [],
-            mealDayKinds: {},
-            waterLogs: {},
-            waterBatches: {},
-            hydrationConfig: DEFAULT_HYDRATION_CONFIG,
-            creatineLogs: {},
-            creatineConfig: DEFAULT_CREATINE_CONFIG,
-            creatineSupply: DEFAULT_CREATINE_SUPPLY,
-            dayTypeOverrides: {},
-            trainingProfile: DEFAULT_AI_TRAINING_PROFILE,
-            trainingDecisions: {},
-            decisionsLedgerHistory: [],
-            lifterProfile: null,
-            athleteModel: null,
-            coachBlocks: getInitialCoachBlocksState(),
-            weeklyReviews: [],
-            policyDecisionRecords: {},
-            policyDecisionsLedgerHistory: [],
-            policyDecisionApplications: [],
+            progressPhotos: [],
+            uiPreferences: { ...DEFAULT_UI_PREFERENCES },
+            userMode: 'beginner',
+            lastActiveTab: 'home',
+            lastProgressSubTab: 'overview',
+            lastTrainSubTab: 'plans',
           });
           // PERF-3: cancel the pending debounced write so it cannot
           // recreate the blob this logout just removed.
@@ -4763,6 +4785,19 @@ export const useAppStore = create<AppState>()(
           if (typeof window !== 'undefined') {
             try {
               localStorage.removeItem('ascend_store');
+              // Live-data mirrors outside the blob: photos load
+              // synchronously at store creation and the legacy
+              // mirrors feed disaster recovery, so leaving them
+              // resurrects the cleared user on next boot. The
+              // retained-history ARCHIVE is deliberately untouched
+              // (pinned behaviour: this action never archives and
+              // never deletes a previous archive; the full purge
+              // paths — clearAllData / account deletion — own that).
+              localStorage.removeItem(PROGRESS_PHOTOS_KEY);
+              localStorage.removeItem('ascend_workouts');
+              localStorage.removeItem('ascend_prs');
+              localStorage.removeItem('ascend_meals');
+              localStorage.removeItem('ascend_custom_barcodes');
             } catch {}
           }
           return;

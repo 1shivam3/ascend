@@ -369,7 +369,7 @@ export default function FormCoachModal({
               <span>{hudBadgeCount}</span>
             </span>
             {currentKneeAngleDeg !== null && (
-              <span className="px-2.5 py-1 rounded-full text-2xs font-mono font-bold bg-black/70 backdrop-blur-md text-sky-400 border border-sky-400/30">
+              <span className="px-2.5 py-1 rounded-full text-2xs font-mono font-bold bg-black/70 backdrop-blur-md text-sky-800 dark:text-sky-400 border border-sky-400/30">
                 {Math.round(currentKneeAngleDeg)}° Knee
               </span>
             )}
@@ -396,7 +396,7 @@ export default function FormCoachModal({
               <button
                 type="button"
                 onClick={handleSafeClose}
-                className="w-8 h-8 rounded-full bg-surface-elevated hover:bg-surface flex items-center justify-center text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-full bg-surface-elevated hover:bg-surface flex items-center justify-center text-text-muted hover:text-text-primary transition-colors cursor-pointer"
                 aria-label={t('common.close')}
               >
                 <X className="w-4 h-4" />
@@ -416,7 +416,7 @@ export default function FormCoachModal({
                         ? EXERCISE_NAMES[presetExerciseId]
                         : t('formCoach.autoCardTitle')}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded text-2xs font-mono uppercase bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                    <span className="px-1.5 py-0.5 rounded text-2xs font-mono uppercase bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border border-emerald-500/30">
                       {presetExerciseId ? 'Active' : t('formCoach.autoCardBadge')}
                     </span>
                   </div>
@@ -556,12 +556,12 @@ export default function FormCoachModal({
                   {t('formCoach.tracking')}
                 </span>
                 {hudTrackingLost ? (
-                  <span className="text-xs font-semibold text-amber-400 flex items-center justify-center gap-1 mt-1">
+                  <span className="text-xs font-semibold text-amber-800 dark:text-amber-400 flex items-center justify-center gap-1 mt-1">
                     <AlertCircle className="w-3.5 h-3.5" />
                     {t('formCoach.phaseTrackingLost')}
                   </span>
                 ) : (
-                  <span className="text-xs font-semibold text-emerald-400 flex items-center justify-center gap-1 mt-1">
+                  <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400 flex items-center justify-center gap-1 mt-1">
                     <CheckCircle className="w-3.5 h-3.5" />
                     {t('formCoach.trackingActive')}
                   </span>
@@ -613,7 +613,7 @@ export default function FormCoachModal({
         {state === 'no-tracking' && (
           <div className="p-6 space-y-4">
             <div className="text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mx-auto">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-800 dark:text-amber-400 mx-auto">
                 <VideoOff className="w-6 h-6" />
               </div>
               <div className="space-y-1">
@@ -655,7 +655,7 @@ export default function FormCoachModal({
         {state === 'unsupported' && unsupportedInfo && (
           <div className="p-6 space-y-4">
             <div className="text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mx-auto">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-800 dark:text-amber-400 mx-auto">
                 <AlertCircle className="w-6 h-6" />
               </div>
               <div className="space-y-1">
@@ -710,7 +710,7 @@ export default function FormCoachModal({
                       key={id}
                       type="button"
                       onClick={() => rerunAs(id)}
-                      className="py-2 px-3.5 rounded-xl bg-accent text-accent-on text-xs font-semibold cursor-pointer"
+                      className="py-2 px-3.5 rounded-xl bg-accent text-accent-on text-xs font-semibold min-h-[44px] cursor-pointer"
                     >
                       {t('formCoach.analyseAs', { exercise: EXERCISE_NAMES[id] })}
                     </button>
@@ -741,7 +741,7 @@ export default function FormCoachModal({
         {/* ── State 6: Error State ─────────────────────────────────────────── */}
         {state === 'error' && (
           <div className="p-6 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-800 dark:text-rose-300 mx-auto">
               <AlertCircle className="w-6 h-6" />
             </div>
             <div className="space-y-1">

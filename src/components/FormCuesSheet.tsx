@@ -93,7 +93,7 @@ export default function FormCuesSheet({
                 <button
                   type="button"
                   onClick={() => setDemoPaused((v) => !v)}
-                  className="flex items-center gap-1.5 text-xs font-bold text-text-secondary hover:text-text-primary px-2 py-1 rounded-lg hover:bg-bg-secondary cursor-pointer"
+                  className="flex items-center gap-1.5 text-xs font-bold text-text-secondary hover:text-text-primary px-2 py-1 rounded-lg hover:bg-bg-secondary min-h-[44px] cursor-pointer"
                   aria-label={demoPaused ? t('workout.playDemo') : t('workout.pauseDemo')}
                   aria-pressed={demoPaused}
                 >

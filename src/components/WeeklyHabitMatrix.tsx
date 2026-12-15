@@ -116,7 +116,7 @@ export default function WeeklyHabitMatrix({
           <button
             type="button"
             onClick={() => onWeekChange?.(-1)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
             aria-label={t('habit.prevWeek')}
           >
             <ChevronLeft className="w-4 h-4" />
@@ -125,7 +125,7 @@ export default function WeeklyHabitMatrix({
           <button
             type="button"
             onClick={() => onWeekChange?.(1)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
             aria-label={t('habit.nextWeek')}
           >
             <ChevronRight className="w-4 h-4" />

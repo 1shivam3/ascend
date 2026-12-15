@@ -299,7 +299,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
                 type="button"
                 onClick={() => avatarInputRef.current?.click()}
                 disabled={isUploadingAvatar}
-                className="text-xs font-bold text-accent-text hover:underline text-left cursor-pointer disabled:text-text-muted"
+                className="text-xs font-bold text-accent-text hover:underline text-left min-h-[44px] inline-flex items-center cursor-pointer disabled:text-text-muted"
               >
                 {isUploadingAvatar ? t('editProfile.uploading') : avatar ? t('editProfile.changePhotoShort') : t('editProfile.addPhoto')}
               </button>
@@ -476,7 +476,7 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
             </button>
             <button
               type="submit"
-              className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-accent hover:bg-accent-dim text-accent-on text-xs font-bold transition-all shadow-sm shadow-accent/20 cursor-pointer"
+              className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-accent-on text-xs font-bold transition-all shadow-sm shadow-accent/20 cursor-pointer"
             >
               {t('scan.saveChanges')}
             </button>

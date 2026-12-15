@@ -74,6 +74,17 @@ function getSigningSecret(): string {
 }
 
 /**
+ * P2-S1 (Batch 13): non-throwing configured check so the
+ * request-verification flow can refuse uniformly BEFORE the
+ * email→user lookup. Previously a missing secret only threw on the
+ * matched path (503) while an unmatched email returned the generic
+ * 200 — an account-enumeration oracle on a misconfigured deploy.
+ */
+export function isDeletionSecretConfigured(): boolean {
+  return Boolean(process.env.SUPABASE_DELETION_SECRET?.trim());
+}
+
+/**
  * Periodically purge in-memory nonces older than 2 hours.
  */
 function cleanupExpiredNonces() {

@@ -372,18 +372,33 @@ export default function AppPage() {
   // phone profile; worse on real 2 GB devices). Preloading after first
   // paint makes the first tap land on real content; the TabSkeleton
   // remains only for a tap that races the preload.
+  //
+  // P2-P1 / PERF-4 reopened (Batch 13c): this preload used to run
+  // unconditionally — guests and users still in onboarding (!profile)
+  // downloaded every tab chunk within ~3 s, and static getSupabase
+  // imports in ReportAIModal/FeedbackModal dragged supabase-js
+  // (244 KB raw / 63 KB gzip) into three of those tabs, negating
+  // PERF-4's "guests never download the sync stack". Both halves are
+  // fixed: (1) those modals now dynamic-import getSupabase on submit
+  // only, so no tab chunk contains supabase-js; (2) preload is gated
+  // on a profile existing — a first-run guest in onboarding downloads
+  // no tab chunks at all, and a returning guest preloads only the
+  // supabase-free tab chunks they actually use. Settings stays gated
+  // on session evidence (its account surfaces need the sync stack).
+  const hasProfile = Boolean(profile);
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !hasProfile) return;
     const preloadTabs = () => {
-      void import('@/components/WorkoutPage');
-      void import('@/components/ProgressPage');
-      void import('@/components/MealsPage');
-      void import('@/components/ProfileView');
-      // Settings chunk carries supabase-js (feedback/account
-      // surfaces); idle-preloading it for guests would undo PERF-4.
-      void import('@/lib/supabase/useSupabaseSync').then(({ hasStoredSupabaseSession }) => {
-        if (hasStoredSupabaseSession()) void import('@/components/SettingsView');
-      });
+      const swallow = () => {};
+      void import('@/components/WorkoutPage').catch(swallow);
+      void import('@/components/ProgressPage').catch(swallow);
+      void import('@/components/MealsPage').catch(swallow);
+      void import('@/components/ProfileView').catch(swallow);
+      void import('@/lib/supabase/useSupabaseSync')
+        .then(({ hasStoredSupabaseSession }) => {
+          if (hasStoredSupabaseSession()) void import('@/components/SettingsView').catch(swallow);
+        })
+        .catch(swallow);
     };
     const ric = (
       window as unknown as {
@@ -399,7 +414,7 @@ export default function AppPage() {
     }
     const id = setTimeout(preloadTabs, 1500);
     return () => clearTimeout(id);
-  }, []);
+  }, [hasProfile]);
 
   // Forced visual test states for Screen 25 (Error), Screen 26 (Loading), Screen 27 (Offline)
   if (forcedState === 'error') {
@@ -595,7 +610,7 @@ export default function AppPage() {
                   }}
                   // AND-11: sticky-at-top shell keeps clear of the status bar.
                   style={{ paddingTop: 'calc(0.375rem + env(safe-area-inset-top, 0px))' }}
-                  className="sticky top-0 z-50 flex cursor-pointer items-center justify-center border-b border-amber-500/30 bg-amber-950/70 px-3 py-1.5 text-center text-xs text-amber-200 backdrop-blur transition-colors hover:bg-amber-950/90"
+                  className="sticky top-0 z-50 flex min-h-[44px] cursor-pointer items-center justify-center border-b border-amber-500/30 bg-amber-950/70 px-3 py-1.5 text-center text-xs text-amber-200 backdrop-blur transition-colors hover:bg-amber-950/90"
                 >
                   <span className="mr-2 h-1.5 w-1.5 rounded-full bg-amber-400" />
                   <span>{t('app.offlineBanner')}</span>

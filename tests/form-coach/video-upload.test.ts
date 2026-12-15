@@ -68,8 +68,13 @@ describe('Form Coach — Streamlined Video Upload Architecture & Isolation', () 
     expect(modalSrc).toContain("t('formCoach.privacyLine')");
     expect(modalSrc).not.toContain('using WebAssembly');
     const enSrc = readSrc('src/lib/i18n/en.ts');
-    expect(enSrc).toContain('100% On-Device & Private');
+    // Batch 13D (P2-L3): '100% On-Device & Private' overclaimed —
+    // summaries join AI coach-chat context and the model downloads
+    // on first use; lead + line now disclose both.
+    expect(enSrc).toContain('On-Device Video Analysis');
     expect(enSrc).toContain('Your video is analyzed on your phone and never uploaded.');
+    expect(enSrc).toContain('summaries are included in its context');
+    expect(enSrc).toContain('about 28 MB');
     expect(modalSrc).not.toContain('CameraSetupGuide');
     expect(modalSrc).not.toContain('LiveAnalysisHUD');
   });

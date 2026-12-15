@@ -139,10 +139,172 @@ const WEEKDAYS = [
 ] as const;
 
 /**
+ * P2-Z1: set numerics were shape-only here, so a crafted/corrupt
+ * backup or synced row carrying weight -50 / NaN / Infinity (or
+ * reps -3 / 1e9) survived import, rehydrate and user_state adopt
+ * and re-synced. The save/update boundaries already clamp these
+ * (workout-engine clampWorkoutWeight/Reps: 500 kg ceiling — the
+ * manual-PR cap — and 100 reps; addWorkout in store.ts); this
+ * pass applies the same ranges at the untrusted-shape boundary.
+ * Caps are mirrored locally because this module is deliberately
+ * dependency-free (see header) — keep in step with
+ * MAX_WORKOUT_WEIGHT_KG / MAX_SET_REPS in workout-engine.ts.
+ * Semantics mirror the boundaries: a present weight/reps clamps
+ * into range (non-finite/non-numeric reads as 0, exactly
+ * clampWorkoutWeight/Reps); an OPTIONAL prescription/target field
+ * that is not a finite number is rejected (removed) rather than
+ * fabricated, and a finite one clamps. Valid values pass through
+ * untouched (same reference), including absent weight (bodyweight).
+ */
+const MAX_SET_WEIGHT_KG = 500;
+const MAX_SET_WEIGHT_LBS = 1102.3; // 500 kg in lbs, 0.1-rounded like clampWorkoutWeight
+const MAX_SET_REPS_SANITIZED = 100;
+const MAX_TARGET_SETS = 100;
+
+/** Numeric value of a number / numeric-string field, else null. */
+function numericField(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function clampWeightField(value: unknown, unit: unknown): number {
+  const n = numericField(value);
+  if (n === null) return 0;
+  const cap = unit === 'lbs' ? MAX_SET_WEIGHT_LBS : MAX_SET_WEIGHT_KG;
+  return Math.min(cap, Math.max(0, n));
+}
+
+function clampRepsField(value: unknown): number {
+  const n = numericField(value);
+  if (n === null) return 0;
+  return Math.min(MAX_SET_REPS_SANITIZED, Math.max(0, Math.floor(n)));
+}
+
+/**
+ * Clamp/reject the numeric fields of one set (or, with the target*
+ * names, one planned exercise). Mutates only the shallow copy it
+ * makes when something actually changes; returns the input
+ * reference when already sound.
+ */
+function sanitizeSetNumerics(
+  set: Record<string, unknown>,
+): { set: Record<string, unknown>; repaired: boolean } {
+  let out: Record<string, unknown> | null = null;
+  const ensure = () => (out ??= { ...set });
+  // Present weight clamps (absent/undefined = bodyweight, kept).
+  // Blank string / null is a missing actual weight, not 0 kg —
+  // remove the field so missing-weight integrity is preserved
+  // (prescription-to-outcome loop). NaN/Infinity clamp to 0.
+  if ('weight' in set && set.weight !== undefined) {
+    if (set.weight === null || (typeof set.weight === 'string' && set.weight.trim() === '')) {
+      delete ensure().weight;
+    } else {
+      const clean = clampWeightField(set.weight, set.unit);
+      if (clean !== set.weight) ensure().weight = clean;
+    }
+  }
+  // Reps is required on a set: absent/corrupt reads as 0 logged.
+  const cleanReps = clampRepsField(set.reps);
+  if (cleanReps !== set.reps) ensure().reps = cleanReps;
+  if ('unit' in set && set.unit !== undefined && set.unit !== 'kg' && set.unit !== 'lbs') {
+    ensure().unit = 'kg';
+  }
+  // Optional prescription fields: finite clamps, junk is removed.
+  if ('prescribedWeight' in set && set.prescribedWeight !== undefined) {
+    if (numericField(set.prescribedWeight) === null) delete ensure().prescribedWeight;
+    else {
+      const clean = clampWeightField(
+        set.prescribedWeight,
+        set.prescribedUnit ?? set.unit,
+      );
+      if (clean !== set.prescribedWeight) ensure().prescribedWeight = clean;
+    }
+  }
+  if ('prescribedReps' in set && set.prescribedReps !== undefined) {
+    if (numericField(set.prescribedReps) === null) delete ensure().prescribedReps;
+    else {
+      const clean = clampRepsField(set.prescribedReps);
+      if (clean !== set.prescribedReps) ensure().prescribedReps = clean;
+    }
+  }
+  for (const rpeKey of ['rpe', 'prescribedRpe'] as const) {
+    if (rpeKey in set && set[rpeKey] !== undefined) {
+      const n = numericField(set[rpeKey]);
+      if (n === null) delete ensure()[rpeKey];
+      else {
+        const clean = Math.min(10, Math.max(1, n));
+        if (clean !== set[rpeKey]) ensure()[rpeKey] = clean;
+      }
+    }
+  }
+  if (
+    'prescribedUnit' in set &&
+    set.prescribedUnit !== undefined &&
+    set.prescribedUnit !== 'kg' &&
+    set.prescribedUnit !== 'lbs'
+  ) {
+    delete ensure().prescribedUnit;
+  }
+  return out ? { set: out, repaired: true } : { set, repaired: false };
+}
+
+/** Planned-exercise target numerics (targetWeight/Reps/Sets/Rpe). */
+function sanitizeTargetNumerics(
+  ex: Record<string, unknown>,
+): { ex: Record<string, unknown>; repaired: boolean } {
+  let out: Record<string, unknown> | null = null;
+  const ensure = () => (out ??= { ...ex });
+  if ('targetWeight' in ex && ex.targetWeight !== undefined) {
+    if (numericField(ex.targetWeight) === null) delete ensure().targetWeight;
+    else {
+      const clean = clampWeightField(ex.targetWeight, ex.targetUnit);
+      if (clean !== ex.targetWeight) ensure().targetWeight = clean;
+    }
+  }
+  if ('targetReps' in ex && ex.targetReps !== undefined) {
+    if (numericField(ex.targetReps) === null) delete ensure().targetReps;
+    else {
+      const clean = clampRepsField(ex.targetReps);
+      if (clean !== ex.targetReps) ensure().targetReps = clean;
+    }
+  }
+  if ('targetSets' in ex && ex.targetSets !== undefined) {
+    const n = numericField(ex.targetSets);
+    if (n === null) delete ensure().targetSets;
+    else {
+      const clean = Math.min(MAX_TARGET_SETS, Math.max(0, Math.floor(n)));
+      if (clean !== ex.targetSets) ensure().targetSets = clean;
+    }
+  }
+  if ('targetRpe' in ex && ex.targetRpe !== undefined) {
+    const n = numericField(ex.targetRpe);
+    if (n === null) delete ensure().targetRpe;
+    else {
+      const clean = Math.min(10, Math.max(1, n));
+      if (clean !== ex.targetRpe) ensure().targetRpe = clean;
+    }
+  }
+  if (
+    'targetUnit' in ex &&
+    ex.targetUnit !== undefined &&
+    ex.targetUnit !== 'kg' &&
+    ex.targetUnit !== 'lbs'
+  ) {
+    delete ensure().targetUnit;
+  }
+  return out ? { ex: out, repaired: true } : { ex, repaired: false };
+}
+
+/**
  * Repair one exercise-list-bearing row (workout / plan / draft):
  * exercises must be an array of objects, each with a sets array of
- * objects. Returns the row (same reference when already sound) and
- * whether anything was repaired.
+ * objects whose numerics are in range (P2-Z1). Returns the row
+ * (same reference when already sound) and whether anything was
+ * repaired.
  */
 function repairExerciseRow(
   row: Record<string, unknown>,
@@ -158,16 +320,28 @@ function repairExerciseRow(
       repaired = true;
       return [];
     }
-    if (!Array.isArray(ex.sets)) {
+    const targeted = sanitizeTargetNumerics(ex);
+    if (targeted.repaired) repaired = true;
+    const base = targeted.ex;
+    if (!Array.isArray(base.sets)) {
       repaired = true;
-      return [{ ...ex, sets: [] }];
+      return [{ ...base, sets: [] }];
     }
-    const sets = ex.sets.filter((s) => {
-      if (isPlainObject(s)) return true;
-      repaired = true;
-      return false;
+    let setsChanged = false;
+    const sets = (base.sets as unknown[]).flatMap((s) => {
+      if (!isPlainObject(s)) {
+        repaired = true;
+        setsChanged = true;
+        return [];
+      }
+      const cleaned = sanitizeSetNumerics(s);
+      if (cleaned.repaired) {
+        repaired = true;
+        setsChanged = true;
+      }
+      return [cleaned.set];
     });
-    return [sets.length === ex.sets.length ? ex : { ...ex, sets }];
+    return [setsChanged || targeted.repaired ? { ...base, sets } : base];
   });
   if (!repaired && cleanExercises.length === (row.exercises as unknown[]).length) {
     return { row, repaired: false };

@@ -66,7 +66,7 @@ export default function HistoryForkScreen({ counts, onContinue, onStartFresh, st
             <span className="block text-xs text-text-muted">{t('historyFork.startFreshHint')}</span>
           </button>
           {startFreshError ? (
-            <p role="alert" className="text-xs font-bold text-red-500">
+            <p role="alert" className="text-xs font-bold text-red-800 dark:text-red-300">
               {startFreshError}
             </p>
           ) : null}

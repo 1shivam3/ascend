@@ -916,7 +916,23 @@ export function tombstoneStampsFromPayload(
 }
 
 export function userStateSignature(state: Record<string, unknown>): string {
-  return canonicalStringify(userStatePayloadFromState(state));
+  // P2-F3: the signature covers {v, slices} ONLY. The payload's
+  // tombstoneStamps are merge-only metadata (see
+  // userStatePayloadFromState) and must stay out of the
+  // signature/empty/adopt gate: when they rode inside, a
+  // delete-only divergence read as a local slice edit whose
+  // localEditedAt was never stamped (the subscription tracks
+  // slice keys only), so a both-changed decision fell to
+  // keep-local and pushed stale slices over the other device's
+  // edit; stamp-only state also read as non-empty, defeating the
+  // fresh-device empty protections. Stamps still sync: the push
+  // payload comparison/write includes the merged stamps, so a
+  // stamp-only change still propagates on the next push.
+  // NOTE: signature VALUES changed; a persisted pre-fix baseline
+  // reads as "local changed" once and re-seeds on the next settle
+  // (same one-time posture as the canonicalization change).
+  const { v, slices } = userStatePayloadFromState(state);
+  return canonicalStringify({ v, slices });
 }
 
 /**
@@ -1215,6 +1231,55 @@ export function isMissingCoachBlocksTable(
 /** FUNC-35: the same missing-table signature, named for the
  *  tombstone layer (and any optional table) it also gates. */
 export const isMissingTableError = isMissingCoachBlocksTable;
+
+/**
+ * P2-F2 (reopened FUNC-2 class): the coach_blocks / user_state
+ * singleton reads are OPTIONAL layers only in one narrow sense —
+ * pre-migration the table may not exist, and that (and only that)
+ * reads as "no remote state". Every other failure (network, 5xx,
+ * timeout, duplicate-row PGRST116, …) is transient/unknown, and
+ * treating it as "no remote" was destructive: on a cross-account
+ * switch the reset slate stood, the profile became account B's,
+ * and the NEXT sync's stamp gate read the empty local document as
+ * a local edit and pushed it over B's cloud macroGoals, schedule,
+ * XP, streak, check-ins and coach state. So: missing-table →
+ * tolerate (layer unavailable); anything else → throw exactly
+ * like assertPullSucceeded, aborting the cycle BEFORE any
+ * adopt/reset/merge/push, with code+cause preserved so
+ * classifySyncError stays honest. The push path already had this
+ * posture (a singleton read error records and never upserts);
+ * this brings the pull to match. A clean read with no row is NOT
+ * an error — callers keep distinguishing no-row from empty.
+ */
+export function assertSingletonPullSucceeded(
+  table: string,
+  result: { error: unknown } | null | undefined,
+): void {
+  if (!result?.error) return;
+  if (isMissingTableError(result.error as { code?: string; message?: string })) {
+    return;
+  }
+  assertPullSucceeded([[table, result]]);
+}
+
+/**
+ * P2-F2, thrown-error twin: a singleton read that REJECTS (fetch
+ * timeout / network throw instead of a PostgREST error object)
+ * gets the same verdict — missing-table-shaped throws are the
+ * layer being unavailable; everything else aborts the cycle.
+ * Always throws for a transient failure; returns only when the
+ * failure is the tolerated missing-table signature.
+ */
+export function assertSingletonPullThrew(table: string, err: unknown): void {
+  if (isMissingTableError(err as { code?: string; message?: string })) return;
+  const e = err as { message?: string; code?: string } | null;
+  const wrapped = new Error(
+    `Sync pull failed (${table}): ${e?.message || 'unknown error'}`,
+  ) as Error & { code?: string; cause?: unknown };
+  if (e?.code) wrapped.code = e.code;
+  wrapped.cause = err;
+  throw wrapped;
+}
 
 /**
  * Task 2.2: verdict for the accountHasCloudData probe (Task 1.4's
@@ -2572,8 +2637,10 @@ class SupabaseSyncEngine {
    * "no cloud data" and got no choice), and it FAILS CLOSED: if a
    * core query errors, the answer is "offer the choice" — both
    * choices preserve the data, while a silent merge might not. The
-   * optional coach_blocks table is probed tolerantly (it may not
-   * exist on a deployment; its own pull path takes the same stance).
+   * optional singleton tables (coach_blocks, user_state) are probed
+   * tolerantly ONLY for the missing-table signature (P2-F2: they
+   * may not exist on a deployment; a transient singleton error is
+   * "unknown", never "no cloud data" — same stance as their pull).
    */
   public async accountHasCloudData(userId: string): Promise<boolean> {
     const supabase = getSupabase();
@@ -2581,7 +2648,7 @@ class SupabaseSyncEngine {
     try {
       const rowProbe = (table: string) =>
         supabase.from(table).select('id').eq('user_id', userId).limit(1);
-      const [profileRes, workoutsRes, mealsRes, prsRes, plansRes, metricsRes, blocksRes] =
+      const [profileRes, workoutsRes, mealsRes, prsRes, plansRes, metricsRes, blocksRes, userStateRes] =
         await Promise.all([
           supabase.from('profiles').select('id').eq('id', userId).maybeSingle(),
           rowProbe('workouts'),
@@ -2590,6 +2657,7 @@ class SupabaseSyncEngine {
           rowProbe('planned_workouts'),
           rowProbe('body_metrics'),
           rowProbe('coach_blocks'),
+          rowProbe('user_state'),
         ]);
       const verdict = resolveCloudDataProbe([
         { data: profileRes.data, error: profileRes.error },
@@ -2598,7 +2666,16 @@ class SupabaseSyncEngine {
         { data: prsRes.data, error: prsRes.error },
         { data: plansRes.data, error: plansRes.error },
         { data: metricsRes.data, error: metricsRes.error },
-        { data: blocksRes.data, error: blocksRes.error, tolerateError: true },
+        {
+          data: blocksRes.data,
+          error: blocksRes.error,
+          tolerateError: isMissingTableError(blocksRes.error),
+        },
+        {
+          data: userStateRes.data,
+          error: userStateRes.error,
+          tolerateError: isMissingTableError(userStateRes.error),
+        },
       ]);
       return verdict !== 'no-data';
     } catch {
@@ -3217,8 +3294,10 @@ class SupabaseSyncEngine {
       // pushed over unapplied remote edits/deletions. Throw before
       // ANY merge/push/wipe — the catch below records an honest
       // failure with backoff and local state stays untouched. The
-      // coach-blocks and tombstone reads below stay tolerant: they
-      // are optional layers with explicit fallbacks.
+      // coach_blocks / user_state / tombstone reads below are
+      // optional layers ONLY for the missing-table signature
+      // (pre-migration); P2-F2: any other singleton failure aborts
+      // the cycle the same way, before the reset/adopt below.
       if (gen !== this.generation) return;
       assertPullSucceeded([
         ['profiles', remoteProfile],
@@ -3229,56 +3308,64 @@ class SupabaseSyncEngine {
         ['planned_workouts', remotePlans],
       ]);
       // F-11: the coach-blocks singleton row — fetched SEPARATELY
-      // from the Promise.all above, in its own try/catch: this slice
-      // is optional (the §16 table may not exist on a deployment) and
-      // must never be able to fail the whole sync. Any error or
-      // unexpected client behavior reads as "no remote state".
+      // from the Promise.all above. P2-F2: ONLY the missing-table
+      // signature (the §16 table may not exist on a deployment)
+      // reads as "no remote state"; a transient error or thrown
+      // failure aborts the whole cycle before any adopt/reset, so
+      // the reset slate can never stand in for an unread cloud
+      // document and be pushed over it next sync. A clean read
+      // with no row stays distinct: state null, no adoption.
       let remoteCoachBlocksState: CoachBlocksState | null = null;
       // S3: the row's updated_at is the adoption gate's remote stamp.
       let remoteCoachBlocksUpdatedAt: string | null = null;
+      let remoteCoachBlocks: { data: any; error: any } | null = null;
       try {
-        const remoteCoachBlocks = await supabase
+        remoteCoachBlocks = await supabase
           .from('coach_blocks')
           .select('*')
           .eq('user_id', user.id)
           .maybeSingle();
-        if (remoteCoachBlocks && !remoteCoachBlocks.error) {
-          remoteCoachBlocksState = coachBlocksStateFromPayload(remoteCoachBlocks.data?.payload);
-          remoteCoachBlocksUpdatedAt =
-            typeof remoteCoachBlocks.data?.updated_at === 'string'
-              ? remoteCoachBlocks.data.updated_at
-              : null;
-        }
-      } catch {
-        remoteCoachBlocksState = null;
-        remoteCoachBlocksUpdatedAt = null;
+      } catch (err) {
+        // Tolerated only when missing-table-shaped; otherwise this
+        // throws (wrapped) and the outer catch records the failure
+        // with backoff — local state untouched.
+        assertSingletonPullThrew('coach_blocks', err);
+      }
+      assertSingletonPullSucceeded('coach_blocks', remoteCoachBlocks);
+      if (remoteCoachBlocks && !remoteCoachBlocks.error) {
+        remoteCoachBlocksState = coachBlocksStateFromPayload(remoteCoachBlocks.data?.payload);
+        remoteCoachBlocksUpdatedAt =
+          typeof remoteCoachBlocks.data?.updated_at === 'string'
+            ? remoteCoachBlocks.data.updated_at
+            : null;
       }
 
-      // FUNC-8: the user_state singleton — same optional-layer
-      // posture as coach_blocks. Pre-migration (table absent) any
-      // error reads as "no remote state" and restore behaves
-      // exactly as before this batch.
+      // FUNC-8: the user_state singleton — same P2-F2 posture as
+      // coach_blocks. Pre-migration (table absent) the
+      // missing-table error reads as "no remote state" and restore
+      // behaves exactly as before; a transient failure aborts the
+      // cycle instead of letting an empty reset document stand.
       let remoteUserStatePayload: unknown = null;
       let remoteUserStateUpdatedAt: string | null = null;
       let remoteUserStateRowExists = false;
+      let remoteUserState: { data: any; error: any } | null = null;
       try {
-        const remoteUserState = await supabase
+        remoteUserState = await supabase
           .from('user_state')
           .select('*')
           .eq('user_id', user.id)
           .maybeSingle();
-        if (remoteUserState && !remoteUserState.error && remoteUserState.data) {
-          remoteUserStateRowExists = true;
-          remoteUserStatePayload = remoteUserState.data.payload;
-          remoteUserStateUpdatedAt =
-            typeof remoteUserState.data.updated_at === 'string'
-              ? remoteUserState.data.updated_at
-              : null;
-        }
-      } catch {
-        remoteUserStatePayload = null;
-        remoteUserStateUpdatedAt = null;
-        remoteUserStateRowExists = false;
+      } catch (err) {
+        assertSingletonPullThrew('user_state', err);
+      }
+      assertSingletonPullSucceeded('user_state', remoteUserState);
+      if (remoteUserState && !remoteUserState.error && remoteUserState.data) {
+        remoteUserStateRowExists = true;
+        remoteUserStatePayload = remoteUserState.data.payload;
+        remoteUserStateUpdatedAt =
+          typeof remoteUserState.data.updated_at === 'string'
+            ? remoteUserState.data.updated_at
+            : null;
       }
 
       // S1/S2: the server tombstone layer (deletions made on other

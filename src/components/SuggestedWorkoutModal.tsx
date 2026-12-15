@@ -144,14 +144,14 @@ export const INTENSITIES: { id: IntensityOption; labelKey: StringKey; tagKey: St
     labelKey: 'sg.int.low',
     tagKey: 'sg.int.lowTag',
     description: '4 exercises • 2–3 sets • 12–15 reps • Focus on technique',
-    badgeColor: 'text-sky-400 bg-sky-500/10 border-sky-500/30',
+    badgeColor: 'text-sky-800 dark:text-sky-400 bg-sky-500/10 border-sky-500/30',
   },
   {
     id: 'medium',
     labelKey: 'sg.int.medium',
     tagKey: 'sg.int.mediumTag',
     description: '5 exercises • 3–4 sets • 8–10 reps • Weights rise gradually as you get stronger',
-    badgeColor: 'text-amber-400 bg-amber-500/10 border-amber-500/30',
+    badgeColor: 'text-amber-800 dark:text-amber-400 bg-amber-500/10 border-amber-500/30',
   },
   {
     id: 'high',
@@ -782,7 +782,7 @@ export default function SuggestedWorkoutModal({
                     key={preset.labelKey}
                     type="button"
                     onClick={() => setSelectedBodyParts(preset.parts)}
-                    className="px-2.5 py-1 rounded-lg bg-bg-secondary hover:bg-accent/15 hover:text-accent-text border border-border/80 text-text-secondary text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-bg-secondary hover:bg-accent/15 hover:text-accent-text border border-border/80 text-text-secondary text-xs font-semibold active:scale-95 transition-all min-h-[44px] cursor-pointer"
                   >
                     {t(preset.labelKey)}
                   </button>
@@ -1058,7 +1058,7 @@ export default function SuggestedWorkoutModal({
                     <button
                       type="button"
                       onClick={() => handleRemoveExercise(idx)}
-                      className="w-8 h-8 tap-40 -mt-1.5 flex items-center justify-center rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors shrink-0"
+                      className="w-8 h-8 tap-44 -mt-1.5 flex items-center justify-center rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors shrink-0"
                       title={t('suggested.removeExercise')}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1072,7 +1072,7 @@ export default function SuggestedWorkoutModal({
                       <button
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetSets', Math.max(1, ex.targetSets - 1))}
-                        className="w-7 h-7 tap-40 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
+                        className="w-7 h-7 tap-44 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
                         aria-label={t('suggested.decreaseSets')}
                       >
                         −
@@ -1081,7 +1081,7 @@ export default function SuggestedWorkoutModal({
                       <button
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetSets', ex.targetSets + 1)}
-                        className="w-7 h-7 tap-40 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
+                        className="w-7 h-7 tap-44 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
                         aria-label={t('suggested.increaseSets')}
                       >
                         +
@@ -1093,7 +1093,7 @@ export default function SuggestedWorkoutModal({
                       <button
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetReps', Math.max(1, ex.targetReps - 1))}
-                        className="w-7 h-7 tap-40 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
+                        className="w-7 h-7 tap-44 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
                         aria-label={t('workout.decreaseReps')}
                       >
                         −
@@ -1102,7 +1102,7 @@ export default function SuggestedWorkoutModal({
                       <button
                         type="button"
                         onClick={() => handleUpdateExercise(idx, 'targetReps', ex.targetReps + 1)}
-                        className="w-7 h-7 tap-40 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
+                        className="w-7 h-7 tap-44 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-secondary active:scale-95 transition-all text-sm font-bold"
                         aria-label={t('workout.increaseReps')}
                       >
                         +

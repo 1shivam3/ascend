@@ -461,12 +461,12 @@ export default function WorkoutHeatmap({
             {/* Gym */}
             <div className="p-2 rounded-lg bg-bg-card border border-border flex items-center justify-between">
               <div className="flex items-center gap-1.5">
-                <Dumbbell className="w-3.5 h-3.5 text-emerald-500" />
+                <Dumbbell className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400" />
                 <span className="font-semibold text-text-primary">{t('heat.gymSession')}</span>
               </div>
               {(() => {
                 const status = selectedWorkouts.length > 0
-                  ? { text: t('heat.done', { count: selectedWorkouts.length }), cls: 'bg-emerald-500/10 text-emerald-500' }
+                  ? { text: t('heat.done', { count: selectedWorkouts.length }), cls: 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-400' }
                   : selectedDate === todayStr
                   ? { text: t('heat.planned'), cls: 'bg-accent/15 text-accent font-bold' }
                   : selectedDate > todayStr
@@ -484,10 +484,10 @@ export default function WorkoutHeatmap({
             {/* Water */}
             <div className="p-2 rounded-lg bg-bg-card border border-border flex items-center justify-between">
               <div className="flex items-center gap-1.5">
-                <Droplet className="w-3.5 h-3.5 text-sky-500" />
+                <Droplet className="w-3.5 h-3.5 text-sky-800 dark:text-sky-400" />
                 <span className="font-semibold text-text-primary">{t('heat.hydration')}</span>
               </div>
-              <span className="font-bold text-xs text-sky-600">
+              <span className="font-bold text-xs text-sky-800 dark:text-sky-400">
                 {formatWater(selectedWater)}
               </span>
             </div>
@@ -495,13 +495,13 @@ export default function WorkoutHeatmap({
             {/* Creatine */}
             <div className="p-2 rounded-lg bg-bg-card border border-border flex items-center justify-between">
               <div className="flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                <Sparkles className="w-3.5 h-3.5 text-amber-800 dark:text-amber-400" />
                 <span className="font-semibold text-text-primary">{t('heat.creatine')}</span>
               </div>
               <span
                 className={`font-bold text-2xs px-1.5 py-0.5 rounded ${
                   selectedCreatine?.taken
-                    ? 'bg-amber-500/10 text-amber-600'
+                    ? 'bg-amber-500/10 text-amber-800 dark:text-amber-400'
                     : 'text-text-muted'
                 }`}
               >
@@ -512,10 +512,10 @@ export default function WorkoutHeatmap({
             {/* Protein */}
             <div className="p-2 rounded-lg bg-bg-card border border-border flex items-center justify-between">
               <div className="flex items-center gap-1.5">
-                <UtensilsCrossed className="w-3.5 h-3.5 text-orange-500" />
+                <UtensilsCrossed className="w-3.5 h-3.5 text-orange-800 dark:text-orange-400" />
                 <span className="font-semibold text-text-primary">{t('heat.protein')}</span>
               </div>
-              <span className="font-bold text-xs text-orange-600">
+              <span className="font-bold text-xs text-orange-800 dark:text-orange-400">
                 {selectedProtein}g / {proteinTargetG}g
               </span>
             </div>

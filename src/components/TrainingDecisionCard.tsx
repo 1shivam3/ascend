@@ -178,12 +178,12 @@ export default function TrainingDecisionCard({
       ) : (
         <div className="flex items-center justify-between gap-2 pt-0.5">
           {isAccepted ? (
-            <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-mono font-bold">
+            <div className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-400 text-xs font-mono font-bold">
               <ShieldCheck className="w-4 h-4" />
               <span>{t('decision.targetAccepted')}</span>
             </div>
           ) : isOverridden ? (
-            <div className="flex items-center gap-1.5 text-amber-400 text-xs font-mono font-bold">
+            <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-400 text-xs font-mono font-bold">
               <Sparkles className="w-4 h-4" />
               <span>{t('decision.manualActive')}</span>
             </div>

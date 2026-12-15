@@ -214,7 +214,7 @@ export default function ShareProgramModal({ plan, isOpen, onClose }: ShareProgra
             onClick={() => setActiveTab('whatsapp')}
             className={`py-1.5 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-all ${
               activeTab === 'whatsapp'
-                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-xs'
+                ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400 border border-emerald-500/40 shadow-xs'
                 : 'text-text-muted hover:text-text-primary'
             }`}
           >
@@ -264,7 +264,7 @@ export default function ShareProgramModal({ plan, isOpen, onClose }: ShareProgra
                   onClick={handleCopyLink}
                   className="px-2.5 py-1 rounded-lg bg-bg-card hover:bg-accent/20 text-text-primary hover:text-accent-text text-xs font-bold font-mono flex items-center gap-1 transition-all border border-border/50 shrink-0"
                 >
-                  {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  {copied ? <Check className="w-3 h-3 text-emerald-800 dark:text-emerald-400" /> : <Copy className="w-3 h-3" />}
                   <span>{copied ? t('share.copied') : t('share.copy')}</span>
                 </button>
               </div>

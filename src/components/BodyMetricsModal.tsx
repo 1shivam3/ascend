@@ -418,7 +418,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                   onClick={() => handleUnitToggle('kg')}
                   className={`px-2 py-0.5 text-2xs font-mono font-bold rounded transition-all cursor-pointer ${
                     unit === 'kg'
-                      ? 'bg-accent text-bg-primary shadow-xs'
+                      ? 'bg-accent text-accent-on shadow-xs'
                       : 'text-text-muted hover:text-text-primary'
                   }`}
                 >
@@ -429,7 +429,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                   onClick={() => handleUnitToggle('lbs')}
                   className={`px-2 py-0.5 text-2xs font-mono font-bold rounded transition-all cursor-pointer ${
                     unit === 'lbs'
-                      ? 'bg-accent text-bg-primary shadow-xs'
+                      ? 'bg-accent text-accent-on shadow-xs'
                       : 'text-text-muted hover:text-text-primary'
                   }`}
                 >
@@ -655,8 +655,8 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                           <span
                             className={`text-2xs font-mono font-semibold px-1.5 py-0.5 rounded ${
                               diffKg && diffKg > 0
-                                ? 'bg-amber-500/10 text-amber-400'
-                                : 'bg-emerald-500/10 text-emerald-400'
+                                ? 'bg-amber-500/10 text-amber-800 dark:text-amber-400'
+                                : 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-400'
                             }`}
                           >
                             {diffFormatted} {preferredUnit}
@@ -682,7 +682,7 @@ export default function BodyMetricsModal({ isOpen, onClose }: BodyMetricsModalPr
                         }
                         deleteBodyMetric(entry.id);
                       }}
-                      className="p-1 min-h-[28px] min-w-[28px] inline-flex items-center justify-center text-text-muted hover:text-rose-400 transition-colors cursor-pointer"
+                      className="p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-text-muted hover:text-rose-800 dark:hover:text-rose-300 transition-colors cursor-pointer"
                       title={t('bodyMetrics.deleteRecord')}
                       aria-label={t('bodyMetrics.deleteRecord')}
                     >

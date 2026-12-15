@@ -16,7 +16,6 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useStore } from '@/lib/store';
-import { getSupabase } from '@/lib/supabase/client';
 import { useToast } from '@/components/ui/Toast';
 import { useAppNavigation } from '@/lib/navigation';
 import { useTranslation } from '@/lib/i18n';
@@ -141,6 +140,11 @@ export default function FeedbackModal({
       // Guests simply send no header — feedback still works.
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       try {
+        // P2-P1 (Batch 13c): dynamic import — a static getSupabase
+        // pulled supabase-js (244 KB) into the Profile/Settings tab
+        // chunks, so idle preload downloaded it for guests. Load it
+        // only on submit, when a session token is being attached.
+        const { getSupabase } = await import('@/lib/supabase/client');
         const supabase = getSupabase();
         const {
           data: { session },
@@ -219,7 +223,7 @@ export default function FeedbackModal({
         {/* Success Screen */}
         {submittedRefId ? (
           <div className="p-6 text-center space-y-4">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-800 dark:text-emerald-400 flex items-center justify-center">
               <CheckCircle2 className="w-7 h-7 stroke-[2.5]" />
             </div>
             <div className="space-y-1">
@@ -281,7 +285,7 @@ export default function FeedbackModal({
                   onClick={() => setCategory('feature')}
                   className={`p-2.5 rounded-xl border text-center transition-all ${
                     category === 'feature'
-                      ? 'bg-amber-500/15 border-amber-500 text-amber-400 font-bold shadow-sm'
+                      ? 'bg-amber-500/15 border-amber-500 text-amber-800 dark:text-amber-400 font-bold shadow-sm'
                       : 'bg-bg-elevated/50 border-border text-text-secondary hover:text-text-primary'
                   }`}
                 >
@@ -318,7 +322,7 @@ export default function FeedbackModal({
                     onClick={() => setRating(star)}
                     onMouseEnter={() => setHoverRating(star)}
                     onMouseLeave={() => setHoverRating(0)}
-                    className="p-1 min-h-[28px] min-w-[28px] inline-flex items-center justify-center hover:scale-110 active:scale-95 transition-transform"
+                    className="p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center hover:scale-110 cursor-pointer active:scale-95 transition-transform"
                   >
                     <Star
                       className={`w-5 h-5 transition-colors ${

@@ -406,7 +406,7 @@ export default function ProgressChart() {
                 <span
                   className={`inline-flex items-center gap-0.5 text-xs font-bold px-2 py-0.5 rounded-full ${
                     delta > 0
-                      ? 'bg-emerald-500/10 text-emerald-600'
+                      ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-400'
                       : 'bg-danger/10 text-danger'
                   }`}
                 >

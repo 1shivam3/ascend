@@ -234,9 +234,9 @@ export default function PlateCalculatorModal({
                     key={preset.id}
                     type="button"
                     onClick={() => setBarWeight(presetWeight)}
-                    className={`px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded-lg text-xs font-medium transition-colors min-h-[44px] cursor-pointer ${
                       isSelected
-                        ? 'bg-accent text-bg-primary font-bold shadow-xs'
+                        ? 'bg-accent text-accent-on font-bold shadow-xs'
                         : 'bg-bg-card hover:bg-bg-elevated text-text-secondary border border-border/80'
                     }`}
                     title={preset.description}
@@ -301,13 +301,13 @@ export default function PlateCalculatorModal({
           </div>
 
           {calculation.remainder > 0 && (
-            <p className="text-xs font-mono text-amber-500 text-center flex items-center justify-center gap-1">
+            <p className="text-xs font-mono text-amber-800 dark:text-amber-400 text-center flex items-center justify-center gap-1">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span>{t('plates.remainder', { amount: calculation.remainder, unit })}</span>
             </p>
           )}
           {calculation.remainder < 0 && (
-            <p className="text-xs font-mono text-amber-500 text-center flex items-center justify-center gap-1">
+            <p className="text-xs font-mono text-amber-800 dark:text-amber-400 text-center flex items-center justify-center gap-1">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span>{t('plates.belowBar', { weight: barWeight, unit })}</span>
             </p>

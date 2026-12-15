@@ -87,7 +87,7 @@ export default function SyncErrorBanner() {
         onClick={() => {
           void syncNow();
         }}
-        className="shrink-0 cursor-pointer rounded-lg bg-white/20 px-3 py-1.5 text-xs font-bold hover:bg-white/30 sm:text-sm"
+        className="shrink-0 min-h-[44px] cursor-pointer rounded-lg bg-white/20 px-3 py-1.5 text-xs font-bold hover:bg-white/30 sm:text-sm"
       >
         {t('home.syncRetry')}
       </button>
@@ -95,7 +95,7 @@ export default function SyncErrorBanner() {
         type="button"
         onClick={dismiss}
         aria-label={t('home.syncBannerDismiss')}
-        className="shrink-0 cursor-pointer rounded-lg px-2 py-1.5 text-sm font-bold text-white/90 hover:bg-white/20"
+        className="shrink-0 min-h-[44px] cursor-pointer rounded-lg px-2 py-1.5 text-sm font-bold text-white/90 hover:bg-white/20"
       >
         ✕
       </button>

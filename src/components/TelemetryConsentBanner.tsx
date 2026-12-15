@@ -72,14 +72,14 @@ export default function TelemetryConsentBanner() {
           <button
             type="button"
             onClick={handleDecline}
-            className="flex-1 py-2 px-3 rounded-xl border border-border bg-bg-elevated hover:bg-bg-secondary text-text-secondary hover:text-text-primary text-xs font-semibold transition-all cursor-pointer text-center"
+            className="flex-1 py-2 px-3 rounded-xl border border-border bg-bg-elevated hover:bg-bg-secondary text-text-secondary hover:text-text-primary text-xs font-semibold transition-all min-h-[44px] cursor-pointer text-center"
           >
             {t('telemetry.decline')}
           </button>
           <button
             type="button"
             onClick={handleAccept}
-            className="flex-1 py-2 px-3 rounded-xl bg-accent text-stone-950 font-black hover:bg-accent/90 text-xs transition-all shadow-xs cursor-pointer text-center"
+            className="flex-1 py-2 px-3 rounded-xl bg-accent text-accent-on font-black hover:bg-accent-dim hover:text-accent-on-dim text-xs transition-all shadow-xs min-h-[44px] cursor-pointer text-center"
           >
             {t('telemetry.accept')}
           </button>

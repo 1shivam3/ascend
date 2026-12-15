@@ -95,7 +95,7 @@ function Chip({
       aria-pressed={active}
       aria-label={label}
       onClick={onClick}
-      className={`px-3 py-1.5 rounded-full border text-xs font-bold transition-colors cursor-pointer ${
+      className={`px-3 py-1.5 rounded-full border text-xs font-bold transition-colors min-h-[44px] cursor-pointer ${
         active
           ? 'bg-accent/15 border-accent text-text-primary'
           : 'border-border text-text-secondary hover:text-text-primary'
@@ -494,7 +494,7 @@ export default function CoachChatTab({
             <button
               type="button"
               onClick={() => answer({ soreAreas }, () => {})}
-              className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold cursor-pointer"
+              className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold min-h-[44px] cursor-pointer"
             >
               {t('coachChat.chatAreasDone')}
             </button>
@@ -574,7 +574,7 @@ export default function CoachChatTab({
                 <button
                   type="button"
                   onClick={() => answer({ painAreas }, () => {})}
-                  className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold min-h-[44px] cursor-pointer"
                 >
                   {t('coachChat.chatAreasDone')}
                 </button>
@@ -597,7 +597,7 @@ export default function CoachChatTab({
           <button
             type="button"
             onClick={onBuildBlock}
-            className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold cursor-pointer"
+            className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold min-h-[44px] cursor-pointer"
           >
             {t('coachChat.buildBlock')}
           </button>
@@ -622,7 +622,7 @@ export default function CoachChatTab({
                 setUiPreferences({ coachEnabled: false });
                 toast.info(t('coachBlock.tipsOff'), t('toast.titleDismissed'));
               }}
-              className="ml-auto text-xs font-semibold text-text-muted hover:text-text-primary transition-colors cursor-pointer shrink-0"
+              className="ml-auto text-xs font-semibold text-text-muted hover:text-text-primary transition-colors min-h-[44px] inline-flex items-center cursor-pointer shrink-0"
             >
               {t('coachBlock.turnOffTips')}
             </button>
@@ -784,7 +784,7 @@ export default function CoachChatTab({
             <button
               type="button"
               onClick={() => setAnsweredSteps([])}
-              className="text-xs font-bold text-accent-text cursor-pointer"
+              className="text-xs font-bold text-accent-text min-h-[44px] inline-flex items-center cursor-pointer"
             >
               {t('coachChat.chatEdit')}
             </button>
@@ -792,7 +792,7 @@ export default function CoachChatTab({
             <button
               type="button"
               onClick={applyUsual}
-              className="text-xs font-bold text-accent-text cursor-pointer"
+              className="text-xs font-bold text-accent-text min-h-[44px] inline-flex items-center cursor-pointer"
             >
               {t('coachChat.sameAsUsual')}
             </button>
@@ -813,7 +813,7 @@ export default function CoachChatTab({
                   setSelectedPlanId(missedPlan.id);
                   setSwaps({});
                 }}
-                className="text-xs font-bold text-accent-text cursor-pointer mt-1"
+                className="text-xs font-bold text-accent-text min-h-[44px] inline-flex items-center cursor-pointer mt-1"
               >
                 {t('coachChat.doItToday')}
               </button>
@@ -859,7 +859,7 @@ export default function CoachChatTab({
               <button
                 type="submit"
                 disabled={!noteDraft.trim()}
-                className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100 shrink-0"
+                className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold min-h-[44px] cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100 shrink-0"
               >
                 {t('coachChat.noteSend')}
               </button>
@@ -877,14 +877,14 @@ export default function CoachChatTab({
             <button
               type="button"
               onClick={() => setRestedToday(true)}
-              className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold cursor-pointer"
+              className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold min-h-[44px] cursor-pointer"
             >
               {t('coachChat.restToday')}
             </button>
             <button
               type="button"
               onClick={() => setTrainAroundPain(true)}
-              className="px-4 py-2 rounded-full border border-border text-sm font-bold text-text-primary cursor-pointer"
+              className="px-4 py-2 rounded-full border border-border text-sm font-bold text-text-primary min-h-[44px] cursor-pointer"
             >
               {t('coachChat.trainAroundIt')}
             </button>
@@ -959,7 +959,7 @@ export default function CoachChatTab({
             type="button"
             onClick={startSession}
             disabled={sessionExercises.length === 0}
-            className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+            className="px-4 py-2 rounded-full bg-accent text-accent-on text-sm font-bold min-h-[44px] cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
           >
             {t('coachChat.startSession')}
           </button>
@@ -967,7 +967,7 @@ export default function CoachChatTab({
             <button
               type="button"
               onClick={() => setShowWhy((v) => !v)}
-              className="text-xs font-bold text-text-secondary hover:text-text-primary cursor-pointer"
+              className="text-xs font-bold text-text-secondary hover:text-text-primary min-h-[44px] inline-flex items-center cursor-pointer"
             >
               {t('coachChat.whyThis')}
             </button>
@@ -1014,7 +1014,7 @@ export default function CoachChatTab({
           <button
             type="button"
             onClick={onOpenWeeklyReview}
-            className="text-sm font-bold text-accent-text cursor-pointer"
+            className="text-sm font-bold text-accent-text min-h-[44px] inline-flex items-center cursor-pointer"
           >
             {t('coachChat.openFullReview')}
           </button>

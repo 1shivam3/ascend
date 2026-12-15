@@ -729,7 +729,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               <button
                 type="button"
                 onClick={() => setIsAuthModalOpen(true)}
-                className="py-1.5 px-3 rounded-xl bg-accent hover:bg-accent-dim text-accent-on text-xs font-bold transition-all shadow-xs cursor-pointer"
+                className="py-1.5 px-3 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-accent-on text-xs font-bold transition-all shadow-xs min-h-[44px] cursor-pointer"
               >
                 {t('settings.signIn')}
               </button>
@@ -785,7 +785,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
             <button
               type="button"
               onClick={() => setIsAuthModalOpen(true)}
-              className="py-1.5 px-3 rounded-xl bg-accent hover:bg-accent-dim text-accent-on text-xs font-bold transition-all shadow-xs cursor-pointer"
+              className="py-1.5 px-3 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-accent-on text-xs font-bold transition-all shadow-xs min-h-[44px] cursor-pointer"
             >
               {t('settings.signIn')}
             </button>
@@ -812,7 +812,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               <button
                 type="button"
                 onClick={() => setThemeMode('light')}
-                className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 min-h-[44px] cursor-pointer ${
                   themeMode === 'light'
                     ? 'bg-bg-card text-text-primary shadow-xs border border-border'
                     : 'text-text-muted hover:text-text-primary'
@@ -824,7 +824,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               <button
                 type="button"
                 onClick={() => setThemeMode('dark')}
-                className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 min-h-[44px] cursor-pointer ${
                   themeMode === 'dark'
                     ? 'bg-bg-card text-text-primary shadow-xs border border-border'
                     : 'text-text-muted hover:text-text-primary'
@@ -836,7 +836,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
               <button
                 type="button"
                 onClick={() => resetThemeToSystem()}
-                className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 min-h-[44px] cursor-pointer ${
                   themeMode === 'system'
                     ? 'bg-bg-card text-text-primary shadow-xs border border-border'
                     : 'text-text-muted hover:text-text-primary'
@@ -975,7 +975,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
                   key={opt.label}
                   type="button"
                   onClick={() => setUiPreferences({ weeklyTargetDays: opt.value })}
-                  className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
+                  className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all min-h-[44px] cursor-pointer border ${
                     uiPreferences.weeklyTargetDays === opt.value
                       ? 'bg-accent text-accent-on border-accent'
                       : 'bg-bg-secondary text-text-muted border-border hover:text-text-primary'
@@ -1301,7 +1301,7 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
             className="w-full p-3 flex items-center justify-between hover:bg-bg-secondary/60 rounded-xl transition-colors cursor-pointer text-left"
           >
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-amber-500/15 flex items-center justify-center text-amber-400">
+              <div className="w-8 h-8 rounded-lg bg-amber-500/15 flex items-center justify-center text-amber-800 dark:text-amber-400">
                 <AlertCircle className="w-4 h-4" />
               </div>
               <div>
@@ -1440,18 +1440,18 @@ export default function SettingsView({ onBack, onNavigate, isModal = false }: Se
             className="w-full p-3 flex items-center justify-between hover:bg-rose-500/10 rounded-xl transition-colors cursor-pointer text-left"
           >
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-rose-500/10 flex items-center justify-center text-rose-400">
+              <div className="w-8 h-8 rounded-lg bg-rose-500/10 flex items-center justify-center text-rose-800 dark:text-rose-300">
                 <Trash2 className="w-4 h-4" />
               </div>
               <div>
-                <p className="text-xs font-bold text-rose-400">{t('vault.deleteReset')}</p>
+                <p className="text-xs font-bold text-rose-800 dark:text-rose-300">{t('vault.deleteReset')}</p>
                 <p className="text-xs text-text-muted">{t('vault.safeguardBody')}</p>
                 {/* Gauntlet UX-19: distinguish this permanent purge from
                     Start fresh (which archives) right at the entry. */}
                 <p className="text-xs text-text-muted">{t('vault.deleteResetHint')}</p>
               </div>
             </div>
-            <ChevronRight className="w-4 h-4 text-rose-400" />
+            <ChevronRight className="w-4 h-4 text-rose-800 dark:text-rose-300" />
           </button>
 
           {/* FND-06: restore the Start-fresh archive (only when one exists) */}

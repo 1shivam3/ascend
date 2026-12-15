@@ -1785,7 +1785,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
           <button
             type="button"
             onClick={() => setIsToolsMenuOpen(true)}
-            className="py-1.5 px-2.5 rounded-xl bg-bg-card border border-border text-text-secondary hover:text-text-primary hover:border-accent/40 transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+            className="py-1.5 px-2.5 rounded-xl bg-bg-card border border-border text-text-secondary hover:text-text-primary hover:border-accent/40 transition-colors flex items-center gap-1.5 min-h-[44px] cursor-pointer shadow-xs"
             title={t('meals.optionsTitle')}
             aria-label={t('meals.optionsAria')}
           >
@@ -1912,7 +1912,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                       key={opt.labelKey}
                       type="button"
                       onClick={() => setMealDayKind(todayDate, opt.kind ?? null)}
-                      className={`px-2 py-1 rounded-full text-2xs font-semibold transition-all cursor-pointer ${
+                      className={`px-2 py-1 rounded-full text-2xs font-semibold transition-all min-h-[44px] cursor-pointer ${
                         active
                           ? 'bg-accent text-accent-on'
                           : 'bg-bg-secondary text-text-muted border border-border/60 hover:text-text-primary'
@@ -2171,7 +2171,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                 type="submit"
                 disabled={!naturalQuery.trim() || isNaturalParsing}
                 aria-label={t('meals.logMealAria')}
-                className="px-3 py-1.5 min-h-[44px] rounded-lg bg-accent hover:bg-accent-dim text-accent-on font-bold text-xs flex items-center gap-1 disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100 active:scale-95 transition-all shadow-xs cursor-pointer"
+                className="px-3 py-1.5 min-h-[44px] rounded-lg bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-accent-on font-bold text-xs flex items-center gap-1 disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100 active:scale-95 transition-all shadow-xs cursor-pointer"
               >
                 {isNaturalParsing ? (
                   <span className="text-2xs">...</span>
@@ -2229,7 +2229,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                       handleCopyYesterday();
                     }}
                     disabled={yesterdayMeals.length === 0}
-                    className="w-full flex items-center gap-2 p-2 rounded-lg text-xs font-semibold text-text-primary hover:bg-bg-secondary text-left cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+                    className="w-full flex items-center gap-2 p-2 rounded-lg text-xs font-semibold text-text-primary hover:bg-bg-secondary text-left min-h-[44px] cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
                   >
                     <Copy className="w-4 h-4 text-accent" />
                     <span>{t('meals.copyYesterday')}</span>
@@ -2240,7 +2240,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                       setIsMoreToolsOpen(false);
                       setIsManagePinnedOpen(true);
                     }}
-                    className="w-full flex items-center gap-2 p-2 rounded-lg text-xs font-semibold text-text-primary hover:bg-bg-secondary text-left cursor-pointer"
+                    className="w-full flex items-center gap-2 p-2 rounded-lg text-xs font-semibold text-text-primary hover:bg-bg-secondary text-left min-h-[44px] cursor-pointer"
                   >
                     <Star className="w-4 h-4 text-accent" />
                     <span>{t('meals.pinnedStaples')}</span>
@@ -2251,7 +2251,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                       setIsMoreToolsOpen(false);
                       handleOpenGoalsModal();
                     }}
-                    className="w-full flex items-center gap-2 p-2 rounded-lg text-xs font-semibold text-text-primary hover:bg-bg-secondary text-left cursor-pointer"
+                    className="w-full flex items-center gap-2 p-2 rounded-lg text-xs font-semibold text-text-primary hover:bg-bg-secondary text-left min-h-[44px] cursor-pointer"
                   >
                     <Target className="w-4 h-4 text-accent" />
                     <span>{t('meals.macroGoalsOption')}</span>
@@ -2270,11 +2270,11 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-bg-secondary/60 border border-border/70">
             <button
               type="button"
-              className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left focus:outline-none focus:ring-1 focus:ring-sky-400 rounded-lg p-1 transition-opacity hover:opacity-90"
+              className="flex items-center gap-2.5 min-w-0 min-h-[44px] cursor-pointer text-left focus:outline-none focus:ring-1 focus:ring-sky-400 rounded-lg p-1 transition-opacity hover:opacity-90"
               onClick={() => setIsHydrationModalOpen(true)}
               aria-label={t('meals.viewHydration')}
             >
-              <div className="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-800 dark:text-sky-400 flex items-center justify-center shrink-0">
                 <Droplet className="w-4 h-4" />
               </div>
               <div className="truncate">
@@ -2315,16 +2315,16 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
           <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-bg-secondary/60 border border-border/70">
             <button
               type="button"
-              className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer text-left focus:outline-none focus:ring-1 focus:ring-purple-400 rounded-lg p-1 transition-opacity hover:opacity-90"
+              className="flex items-center gap-2.5 min-w-0 flex-1 min-h-[44px] cursor-pointer text-left focus:outline-none focus:ring-1 focus:ring-purple-400 rounded-lg p-1 transition-opacity hover:opacity-90"
               onClick={() => setIsCreatineModalOpen(true)}
               aria-label={t('meals.viewCreatine')}
             >
-              <div className="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-700 dark:text-purple-400 flex items-center justify-center shrink-0">
                 <Sparkles className="w-4 h-4" />
               </div>
               <div className="min-w-0 flex-1">
                 <span className="text-2xs uppercase font-bold text-text-muted tracking-wider block font-mono truncate">{t('meals.creatine')}</span>
-                <span className={`text-xs font-bold font-mono block truncate ${creatineTaken ? 'text-emerald-400' : 'text-text-primary'}`}>
+                <span className={`text-xs font-bold font-mono block truncate ${creatineTaken ? 'text-emerald-800 dark:text-emerald-400' : 'text-text-primary'}`}>
                   {creatineTaken ? t('meals.creatineTakenToday', { grams: creatineAmountG }) : t('meals.creatineDailyTarget', { grams: dailyCreatineTarget })}
                 </span>
               </div>
@@ -2341,7 +2341,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
               }}
               className={`min-h-[44px] px-3.5 py-2 rounded-lg border text-xs font-mono font-bold transition-all active:scale-95 cursor-pointer shrink-0 flex items-center justify-center ${
                 creatineTaken
-                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-800 dark:text-emerald-400'
                   : 'bg-bg-card border-border text-text-primary hover:border-accent/40'
               }`}
               aria-label={creatineTaken ? t('meals.markCreatineNotTaken') : t('meals.logCreatine', { grams: dailyCreatineTarget })}
@@ -2469,7 +2469,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                             ) : food.isApproximateMatch ? (
                               <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-2xs font-bold text-amber-700 dark:text-amber-400" aria-label={t('meals.estimatedFrom', { entry: food.matchedEntry ?? '' })}>{t('common.estimatedShort')}</span>
                             ) : (
-                              <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-2xs font-bold text-emerald-400">{t('meals.exactChip')}</span>
+                              <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-2xs font-bold text-emerald-800 dark:text-emerald-400">{t('meals.exactChip')}</span>
                             )}
                           </div>
                           <div className="flex items-center gap-2 shrink-0 ml-2">
@@ -2485,7 +2485,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                             <button
                               type="button"
                               onClick={(e) => { e.stopPropagation(); handleEditMeal(meal); }}
-                              className="p-1 rounded text-text-muted hover:text-accent hover:bg-accent/10 transition-colors cursor-pointer"
+                              className="p-1 rounded text-text-muted hover:text-accent hover:bg-accent/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                               title={t('common.edit')}
                               aria-label={`${t('common.edit')}: ${food.name}`}
                             >
@@ -2494,7 +2494,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                             <button
                               type="button"
                               onClick={(e) => handleDeleteFoodWithUndo(e, meal, idx)}
-                              className="p-1 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors cursor-pointer"
+                              className="p-1 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                               title={t('meals.deleteFoodItem')}
                             >
                               <Trash2 className="w-3 h-3" />
@@ -2542,7 +2542,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
             <button
               type="button"
               onClick={() => setIsScanModalOpen(true)}
-              className="py-1.5 px-3 rounded-xl bg-accent text-accent-on text-xs font-bold hover:brightness-105 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+              className="py-1.5 px-3 rounded-xl bg-accent text-accent-on text-xs font-bold hover:bg-accent-dim hover:text-accent-on-dim active:scale-95 transition-all flex items-center gap-1.5 min-h-[44px] cursor-pointer shadow-xs"
             >
               <Camera className="w-3.5 h-3.5" />
               <span>{t('meals.scanMeal')}</span>
@@ -2554,7 +2554,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
               if (foods.length === 0) handleAddFood();
               setIsModalOpen(true);
             }}
-            className="py-1.5 px-3 rounded-xl bg-bg-card border border-border text-xs font-bold text-text-primary hover:border-accent/40 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+            className="py-1.5 px-3 rounded-xl bg-bg-card border border-border text-xs font-bold text-text-primary hover:border-accent/40 active:scale-95 transition-all flex items-center gap-1.5 min-h-[44px] cursor-pointer shadow-xs"
           >
             <Plus className="w-3.5 h-3.5 text-accent" />
             <span>{t('common.add')}</span>
@@ -2656,7 +2656,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                 e.stopPropagation();
                                 handleEditMeal(meal);
                               }}
-                              className="p-1.5 rounded-lg text-text-muted hover:text-accent hover:bg-accent/10 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-lg text-text-muted hover:text-accent hover:bg-accent/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                               title={t('common.edit')}
                               aria-label={`${t('common.edit')}: ${meal.name}`}
                             >
@@ -2668,7 +2668,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                 e.stopPropagation();
                                 setMealToDelete({ id: meal.id, name: meal.name });
                               }}
-                              className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                               title={t('meals.deleteMealShort')}
                               aria-label={t('meals.deleteMealNamed', { name: meal.name })}
                             >
@@ -2700,7 +2700,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                   ) : food.isApproximateMatch ? (
                                     <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-2xs font-bold text-amber-700 dark:text-amber-400" aria-label={t('meals.estimatedFrom', { entry: food.matchedEntry ?? '' })}>{t('common.estimatedShort')}</span>
                                   ) : (
-                                    <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-2xs font-bold text-emerald-400">{t('meals.exactChip')}</span>
+                                    <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-2xs font-bold text-emerald-800 dark:text-emerald-400">{t('meals.exactChip')}</span>
                                   )}
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0 ml-2">
@@ -2715,7 +2715,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                   <button
                                     type="button"
                                     onClick={(e) => { e.stopPropagation(); handleEditMeal(meal); }}
-                                    className="p-1 rounded text-text-muted hover:text-accent hover:bg-accent/10 transition-colors cursor-pointer"
+                                    className="p-1 rounded text-text-muted hover:text-accent hover:bg-accent/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                                     title={t('common.edit')}
                                     aria-label={`${t('common.edit')}: ${food.name}`}
                                   >
@@ -2724,7 +2724,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                   <button
                                     type="button"
                                     onClick={(e) => handleDeleteFoodWithUndo(e, meal, idx)}
-                                    className="p-1 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors cursor-pointer"
+                                    className="p-1 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                                     title={t('meals.deleteFoodItem')}
                                   >
                                     <Trash2 className="w-3 h-3" />
@@ -3016,14 +3016,14 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                     <button
                       type="button"
                       onClick={() => setIsBarcodeModalOpen(true)}
-                      className="text-accent-text text-xs font-semibold flex items-center gap-1 hover:brightness-110 font-mono"
+                      className="text-accent-text text-xs font-semibold flex items-center gap-1 hover:underline font-mono"
                     >
                       <BarcodeIcon className="w-3.5 h-3.5" /> Scan Barcode
                     </button>
                     <button
                       type="button"
                       onClick={handleAddFood}
-                      className="text-accent-text text-xs font-semibold flex items-center gap-1 hover:brightness-110"
+                      className="text-accent-text text-xs font-semibold flex items-center gap-1 hover:underline"
                     >
                       <Plus className="w-3.5 h-3.5" /> {t('meals.addFood')}
                     </button>
@@ -3161,7 +3161,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                           e.stopPropagation();
                                           handleDeleteCustomSuggestion(i, sugg);
                                         }}
-                                        className="px-2 py-2 text-text-muted hover:text-danger cursor-pointer"
+                                        className="px-2 py-2 text-text-muted hover:text-danger min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
                                       </button>
@@ -3314,7 +3314,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                   <button
                                     type="button"
                                     onClick={() => handleSaveMyVersion(i)}
-                                    className="text-xs font-semibold text-accent-text hover:underline cursor-pointer"
+                                    className="text-xs font-semibold text-accent-text hover:underline min-h-[44px] inline-flex items-center cursor-pointer"
                                   >
                                     {food.customFoodId ? t('meals.updateMyVersion') : t('meals.saveAsMyVersion')}
                                   </button>
@@ -3334,7 +3334,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                                         key={level.id}
                                         type="button"
                                         onClick={() => handleOilChange(i, level.id)}
-                                        className={`px-2 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                                        className={`px-2 py-1 rounded-md text-xs font-semibold transition-all min-h-[44px] cursor-pointer ${
                                           (food.oilLevel || 'none') === level.id
                                             ? 'bg-accent text-accent-on'
                                             : 'bg-bg-elevated text-text-muted border border-border/60 hover:text-text-primary'
@@ -3477,7 +3477,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   <button
                     type="button"
                     onClick={handleAutoCalculateGoals}
-                    className="px-2.5 py-1 rounded bg-bg-elevated border border-border text-xs font-mono text-accent-text hover:border-accent/60 transition-colors font-bold cursor-pointer"
+                    className="px-2.5 py-1 rounded bg-bg-elevated border border-border text-xs font-mono text-accent-text hover:border-accent/60 transition-colors font-bold min-h-[44px] cursor-pointer"
                   >
                     {t('meals.apply')}
                   </button>
@@ -3507,7 +3507,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   <button
                     type="button"
                     onClick={() => setShowGoalWhy((v) => !v)}
-                    className="ml-auto text-xs font-bold text-accent-text hover:underline cursor-pointer"
+                    className="ml-auto text-xs font-bold text-accent-text hover:underline min-h-[44px] inline-flex items-center cursor-pointer"
                     aria-expanded={showGoalWhy}
                   >
                     {t('goals.whyTitle')}
@@ -3625,11 +3625,11 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                       <span className="text-text-muted">{t('meals.macroSum')} </span>
                       <span className="font-bold text-text-primary">{macroSum} kcal</span>
                       {Math.abs(delta) > 5 ? (
-                        <span className={`ml-1.5 text-xs font-semibold ${delta > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-sky-400'}`}>
+                        <span className={`ml-1.5 text-xs font-semibold ${delta > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-sky-800 dark:text-sky-400'}`}>
                           ({delta > 0 ? `+${delta}` : `${delta}`} kcal)
                         </span>
                       ) : (
-                        <span className="ml-1.5 text-xs font-semibold text-emerald-400">{t('meals.balanced')}</span>
+                        <span className="ml-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-400">{t('meals.balanced')}</span>
                       )}
                     </div>
                     {Math.abs(delta) > 5 && calVal > 0 && (
@@ -3675,7 +3675,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   <button
                     type="button"
                     onClick={() => { setAutoRecalculateGoals(false); setGoalRecalcPromptSeen(); setShowRecalcPrompt(false); setIsGoalsModalOpen(false); }}
-                    className="py-2 px-3 text-xs font-mono rounded-lg border border-border text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+                    className="py-2 px-3 text-xs font-mono rounded-lg border border-border text-text-secondary hover:text-text-primary transition-colors min-h-[44px] cursor-pointer"
                   >
                     {t('goals.turnOff')}
                   </button>
@@ -3697,7 +3697,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                   <button
                     type="button"
                     onClick={handleResetRecommendedGoals}
-                    className="py-2 px-3 text-xs font-mono rounded-lg border border-border text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+                    className="py-2 px-3 text-xs font-mono rounded-lg border border-border text-text-secondary hover:text-text-primary transition-colors min-h-[44px] cursor-pointer"
                   >
                     {t('goals.resetRecommended')}
                   </button>
@@ -3991,7 +3991,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                     placeholder="e.g. 30"
                     value={pinnedProtein}
                     onChange={(e) => setPinnedProtein(e.target.value)}
-                    className="w-full bg-bg-elevated border border-border rounded-lg p-2 text-emerald-600 font-bold text-sm focus:border-accent outline-none"
+                    className="w-full bg-bg-elevated border border-border rounded-lg p-2 text-emerald-800 dark:text-emerald-400 font-bold text-sm focus:border-accent outline-none"
                   />
                 </div>
                 <div>
@@ -4102,7 +4102,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                 className="w-full p-3 rounded-xl bg-bg-secondary hover:bg-bg-secondary/80 border border-border flex items-center justify-between transition-colors text-left group cursor-pointer"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-lg bg-sky-500/15 text-sky-800 dark:text-sky-400 flex items-center justify-center shrink-0">
                     <Droplet className="w-4 h-4" />
                   </div>
                   <div>
@@ -4124,7 +4124,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
                 className="w-full p-3 rounded-xl bg-bg-secondary hover:bg-bg-secondary/80 border border-border flex items-center justify-between transition-colors text-left group cursor-pointer"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-lg bg-purple-500/15 text-purple-700 dark:text-purple-400 flex items-center justify-center shrink-0">
                     <Sparkles className="w-4 h-4" />
                   </div>
                   <div>

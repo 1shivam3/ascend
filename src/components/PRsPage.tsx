@@ -90,8 +90,8 @@ const CATEGORY_PILL: Record<string, { label: string; color: string }> = {
   'Barbell Compounds': { label: 'BB',      color: 'bg-accent/20 text-accent' },
   'Dumbbell':          { label: 'DB',      color: 'bg-info/20 text-info' },
   'Bodyweight':        { label: 'BW',      color: 'bg-warning/20 text-warning' },
-  'Cable':             { label: 'Cable',   color: 'bg-sky-500/20 text-sky-400' },
-  'Machine':           { label: 'Machine', color: 'bg-emerald-500/20 text-emerald-400' },
+  'Cable':             { label: 'Cable',   color: 'bg-sky-500/20 text-sky-800 dark:text-sky-400' },
+  'Machine':           { label: 'Machine', color: 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400' },
   'Cable & Machine':   { label: 'CM',      color: 'bg-text-muted/20 text-text-secondary' },
 };
 
@@ -341,7 +341,7 @@ function LevelProgressionModal({
           </div>
           {/* Honest flag: this level is estimated from a proxy standard. */}
           {levelInfo.isStandardUnavailable && levelInfo.standardNote && (
-            <p className="text-xs text-amber-400 leading-relaxed bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+            <p className="text-xs text-amber-800 dark:text-amber-400 leading-relaxed bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
               {t('prs.estimatedLevel', { note: levelInfo.standardNote })}
             </p>
           )}
@@ -513,7 +513,7 @@ function LiftCard({
               </strong>
             </span>
             {isBaselineLift && (
-              <span className="text-2xs font-semibold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 font-sans">
+              <span className="text-2xs font-semibold text-amber-800 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 font-sans">
                 {t('prs.baseline')}
               </span>
             )}
@@ -657,7 +657,7 @@ function LiftCard({
                         </span>
                       )}
                       {!!p.isBaseline && (
-                        <span className="text-2xs font-sans font-semibold text-amber-500 bg-amber-500/10 px-1 py-0.2 rounded border border-amber-500/20">
+                        <span className="text-2xs font-sans font-semibold text-amber-800 dark:text-amber-400 bg-amber-500/10 px-1 py-0.2 rounded border border-amber-500/20">
                           {t('prs.baseline')}
                         </span>
                       )}
@@ -1261,7 +1261,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
               {/* SIM-P2-11: totals are estimates, and a partial total
                   must say so instead of posing as a Big 3 total. */}
               {!bigThreeStats.isComplete && (
-                <p className="text-xs text-amber-400 mt-1">
+                <p className="text-xs text-amber-800 dark:text-amber-400 mt-1">
                   {t('prs.partialTotal', { missing: bigThreeStats.missingLifts.join(', ') })}
                 </p>
               )}
@@ -1343,7 +1343,7 @@ export default function PRsPage({ onNavigate }: PRsPageProps = {}) {
                 onClick={() => setPrTypeFilter(tab.id as any)}
                 className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center flex items-center justify-center gap-1.5 ${
                   prTypeFilter === tab.id
-                    ? 'bg-accent text-bg-primary font-black shadow-xs'
+                    ? 'bg-accent text-accent-on font-black shadow-xs'
                     : 'text-text-muted hover:text-text-primary'
                 }`}
               >

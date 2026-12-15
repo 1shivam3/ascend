@@ -25,6 +25,14 @@ export interface AccentVariant {
   dim: string;
   text: string;
   on: string;
+  /** P2-U3 (Batch 13c): label colour on the DIM (hover/active) fill.
+   *  `on` is engineered against `accent` only — on `dim` it failed
+   *  AA for 5 preset/theme combos (vermilion light 3.95, vermilion
+   *  dark 3.33, cobalt dark 3.42, plum dark 3.85, rose dark 4.26).
+   *  Hover/active CTAs pair bg-accent-dim with text-accent-on-dim;
+   *  every value here is >=4.5:1 against its dim (pinned in
+   *  tests/batch13c-perf-ux.test.ts). */
+  onDim: string;
   subtle: string;
   glow: string;
 }
@@ -46,38 +54,38 @@ export const ACCENT_PRESETS: AccentPreset[] = [
   {
     id: 'vermilion',
     name: 'ASCEND Vermilion',
-    light: { accent: '#E44427', dim: '#C7351B', text: '#C7351B', on: '#000000', subtle: '#FDF1EE', glow: 'rgba(228,68,39,0.16)' },
-    dark: { accent: '#EB4E30', dim: '#C7351B', text: '#FF7D66', on: '#171916', subtle: 'rgba(228,68,39,0.15)', glow: 'rgba(235,78,48,0.28)' },
+    light: { accent: '#E44427', dim: '#C7351B', text: '#C7351B', on: '#000000', onDim: '#FFFFFF', subtle: '#FDF1EE', glow: 'rgba(228,68,39,0.16)' },
+    dark: { accent: '#EB4E30', dim: '#C7351B', text: '#FF7D66', on: '#171916', onDim: '#FFFFFF', subtle: 'rgba(228,68,39,0.15)', glow: 'rgba(235,78,48,0.28)' },
   },
   {
     id: 'cobalt',
     name: 'Cobalt',
-    light: { accent: '#2563EB', dim: '#1D4ED8', text: '#1D4ED8', on: '#FFFFFF', subtle: '#EFF4FF', glow: 'rgba(37,99,235,0.16)' },
-    dark: { accent: '#3B82F6', dim: '#2563EB', text: '#93C5FD', on: '#171916', subtle: 'rgba(59,130,246,0.15)', glow: 'rgba(59,130,246,0.28)' },
+    light: { accent: '#2563EB', dim: '#1D4ED8', text: '#1D4ED8', on: '#FFFFFF', onDim: '#FFFFFF', subtle: '#EFF4FF', glow: 'rgba(37,99,235,0.16)' },
+    dark: { accent: '#3B82F6', dim: '#2563EB', text: '#93C5FD', on: '#171916', onDim: '#FFFFFF', subtle: 'rgba(59,130,246,0.15)', glow: 'rgba(59,130,246,0.28)' },
   },
   {
     id: 'forest',
     name: 'Forest',
-    light: { accent: '#15803D', dim: '#166534', text: '#166534', on: '#FFFFFF', subtle: '#F0FDF4', glow: 'rgba(21,128,61,0.16)' },
-    dark: { accent: '#4ADE80', dim: '#22C55E', text: '#86EFAC', on: '#052E16', subtle: 'rgba(74,222,128,0.15)', glow: 'rgba(74,222,128,0.28)' },
+    light: { accent: '#15803D', dim: '#166534', text: '#166534', on: '#FFFFFF', onDim: '#FFFFFF', subtle: '#F0FDF4', glow: 'rgba(21,128,61,0.16)' },
+    dark: { accent: '#4ADE80', dim: '#22C55E', text: '#86EFAC', on: '#052E16', onDim: '#052E16', subtle: 'rgba(74,222,128,0.15)', glow: 'rgba(74,222,128,0.28)' },
   },
   {
     id: 'plum',
     name: 'Plum',
-    light: { accent: '#9333EA', dim: '#7E22CE', text: '#7E22CE', on: '#FFFFFF', subtle: '#FAF5FF', glow: 'rgba(147,51,234,0.16)' },
-    dark: { accent: '#C084FC', dim: '#A855F7', text: '#D8B4FE', on: '#2E1065', subtle: 'rgba(192,132,252,0.15)', glow: 'rgba(192,132,252,0.28)' },
+    light: { accent: '#9333EA', dim: '#7E22CE', text: '#7E22CE', on: '#FFFFFF', onDim: '#FFFFFF', subtle: '#FAF5FF', glow: 'rgba(147,51,234,0.16)' },
+    dark: { accent: '#C084FC', dim: '#A855F7', text: '#D8B4FE', on: '#2E1065', onDim: '#000000', subtle: 'rgba(192,132,252,0.15)', glow: 'rgba(192,132,252,0.28)' },
   },
   {
     id: 'teal',
     name: 'Teal',
-    light: { accent: '#0F766E', dim: '#115E59', text: '#115E59', on: '#FFFFFF', subtle: '#F0FDFA', glow: 'rgba(15,118,110,0.16)' },
-    dark: { accent: '#2DD4BF', dim: '#14B8A6', text: '#5EEAD4', on: '#042F2E', subtle: 'rgba(45,212,191,0.15)', glow: 'rgba(45,212,191,0.28)' },
+    light: { accent: '#0F766E', dim: '#115E59', text: '#115E59', on: '#FFFFFF', onDim: '#FFFFFF', subtle: '#F0FDFA', glow: 'rgba(15,118,110,0.16)' },
+    dark: { accent: '#2DD4BF', dim: '#14B8A6', text: '#5EEAD4', on: '#042F2E', onDim: '#042F2E', subtle: 'rgba(45,212,191,0.15)', glow: 'rgba(45,212,191,0.28)' },
   },
   {
     id: 'rose',
     name: 'Rose',
-    light: { accent: '#E11D48', dim: '#BE123C', text: '#BE123C', on: '#FFFFFF', subtle: '#FFF1F2', glow: 'rgba(225,29,72,0.16)' },
-    dark: { accent: '#FB7185', dim: '#F43F5E', text: '#FDA4AF', on: '#4C0519', subtle: 'rgba(251,113,133,0.15)', glow: 'rgba(251,113,133,0.28)' },
+    light: { accent: '#E11D48', dim: '#BE123C', text: '#BE123C', on: '#FFFFFF', onDim: '#FFFFFF', subtle: '#FFF1F2', glow: 'rgba(225,29,72,0.16)' },
+    dark: { accent: '#FB7185', dim: '#F43F5E', text: '#FDA4AF', on: '#4C0519', onDim: '#000000', subtle: 'rgba(251,113,133,0.15)', glow: 'rgba(251,113,133,0.28)' },
   },
 ];
 
@@ -270,6 +278,16 @@ export function deriveCustomAccent(
   const dim = accentHsl
     ? hslToHex(accentHsl.h, accentHsl.s, Math.max(0, accentHsl.l - 0.07))
     : accent;
+  // P2-U3: onDim — same ladder as `on`, measured against `dim`.
+  // White-or-pure-black always has a >=4.5 winner (white passes at
+  // luminance <=0.183, black at >=0.175 — the ranges overlap), so
+  // custom accents get an AA hover/active label for any hex.
+  const onDim =
+    (contrastRatio('#FFFFFF', dim) ?? 0) >= 4.5
+      ? '#FFFFFF'
+      : (contrastRatio('#171916', dim) ?? 0) >= 4.5
+        ? '#171916'
+        : '#000000';
   const rgb = hexToRgb(accent);
   const subtle =
     rgb && mode === 'light'
@@ -303,7 +321,7 @@ export function deriveCustomAccent(
     }
   }
 
-  const variant: AccentVariant = { accent, dim, text: chipText, on, subtle, glow };
+  const variant: AccentVariant = { accent, dim, text: chipText, on, onDim, subtle, glow };
   const correctedNote =
     accent.toUpperCase() !== hex.toUpperCase() || chipText.toUpperCase() !== hex.toUpperCase()
       ? `Adjusted for readability — text uses ${chipText}, not ${hex}.`
@@ -389,6 +407,7 @@ export function accentVariantToCssVars(v: AccentVariant): Record<string, string>
     '--accent-hex': v.accent,
     '--accent-text': v.text,
     '--accent-on': v.on,
+    '--accent-on-dim': v.onDim,
     '--accent-subtle': v.subtle,
   };
 }

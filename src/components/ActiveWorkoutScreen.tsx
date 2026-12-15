@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { useStore, shouldAutosaveDraft, draftExercisesHaveMeaningfulContent } from '@/lib/store';
 import { useShallow } from 'zustand/react/shallow';
-import { useRestTimer } from '@/lib/use-rest-timer';
+import { useRestTimer, useRestTimerSnapshot, type RestTimer } from '@/lib/use-rest-timer';
 import { computeSessionBest, gateSessionOutcome, outcomeNote } from '@/lib/pr-reevaluation';
 import { getDemoForExercise } from '@/lib/exercise-media';
 import FormCuesSheet from '@/components/FormCuesSheet';
@@ -267,6 +267,222 @@ function ElapsedTimer({ sessionStartTime }: { sessionStartTime: number }) {
   const mins = Math.floor(elapsedSeconds / 60);
   const secs = elapsedSeconds % 60;
   return <span>{`${mins}:${secs.toString().padStart(2, '0')}`}</span>;
+}
+
+/**
+ * P2-P2 leaf (Batch 13c): the floating rest pill + popover. This
+ * component — not the screen root — subscribes to the rest timer,
+ * so the 1 s tick re-renders only this pill (PERF-6 ElapsedTimer
+ * pattern). Commands go through the stable timer controls.
+ */
+function RestTimerPill({
+  timer,
+  defaultRestDuration,
+  isRestPopoverOpen,
+  setIsRestPopoverOpen,
+  hasCompletedSetSummary,
+  bottomClass,
+}: {
+  timer: RestTimer;
+  defaultRestDuration: number;
+  isRestPopoverOpen: boolean;
+  setIsRestPopoverOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  hasCompletedSetSummary: boolean;
+  bottomClass: string;
+}) {
+  const { t } = useTranslation();
+  const snapshot = useRestTimerSnapshot(timer);
+  const restSecondsLeft = snapshot.secondsLeft;
+  const isRestRunning = snapshot.status === 'running';
+  const isRestFinished = snapshot.status === 'finished';
+  const formatTime = (totalSec: number) => {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+  return (
+    <>
+      {/* ── Single Small Floating Rest Timer Button ───────────────────────── */}
+      {/* Open-items J2.1: render only while a rest timer is genuinely
+          active (running, paused with time left, or just finished) —
+          before the first completed set this pill showed a "1:30"
+          countdown the user never started. */}
+      {(isRestRunning || isRestFinished || restSecondsLeft > 0) && (
+      <div className={`fixed right-4 z-40 flex flex-col items-end gap-1.5 select-none pointer-events-auto ${bottomClass}`}>
+        {/* A11Y-06 (final certification): screen-reader rest-end
+            announcement. The countdown readouts carry role="timer"
+            (implicit aria-live="off", so no per-second spam); this
+            polite region speaks exactly once, when rest completes —
+            the chime/notification alone carried that signal before. */}
+        <span aria-live="polite" className="sr-only">
+          {isRestFinished ? `${t('workout.restTimer')}: ${t('workout.ready')}` : ''}
+        </span>
+        {isRestPopoverOpen && (
+          <div className="bg-bg-card/95 backdrop-blur-md border border-border shadow-2xl rounded-2xl p-2 flex items-center gap-1.5 animate-scale-in">
+            {/* Micro-fix L4 (round 2): the popover carries the countdown
+                itself, so hiding the pill while it is open loses nothing. */}
+            <span role="timer" className="px-1 font-mono text-xs font-bold text-text-primary tabular-nums">
+              {isRestFinished
+                ? t('workout.ready')
+                : formatTime(restSecondsLeft > 0 ? restSecondsLeft : defaultRestDuration)}
+            </span>
+            <button
+              type="button"
+              onClick={() => timer.adjust(-30)}
+              className="px-2 py-2 min-h-[44px] rounded-lg bg-bg-secondary text-text-muted hover:text-text-primary text-xs font-mono font-bold active:scale-95 transition-all cursor-pointer"
+              title={t('active.subtract30')}
+            >
+              -30s
+            </button>
+            <button
+              type="button"
+              onClick={() => timer.adjust(30)}
+              className="px-2 py-2 min-h-[44px] rounded-lg bg-bg-secondary text-accent-text hover:bg-accent/15 text-xs font-mono font-bold active:scale-95 transition-all cursor-pointer"
+              title={t('active.add30')}
+            >
+              +30s
+            </button>
+            <button
+              type="button"
+              onClick={() => timer.togglePause()}
+              className="px-2 py-2 min-h-[44px] rounded-lg bg-bg-secondary text-text-secondary hover:text-text-primary text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+            >
+              {isRestRunning ? t('workout.pause') : t('workout.resume')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                timer.skip();
+                setIsRestPopoverOpen(false);
+              }}
+              className="px-2.5 py-2 min-h-[44px] rounded-lg bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all cursor-pointer"
+            >
+              {t('workout.skip')}
+            </button>
+            {/* Micro-fix L4 (round 2): collapse-only close. The pill hides
+                while the popover is open, so without this the only
+                non-destructive close on mobile would be Escape (which
+                has no mobile equivalent); Skip kills the timer. */}
+            <button
+              type="button"
+              onClick={() => setIsRestPopoverOpen(false)}
+              aria-label={t('common.close')}
+              className="px-2 py-2 min-h-[44px] rounded-lg bg-bg-secondary text-text-muted hover:text-text-primary text-xs font-bold active:scale-95 transition-all cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Micro-fix L4 (round 2): one timer UI at a time — while the Set
+            Complete overlay is open it IS the timer, so the pill hides and
+            the two never count side by side. After Next Set the pill
+            returns, showing the still-running timer (rest deliberately
+            spans into next-set setup; that is one timer, not a second
+            one). Same rule for the popover: while it is open IT is the
+            timer (it now carries the countdown readout), so the pill
+            hides until it closes. */}
+        {!hasCompletedSetSummary && !isRestPopoverOpen && (
+        <button
+          type="button"
+          onClick={() => {
+            if (isRestFinished) {
+              timer.skip();
+            } else if (!isRestRunning && restSecondsLeft === 0) {
+              timer.start();
+            } else {
+              setIsRestPopoverOpen((prev) => !prev);
+            }
+          }}
+          className={`flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-full shadow-xl backdrop-blur-md font-mono text-xs font-bold transition-all active:scale-95 cursor-pointer border ${
+            isRestFinished
+              ? 'bg-emerald-500/20 border-emerald-500 text-emerald-800 dark:text-emerald-400'
+              : isRestRunning
+              ? 'bg-bg-card/95 border-accent text-accent-text shadow-accent/20'
+              : 'bg-bg-card/90 border-border text-text-secondary hover:text-text-primary hover:border-accent/40'
+          }`}
+          title={isRestRunning ? t('workout.timerControls') : t('workout.restTimer')}
+        >
+          <Timer className={`w-3.5 h-3.5 ${isRestRunning ? 'text-accent' : 'text-text-muted'}`} />
+          {/* Live-fix L4: idle shows the preset that WILL start
+              (defaultRestDuration, per current lift/reps) — not the stale
+              goal rest total — so pill and overlay always agree. */}
+          <span role="timer">
+            {isRestFinished
+              ? t('workout.ready')
+              : formatTime(restSecondsLeft > 0 ? restSecondsLeft : defaultRestDuration)}
+          </span>
+        </button>
+        )}
+      </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * P2-P2 leaf (Batch 13c): Set Complete overlay countdown +
+ * controls — subscribes to the rest timer so the overlay's big
+ * readout ticks without re-rendering the workout screen root.
+ */
+function RestTimerCountdown({
+  timer,
+  defaultRestDuration,
+}: {
+  timer: RestTimer;
+  defaultRestDuration: number;
+}) {
+  const { t } = useTranslation();
+  const snapshot = useRestTimerSnapshot(timer);
+  const restSecondsLeft = snapshot.secondsLeft;
+  const isRestRunning = snapshot.status === 'running';
+  const isRestFinished = snapshot.status === 'finished';
+  const formatTime = (totalSec: number) => {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+  return (
+    <>
+        {/* Live Rest Timer Countdown */}
+        <div className="pt-6 pb-2 space-y-2 w-full max-w-xs">
+          <span className="text-2xs font-bold uppercase tracking-wider text-[#A5A096] font-mono block">
+            {t('workout.restTimer')}
+          </span>
+          <div role="timer" aria-label={t('workout.restTimer')} className="text-5xl sm:text-6xl font-black font-mono text-[#F3F0E7] tabular-nums tracking-tight">
+            {isRestFinished
+              ? t('workout.ready')
+              : formatTime(restSecondsLeft > 0 ? restSecondsLeft : defaultRestDuration)}
+          </div>
+
+          {/* Timer Controls */}
+          <div className="flex items-center justify-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => timer.adjust(-30)}
+              className="px-3 py-1.5 min-h-[44px] rounded-lg bg-[#212420] border border-[#2C302B] text-xs font-mono text-[#A5A096] hover:text-[#F3F0E7] transition-colors cursor-pointer"
+            >
+              -30s
+            </button>
+            <button
+              type="button"
+              onClick={() => timer.togglePause()}
+              className="px-4 py-1.5 min-h-[44px] rounded-lg bg-[#212420] border border-[#2C302B] text-xs font-bold text-[#F3F0E7] flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              {isRestRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              <span>{isRestRunning ? t('workout.pause') : t('workout.resume')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => timer.adjust(30)}
+              className="px-3 py-1.5 min-h-[44px] rounded-lg bg-[#212420] border border-[#2C302B] text-xs font-mono text-[#A5A096] hover:text-[#F3F0E7] transition-colors cursor-pointer"
+            >
+              +30s
+            </button>
+          </div>
+        </div>
+    </>
+  );
 }
 
 export default function ActiveWorkoutScreen({
@@ -946,15 +1162,11 @@ export default function ActiveWorkoutScreen({
     cancelAlert: cancelRestAlert,
     unlockAudio: unlockRestAudio,
   });
-  const restSecondsLeft = restTimer.secondsLeft;
-  const isRestRunning = restTimer.status === 'running';
-  const isRestFinished = restTimer.status === 'finished';
+  // P2-P2: no tick-derived locals at the root — reading
+  // secondsLeft/status here is what re-rendered the whole screen
+  // every second. Leaves subscribe via useRestTimerSnapshot;
+  // imperative readers use restTimer.getSnapshot().
   const startTimer = restTimer.start;
-  // Wrapped: the hook's togglePause takes an optional start value,
-  // which must never receive a click event from direct onClick use.
-  const togglePauseTimer = () => restTimer.togglePause();
-  const adjustTimer = restTimer.adjust;
-  const skipTimer = restTimer.skip;
 
   // Rest-timer sound fix: leaving the workout (finish/discard/unmount)
   // must never leave a rest alert pending behind it.
@@ -971,7 +1183,7 @@ export default function ActiveWorkoutScreen({
   // behaves identically.
   const dismissSetComplete = useCallback(() => {
     setCompletedSetSummary(null);
-    if (restTimer.status === 'running') restTimer.pause();
+    if (restTimer.getSnapshot().status === 'running') restTimer.pause();
   }, [restTimer]);
 
   // Micro-fix L4 (round 2): the live path is the pill + popover, NOT the
@@ -982,7 +1194,7 @@ export default function ActiveWorkoutScreen({
   // popover via its X button does NOT pause — Escape is the pause path.
   const dismissRestPopover = useCallback(() => {
     setIsRestPopoverOpen(false);
-    if (restTimer.status === 'running') restTimer.pause();
+    if (restTimer.getSnapshot().status === 'running') restTimer.pause();
   }, [restTimer]);
 
   useEffect(() => {
@@ -2211,7 +2423,7 @@ export default function ActiveWorkoutScreen({
             className={
               allSetsDone
                 ? 'px-2.5 py-1.5 min-h-[44px] rounded-lg bg-emerald-500 hover:bg-emerald-600 border border-transparent text-black font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-md shadow-emerald-500/20'
-                : 'px-2.5 py-1.5 min-h-[44px] rounded-lg bg-bg-secondary hover:bg-emerald-500/15 border border-border/80 hover:border-emerald-500/40 text-text-secondary hover:text-emerald-400 font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer'
+                : 'px-2.5 py-1.5 min-h-[44px] rounded-lg bg-bg-secondary hover:bg-emerald-500/15 border border-border/80 hover:border-emerald-500/40 text-text-secondary hover:text-emerald-800 dark:hover:text-emerald-400 font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer'
             }
             title={t('workout.finishWorkout')}
             aria-label={t('workout.finishWorkout')}
@@ -2246,7 +2458,7 @@ export default function ActiveWorkoutScreen({
                 <button
                   type="button"
                   onClick={handlePauseWorkout}
-                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 min-h-[44px] cursor-pointer"
                 >
                   <Pause className="w-3.5 h-3.5 text-text-muted" />
                   <span>{t('workout.pauseSaveDraft')}</span>
@@ -2254,7 +2466,7 @@ export default function ActiveWorkoutScreen({
                 <button
                   type="button"
                   onClick={() => setIsFinishModalOpen(true)}
-                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-emerald-400 hover:bg-emerald-500/10 transition-colors flex items-center gap-2 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-emerald-800 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors flex items-center gap-2 min-h-[44px] cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                   <span>{t('workout.finishWorkout')}</span>
@@ -2266,7 +2478,7 @@ export default function ActiveWorkoutScreen({
                     const firstW = parseFloat(String(currentExercise.sets[activeSetIdx]?.weight || currentExercise.sets[0]?.weight)) || 60;
                     openPlateCalculatorForWeight(firstW);
                   }}
-                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 min-h-[44px] cursor-pointer"
                 >
                   <Dumbbell className="w-3.5 h-3.5 text-accent" />
                   <span>{t('workout.plateHelper')}</span>
@@ -2279,7 +2491,7 @@ export default function ActiveWorkoutScreen({
                     setIsMoreMenuOpen(false);
                     setShowFormCoach(true);
                   }}
-                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 min-h-[44px] cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5 text-accent" />
                   <span>{t('tools.formCoachTitle')}</span>
@@ -2290,7 +2502,7 @@ export default function ActiveWorkoutScreen({
                   <button
                     type="button"
                     onClick={() => setShowFormCues((prev) => !prev)}
-                    className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 cursor-pointer"
+                    className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 min-h-[44px] cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-accent" />
                     <span>{t('workout.formCuesHeading')}</span>
@@ -2300,7 +2512,7 @@ export default function ActiveWorkoutScreen({
                   <button
                     type="button"
                     onClick={() => setShowWhyTarget((prev) => !prev)}
-                    className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 cursor-pointer"
+                    className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 min-h-[44px] cursor-pointer"
                   >
                     <Bot className="w-3.5 h-3.5 text-accent" />
                     <span>{t('workout.whyTargetWeight')}</span>
@@ -2309,15 +2521,15 @@ export default function ActiveWorkoutScreen({
                 <button
                   type="button"
                   onClick={() => setIsWarmupModalOpen(true)}
-                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 min-h-[44px] cursor-pointer"
                 >
-                  <Flame className="w-3.5 h-3.5 text-amber-500" />
+                  <Flame className="w-3.5 h-3.5 text-amber-800 dark:text-amber-400" />
                   <span>{t('workout.warmupSets')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsAdaptModalOpen(true)}
-                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-accent/15 hover:text-accent-text transition-colors flex items-center gap-2 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-accent/15 hover:text-accent-text transition-colors flex items-center gap-2 min-h-[44px] cursor-pointer"
                 >
                   <Zap className="w-3.5 h-3.5 text-accent" />
                   <span>{t('workout.changeRoutine')}</span>
@@ -2325,7 +2537,7 @@ export default function ActiveWorkoutScreen({
                 <button
                   type="button"
                   onClick={() => setIsVoiceModalOpen(true)}
-                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 min-h-[44px] cursor-pointer"
                 >
                   <Mic className="w-3.5 h-3.5 text-text-muted" />
                   <span>{t('workout.voiceDictation')}</span>
@@ -2333,7 +2545,7 @@ export default function ActiveWorkoutScreen({
                 <button
                   type="button"
                   onClick={() => setIsAddExerciseModalOpen(true)}
-                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 border-t border-border/40 pt-1.5 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 border-t border-border/40 pt-1.5 min-h-[44px] cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5 text-text-muted" />
                   <span>{t('workout.addExercise')}</span>
@@ -2341,7 +2553,7 @@ export default function ActiveWorkoutScreen({
                 <button
                   type="button"
                   onClick={() => setIsSwapModalOpen(true)}
-                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 min-h-[44px] cursor-pointer"
                 >
                   <ArrowRightLeft className="w-3.5 h-3.5 text-accent" />
                   <span>{t('workout.swapExercise')}</span>
@@ -2353,7 +2565,7 @@ export default function ActiveWorkoutScreen({
                   type="button"
                   onClick={() => setGymPacked((v) => !v)}
                   aria-pressed={gymPacked}
-                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-text-primary hover:bg-bg-secondary transition-colors flex items-center gap-2 min-h-[44px] cursor-pointer"
                 >
                   <ArrowRightLeft className="w-3.5 h-3.5 text-text-muted" />
                   <span>{t('workout.swapBusyEquipment')}</span>
@@ -2575,7 +2787,7 @@ export default function ActiveWorkoutScreen({
                                   {item.equipment}
                                 </span>
                                 {item.isBodyweight && (
-                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 border border-emerald-500/20 font-medium">
                                     {t('workout.bodyweight')}
                                   </span>
                                 )}
@@ -2671,7 +2883,7 @@ export default function ActiveWorkoutScreen({
               <button
                 type="button"
                 onClick={() => handleRemoveExercise(activeExerciseIdx)}
-                className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-colors shrink-0"
+                className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-text-muted hover:text-red-800 dark:hover:text-red-300 hover:bg-red-500/10 transition-colors shrink-0"
                 aria-label={t('workout.removeExercise')}
                 title={t('workout.removeExercise')}
               >
@@ -2761,11 +2973,11 @@ export default function ActiveWorkoutScreen({
                       idx === activeSetIdx && !showEffortPrompt
                         ? 'bg-accent text-accent-on font-black shadow-xs'
                         : isActiveSetCompleted(s)
-                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                        ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400 border border-emerald-500/30'
                         : s.status === 'skipped'
-                        ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                        ? 'bg-amber-500/20 text-amber-800 dark:text-amber-400 border border-amber-500/40'
                         : s.isWarmup
-                        ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                        ? 'bg-amber-500/20 text-amber-800 dark:text-amber-400 border border-amber-500/40'
                         : 'bg-bg-secondary text-text-muted border border-border/60 hover:text-text-primary'
                     }`}
                     title={isActiveSetCompleted(s) ? t('workout.loggedSetTitle', { n: idx + 1 }) : s.status === 'skipped' ? t('workout.skippedSet', { n: idx + 1 }) : s.isWarmup ? t('workout.warmupSet', { n: idx + 1 }) : t('workout.setN', { n: idx + 1 })}
@@ -2803,7 +3015,7 @@ export default function ActiveWorkoutScreen({
             {showEffortPrompt ? (
               /* Post-exercise effort prompt (Idea 5: Ask effort once per exercise) */
               <div className="card p-5 bg-gradient-to-br from-bg-card via-bg-card to-accent/10 border border-accent/40 text-center space-y-4 animate-fade-in shadow-md">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto text-xl font-bold">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-800 dark:text-emerald-400 flex items-center justify-center mx-auto text-xl font-bold">
                   <Check className="w-6 h-6 stroke-[3]" />
                 </div>
                 <div>
@@ -2821,11 +3033,11 @@ export default function ActiveWorkoutScreen({
                     onClick={() => handleLogExerciseEffort(7, 'easy')}
                     className={`p-3 rounded-xl border active:scale-95 transition-all text-center cursor-pointer ${
                       effortChosen === 'easy'
-                        ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400'
+                        ? 'bg-emerald-500/20 border-emerald-500 text-emerald-800 dark:text-emerald-400'
                         : 'bg-bg-secondary border-border/80 hover:border-emerald-500/60'
                     }`}
                   >
-                    <span className="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center mx-auto mb-1.5 font-mono font-bold text-xs">
+                    <span className="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 flex items-center justify-center mx-auto mb-1.5 font-mono font-bold text-xs">
                       @7
                     </span>
                     <span className="text-xs font-bold text-text-primary block">{t('workout.easy')}</span>
@@ -2898,7 +3110,7 @@ export default function ActiveWorkoutScreen({
                       cannot tell the values below are the saved record
                       (changes write through to the draft as they type). */}
                   {isActiveSetCompleted(currentExercise.sets[activeSetIdx]) && (
-                    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
+                    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-400">
                       <Edit2 className="w-3.5 h-3.5 shrink-0" />
                       <p className="text-xs font-semibold">
                         {t('workout.editingLoggedSet', { n: activeSetIdx + 1 })}
@@ -2954,7 +3166,7 @@ export default function ActiveWorkoutScreen({
                           </span>
                         )}
                         {isCurrentDumbbell && (
-                          <span className="text-xs font-mono font-medium text-amber-500/90 mt-0.5" title={t('active.weightPerDumbbell')}>
+                          <span className="text-xs font-mono font-medium text-amber-800/90 dark:text-amber-400/90 mt-0.5" title={t('active.weightPerDumbbell')}>
                             {t('workout.perDumbbell')}
                           </span>
                         )}
@@ -3105,11 +3317,11 @@ export default function ActiveWorkoutScreen({
                   {/* Set number */}
                   <div className="w-8 sm:w-12 shrink-0 flex items-center gap-1">
                     {set.status === 'skipped' ? (
-                      <span className="text-2xs font-mono font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30" title={t('workout.skippedSetTitle')}>
+                      <span className="text-2xs font-mono font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-400 border border-amber-500/30" title={t('workout.skippedSetTitle')}>
                         S{sIdx + 1}
                       </span>
                     ) : set.isWarmup ? (
-                      <span className="text-2xs font-mono font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30" title={t('workout.warmupRampTitle')}>
+                      <span className="text-2xs font-mono font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-400 border border-amber-500/30" title={t('workout.warmupRampTitle')}>
                         W{sIdx + 1}
                       </span>
                     ) : (
@@ -3150,7 +3362,7 @@ export default function ActiveWorkoutScreen({
                         <span className="text-2xs sm:text-2xs text-text-muted font-medium ml-0.5 shrink-0">{userUnit}</span>
                       </div>
                       {isCurrentDumbbell && (
-                        <span className="text-xs font-mono text-amber-500/90 mt-0.5 truncate max-w-[80px] sm:max-w-[100px] text-center" title={t('active.weightPerDumbbell')}>
+                        <span className="text-xs font-mono text-amber-800/90 dark:text-amber-400/90 mt-0.5 truncate max-w-[80px] sm:max-w-[100px] text-center" title={t('active.weightPerDumbbell')}>
                           / db
                         </span>
                       )}
@@ -3214,7 +3426,7 @@ export default function ActiveWorkoutScreen({
                       onClick={() => handleSkipSet(sIdx)}
                       className={`px-2.5 sm:px-3 py-2 min-h-[44px] rounded-lg text-xs sm:text-xs font-mono font-semibold transition-all border cursor-pointer ${
                         set.status === 'skipped'
-                          ? 'bg-amber-500/20 text-amber-400 border-amber-500/40'
+                          ? 'bg-amber-500/20 text-amber-800 dark:text-amber-400 border-amber-500/40'
                           : 'text-text-muted hover:text-text-primary border-transparent hover:border-border/60'
                       }`}
                       title={set.status === 'skipped' ? t('workout.setSkippedTitle') : t('workout.skipThisSet')}
@@ -3264,7 +3476,7 @@ export default function ActiveWorkoutScreen({
             {currentExercise.sets.length > 0 && currentExercise.sets.every(isActiveSetCompleted) && (
               <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-bg-card to-accent/15 border border-emerald-500/40 flex items-center justify-between gap-3 animate-fade-in my-3 shadow-md">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-800 dark:text-emerald-400 flex items-center justify-center shrink-0">
                     <Check className="w-4 h-4 stroke-[3]" />
                   </div>
                   <div>
@@ -3280,7 +3492,7 @@ export default function ActiveWorkoutScreen({
                   <button
                     type="button"
                     onClick={() => setActiveExerciseIdx((prev) => prev + 1)}
-                    className="px-3.5 py-2 rounded-xl bg-accent hover:bg-accent-dim text-accent-on text-xs font-bold flex items-center gap-1.5 shadow-sm active:scale-95 transition-all shrink-0"
+                    className="px-3.5 py-2 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-accent-on text-xs font-bold flex items-center gap-1.5 shadow-sm active:scale-95 transition-all shrink-0"
                   >
                     <span>{t('workout.nextWithName', { name: exercises[activeExerciseIdx + 1]?.name })}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -3332,7 +3544,7 @@ export default function ActiveWorkoutScreen({
               onClick={() => handleSkipSet(activeSetIdx)}
               className={`w-[35%] py-3.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all border cursor-pointer active:scale-95 ${
                 currentExercise.sets[activeSetIdx]?.status === 'skipped'
-                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-400 hover:bg-amber-500/25'
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-400 hover:bg-amber-500/25'
                   : 'bg-bg-secondary hover:bg-bg-tertiary border-border/80 text-text-secondary hover:text-text-primary'
               }`}
             >
@@ -3346,7 +3558,7 @@ export default function ActiveWorkoutScreen({
               className={`w-[65%] py-3.5 rounded-xl text-sm sm:text-base font-bold tracking-wide flex items-center justify-center gap-2 shadow-lg transition-all active:scale-[0.98] cursor-pointer ${
                 isActiveSetCompleted(currentExercise.sets[activeSetIdx])
                   ? 'bg-emerald-500 hover:bg-emerald-600 text-black shadow-emerald-500/25'
-                  : 'bg-accent hover:bg-accent-dim text-accent-on shadow-accent/25'
+                  : 'bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-accent-on shadow-accent/25'
               }`}
             >
               <Check className="w-5 h-5 stroke-[3]" />
@@ -3356,124 +3568,18 @@ export default function ActiveWorkoutScreen({
         </div>
       )}
 
-      {/* ── Single Small Floating Rest Timer Button ───────────────────────── */}
-      {/* Open-items J2.1: render only while a rest timer is genuinely
-          active (running, paused with time left, or just finished) —
-          before the first completed set this pill showed a "1:30"
-          countdown the user never started. */}
-      {(isRestRunning || isRestFinished || restSecondsLeft > 0) && (
-      <div className={`fixed right-4 z-40 flex flex-col items-end gap-1.5 select-none pointer-events-auto ${
-        workoutMode === 'beginner' && !showEffortPrompt
-          ? 'bottom-[calc(env(safe-area-inset-bottom,0px)+96px)]'
-          : 'bottom-5'
-      }`}>
-        {/* A11Y-06 (final certification): screen-reader rest-end
-            announcement. The countdown readouts carry role="timer"
-            (implicit aria-live="off", so no per-second spam); this
-            polite region speaks exactly once, when rest completes —
-            the chime/notification alone carried that signal before. */}
-        <span aria-live="polite" className="sr-only">
-          {isRestFinished ? `${t('workout.restTimer')}: ${t('workout.ready')}` : ''}
-        </span>
-        {isRestPopoverOpen && (
-          <div className="bg-bg-card/95 backdrop-blur-md border border-border shadow-2xl rounded-2xl p-2 flex items-center gap-1.5 animate-scale-in">
-            {/* Micro-fix L4 (round 2): the popover carries the countdown
-                itself, so hiding the pill while it is open loses nothing. */}
-            <span role="timer" className="px-1 font-mono text-xs font-bold text-text-primary tabular-nums">
-              {isRestFinished
-                ? t('workout.ready')
-                : formatTime(restSecondsLeft > 0 ? restSecondsLeft : defaultRestDuration)}
-            </span>
-            <button
-              type="button"
-              onClick={() => adjustTimer(-30)}
-              className="px-2 py-2 min-h-[44px] rounded-lg bg-bg-secondary text-text-muted hover:text-text-primary text-xs font-mono font-bold active:scale-95 transition-all cursor-pointer"
-              title={t('active.subtract30')}
-            >
-              -30s
-            </button>
-            <button
-              type="button"
-              onClick={() => adjustTimer(30)}
-              className="px-2 py-2 min-h-[44px] rounded-lg bg-bg-secondary text-accent-text hover:bg-accent/15 text-xs font-mono font-bold active:scale-95 transition-all cursor-pointer"
-              title={t('active.add30')}
-            >
-              +30s
-            </button>
-            <button
-              type="button"
-              onClick={togglePauseTimer}
-              className="px-2 py-2 min-h-[44px] rounded-lg bg-bg-secondary text-text-secondary hover:text-text-primary text-xs font-semibold active:scale-95 transition-all cursor-pointer"
-            >
-              {isRestRunning ? t('workout.pause') : t('workout.resume')}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                skipTimer();
-                setIsRestPopoverOpen(false);
-              }}
-              className="px-2.5 py-2 min-h-[44px] rounded-lg bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all cursor-pointer"
-            >
-              {t('workout.skip')}
-            </button>
-            {/* Micro-fix L4 (round 2): collapse-only close. The pill hides
-                while the popover is open, so without this the only
-                non-destructive close on mobile would be Escape (which
-                has no mobile equivalent); Skip kills the timer. */}
-            <button
-              type="button"
-              onClick={() => setIsRestPopoverOpen(false)}
-              aria-label={t('common.close')}
-              className="px-2 py-2 min-h-[44px] rounded-lg bg-bg-secondary text-text-muted hover:text-text-primary text-xs font-bold active:scale-95 transition-all cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Micro-fix L4 (round 2): one timer UI at a time — while the Set
-            Complete overlay is open it IS the timer, so the pill hides and
-            the two never count side by side. After Next Set the pill
-            returns, showing the still-running timer (rest deliberately
-            spans into next-set setup; that is one timer, not a second
-            one). Same rule for the popover: while it is open IT is the
-            timer (it now carries the countdown readout), so the pill
-            hides until it closes. */}
-        {!completedSetSummary && !isRestPopoverOpen && (
-        <button
-          type="button"
-          onClick={() => {
-            if (isRestFinished) {
-              skipTimer();
-            } else if (!isRestRunning && restSecondsLeft === 0) {
-              startTimer();
-            } else {
-              setIsRestPopoverOpen((prev) => !prev);
-            }
-          }}
-          className={`flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-full shadow-xl backdrop-blur-md font-mono text-xs font-bold transition-all active:scale-95 cursor-pointer border ${
-            isRestFinished
-              ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400'
-              : isRestRunning
-              ? 'bg-bg-card/95 border-accent text-accent-text shadow-accent/20'
-              : 'bg-bg-card/90 border-border text-text-secondary hover:text-text-primary hover:border-accent/40'
-          }`}
-          title={isRestRunning ? t('workout.timerControls') : t('workout.restTimer')}
-        >
-          <Timer className={`w-3.5 h-3.5 ${isRestRunning ? 'text-accent' : 'text-text-muted'}`} />
-          {/* Live-fix L4: idle shows the preset that WILL start
-              (defaultRestDuration, per current lift/reps) — not the stale
-              goal rest total — so pill and overlay always agree. */}
-          <span role="timer">
-            {isRestFinished
-              ? t('workout.ready')
-              : formatTime(restSecondsLeft > 0 ? restSecondsLeft : defaultRestDuration)}
-          </span>
-        </button>
-        )}
-      </div>
-      )}
+      <RestTimerPill
+        timer={restTimer}
+        defaultRestDuration={defaultRestDuration}
+        isRestPopoverOpen={isRestPopoverOpen}
+        setIsRestPopoverOpen={setIsRestPopoverOpen}
+        hasCompletedSetSummary={Boolean(completedSetSummary)}
+        bottomClass={
+          workoutMode === 'beginner' && !showEffortPrompt
+            ? 'bottom-[calc(env(safe-area-inset-bottom,0px)+96px)]'
+            : 'bottom-5'
+        }
+      />
 
       {/* ── Quick Exercise Jump Drawer ─────────────────────────────────── */}
       {isExerciseJumpOpen && (
@@ -3616,7 +3722,7 @@ export default function ActiveWorkoutScreen({
                   {generatedWarmupPreview.warmups.map((w, idx) => (
                     <div key={idx} className="pt-1.5 first:pt-0 flex items-center justify-between text-text-secondary">
                       <div className="flex items-center gap-1.5">
-                        <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 font-bold text-2xs border border-amber-500/20">
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-800 dark:text-amber-400 font-bold text-2xs border border-amber-500/20">
                           W{idx + 1}
                         </span>
                         <span className="font-semibold text-text-primary">
@@ -3798,12 +3904,12 @@ export default function ActiveWorkoutScreen({
                   <strong className="text-text-primary">{t('workout.perSide', { weight: plateResult.weightPerSide, unit: userUnit })}</strong>
                 </span>
                 {plateResult.remainder > 0 && (
-                  <span className="text-xs font-mono text-amber-500 block">
+                  <span className="text-xs font-mono text-amber-800 dark:text-amber-400 block">
                     {t('plates.remainder', { amount: plateResult.remainder, unit: userUnit })}
                   </span>
                 )}
                 {plateResult.remainder < 0 && (
-                  <span className="text-xs font-mono text-amber-500 block">
+                  <span className="text-xs font-mono text-amber-800 dark:text-amber-400 block">
                     {t('plates.belowBar', { weight: plateResult.barWeight, unit: userUnit })}
                   </span>
                 )}
@@ -3821,9 +3927,9 @@ export default function ActiveWorkoutScreen({
                         key={preset.id}
                         type="button"
                         onClick={() => setPlateBarWeight(presetWeight)}
-                        className={`px-2 py-1 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
+                        className={`px-2 py-1 rounded-lg text-xs font-mono transition-colors min-h-[44px] cursor-pointer ${
                           isSelected
-                            ? 'bg-accent text-bg-primary font-bold shadow-xs'
+                            ? 'bg-accent text-accent-on font-bold shadow-xs'
                             : 'bg-bg-secondary hover:bg-bg-card text-text-secondary border border-border/70'
                         }`}
                         title={preset.description}
@@ -3910,14 +4016,14 @@ export default function ActiveWorkoutScreen({
                     key={r.id}
                     type="button"
                     onClick={() => setSwapReason(r.id)}
-                    className={`px-2.5 py-1.5 rounded-full text-2xs font-bold cursor-pointer transition-all ${swapReason === r.id ? 'bg-accent text-accent-on' : 'bg-bg-secondary text-text-secondary hover:text-text-primary'}`}
+                    className={`px-2.5 py-1.5 rounded-full text-2xs font-bold min-h-[44px] cursor-pointer transition-all ${swapReason === r.id ? 'bg-accent text-accent-on' : 'bg-bg-secondary text-text-secondary hover:text-text-primary'}`}
                   >
                     {t(r.labelKey)}
                   </button>
                 ))}
               </div>
               {swapReason === 'hurts' && (
-                <p className="text-xs text-amber-400 leading-relaxed pt-1">
+                <p className="text-xs text-amber-800 dark:text-amber-400 leading-relaxed pt-1">
                   {t('workout.swapHurtsNote', { name: currentExercise.name })}
                 </p>
               )}
@@ -3993,7 +4099,7 @@ export default function ActiveWorkoutScreen({
                         <span className="block text-sm font-bold text-text-primary">{f.name}</span>
                         <span className="block text-xs text-text-muted mt-0.5">{f.reason}</span>
                         {f.sharedJoints.length > 0 && (
-                          <span className="flex items-center gap-1 text-xs font-semibold text-amber-400 mt-1">
+                          <span className="flex items-center gap-1 text-xs font-semibold text-amber-800 dark:text-amber-400 mt-1">
                             <AlertTriangle className="w-3 h-3 shrink-0" />
                             {t('workout.swapFallbackCaution', {
                               joints: f.sharedJoints.map((j) => j.replace(/_/g, ' ')).join(', '),
@@ -4151,7 +4257,7 @@ export default function ActiveWorkoutScreen({
                 </div>
                 <div className="p-3 rounded-xl bg-bg-secondary text-center border border-border">
                   <span className="text-2xs uppercase font-mono text-text-muted block">{t('workout.sets')}</span>
-                  <span className="text-lg font-black font-mono text-emerald-400 block mt-0.5">
+                  <span className="text-lg font-black font-mono text-emerald-800 dark:text-emerald-400 block mt-0.5">
                     {sessionStats.completedSetsCount}/{sessionStats.totalSetsCount}
                   </span>
                 </div>
@@ -4181,7 +4287,7 @@ export default function ActiveWorkoutScreen({
                 {/* 1. What improved */}
                 {postWorkoutLedger.improved.length > 0 && (
                 <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-400">
                     <Check className="w-3.5 h-3.5 stroke-[3]" />
                     <span>{t('workout.whatImproved')}</span>
                   </div>
@@ -4405,43 +4511,7 @@ export default function ActiveWorkoutScreen({
               )}
             </div>
 
-            {/* Live Rest Timer Countdown */}
-            <div className="pt-6 pb-2 space-y-2 w-full max-w-xs">
-              <span className="text-2xs font-bold uppercase tracking-wider text-[#A5A096] font-mono block">
-                {t('workout.restTimer')}
-              </span>
-              <div role="timer" aria-label={t('workout.restTimer')} className="text-5xl sm:text-6xl font-black font-mono text-[#F3F0E7] tabular-nums tracking-tight">
-                {isRestFinished
-                  ? t('workout.ready')
-                  : formatTime(restSecondsLeft > 0 ? restSecondsLeft : defaultRestDuration)}
-              </div>
-
-              {/* Timer Controls */}
-              <div className="flex items-center justify-center gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => adjustTimer(-30)}
-                  className="px-3 py-1.5 min-h-[44px] rounded-lg bg-[#212420] border border-[#2C302B] text-xs font-mono text-[#A5A096] hover:text-[#F3F0E7] transition-colors cursor-pointer"
-                >
-                  -30s
-                </button>
-                <button
-                  type="button"
-                  onClick={togglePauseTimer}
-                  className="px-4 py-1.5 min-h-[44px] rounded-lg bg-[#212420] border border-[#2C302B] text-xs font-bold text-[#F3F0E7] flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  {isRestRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                  <span>{isRestRunning ? t('workout.pause') : t('workout.resume')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => adjustTimer(30)}
-                  className="px-3 py-1.5 min-h-[44px] rounded-lg bg-[#212420] border border-[#2C302B] text-xs font-mono text-[#A5A096] hover:text-[#F3F0E7] transition-colors cursor-pointer"
-                >
-                  +30s
-                </button>
-              </div>
-            </div>
+            <RestTimerCountdown timer={restTimer} defaultRestDuration={defaultRestDuration} />
           </div>
 
           {/* Bottom Actions: Next Set & End Workout */}
@@ -4461,7 +4531,7 @@ export default function ActiveWorkoutScreen({
                 setCompletedSetSummary(null);
                 setIsFinishModalOpen(true);
               }}
-              className="w-full py-2 text-xs font-semibold text-[#A5A096] hover:text-[#F3F0E7] transition-colors cursor-pointer text-center block"
+              className="w-full py-2 text-xs font-semibold text-[#A5A096] hover:text-[#F3F0E7] transition-colors min-h-[44px] cursor-pointer text-center block"
             >
               {t('workout.endWorkout')}
             </button>

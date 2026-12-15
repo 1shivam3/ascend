@@ -84,7 +84,7 @@ function Chip({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+      className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors min-h-[44px] cursor-pointer ${
         active
           ? 'bg-accent text-accent-on border-accent'
           : 'bg-bg-secondary text-text-secondary border-border hover:border-accent/50'
@@ -525,7 +525,7 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
                   <button
                     type="button"
                     onClick={() => setExpandedDay(expandedDay === di ? -1 : di)}
-                    className="w-full flex items-center justify-between px-3 py-2 bg-bg-secondary cursor-pointer"
+                    className="w-full flex items-center justify-between px-3 py-2 bg-bg-secondary min-h-[44px] cursor-pointer"
                     aria-expanded={expandedDay === di}
                   >
                     <span className="text-xs font-bold text-text-primary">
@@ -624,7 +624,7 @@ export default function CoachBlockModal({ isOpen, onClose, startAtReview }: Coac
                             type="button"
                             onClick={() => removeExercise(di, ei)}
                             disabled={day.exercises.length <= 1}
-                            className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 cursor-pointer shrink-0"
+                            className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer shrink-0"
                             aria-label={`${t('coachBlock.removeExercise')} ${ex.name}`}
                             title={t('coachBlock.removeExercise')}
                           >

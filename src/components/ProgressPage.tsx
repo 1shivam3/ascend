@@ -1255,7 +1255,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
               id="spotlight-pin"
               value={uiPreferences.pinnedProgressChart ?? 'auto'}
               onChange={(e) => setUiPreferences({ pinnedProgressChart: e.target.value === 'auto' ? null : e.target.value })}
-              className="appearance-none flex-1 bg-bg-secondary border border-border text-text-primary font-bold text-sm py-2 px-3 rounded-xl focus:outline-none focus:border-accent cursor-pointer"
+              className="appearance-none flex-1 bg-bg-secondary border border-border text-text-primary font-bold text-sm py-2 px-3 rounded-xl focus:outline-none focus:border-accent min-h-[44px] cursor-pointer"
             >
               <option value="auto">{t('progress.spotlightAuto')}</option>
               {SPOTLIGHT_CHARTS.map((id) => (
@@ -1363,7 +1363,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                       aria-label={t('progress.exerciseSelect')}
                       value={selectedExercise}
                       onChange={(e) => setSelectedExercise(e.target.value)}
-                      className="appearance-none bg-bg-secondary border border-border text-text-primary font-bold text-sm py-1.5 pl-3 pr-8 rounded-xl focus:outline-none focus:border-accent cursor-pointer"
+                      className="appearance-none bg-bg-secondary border border-border text-text-primary font-bold text-sm py-1.5 pl-3 pr-8 rounded-xl focus:outline-none focus:border-accent min-h-[44px] cursor-pointer"
                     >
                       {availableExercises.map((ex) => (
                         <option key={ex} value={ex} className="bg-bg-card text-text-primary">
@@ -2185,11 +2185,11 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                 </div>
                 <div className="flex justify-between py-0.5 border-b border-border/40">
                   <span className="text-text-muted">425 – 499</span>
-                  <span className="font-semibold text-amber-500">{t('progress.tierElite')}</span>
+                  <span className="font-semibold text-amber-800 dark:text-amber-400">{t('progress.tierElite')}</span>
                 </div>
                 <div className="flex justify-between py-0.5">
                   <span className="text-text-muted">500+</span>
-                  <span className="font-bold text-emerald-500">{t('progress.tierWorldClass')}</span>
+                  <span className="font-bold text-emerald-800 dark:text-emerald-400">{t('progress.tierWorldClass')}</span>
                 </div>
               </div>
             </div>

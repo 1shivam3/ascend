@@ -322,7 +322,7 @@ export default function WorkoutDetailsView({
         <button
           type="button"
           onClick={() => onStart(displayPlan)}
-          className="w-full py-4 rounded-xl bg-accent hover:bg-accent-dim active:scale-[0.99] text-accent-on font-bold text-base shadow-lg shadow-accent/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
+          className="w-full py-4 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-bold text-base shadow-lg shadow-accent/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
         >
           <Play className="w-4 h-4 fill-white" />
           <span>{t('train.startWorkout')}</span>

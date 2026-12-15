@@ -189,7 +189,7 @@ export function getSetStatusBadge(comp: SetAdherenceComparison): {
     return {
       label: 'EXTRA SET',
       variant: 'extra',
-      badgeClass: 'bg-amber-500/20 text-amber-400 border border-amber-500/30',
+      badgeClass: 'bg-amber-500/20 text-amber-800 dark:text-amber-400 border border-amber-500/30',
     };
   }
 
@@ -197,7 +197,7 @@ export function getSetStatusBadge(comp: SetAdherenceComparison): {
     return {
       label: 'SKIPPED',
       variant: 'skipped',
-      badgeClass: 'bg-rose-500/20 text-rose-400 border border-rose-500/30',
+      badgeClass: 'bg-rose-500/20 text-rose-800 dark:text-rose-300 border border-rose-500/30',
     };
   }
 
@@ -213,7 +213,7 @@ export function getSetStatusBadge(comp: SetAdherenceComparison): {
     return {
       label: 'PENDING',
       variant: 'pending',
-      badgeClass: 'bg-sky-500/20 text-sky-400 border border-sky-500/30',
+      badgeClass: 'bg-sky-500/20 text-sky-800 dark:text-sky-400 border border-sky-500/30',
     };
   }
 
@@ -221,7 +221,7 @@ export function getSetStatusBadge(comp: SetAdherenceComparison): {
     return {
       label: 'COMPLETED',
       variant: 'completed',
-      badgeClass: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30',
+      badgeClass: 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400 border border-emerald-500/30',
     };
   }
 

@@ -54,7 +54,7 @@ export default function LegalUpdateBanner() {
             type="button"
             onClick={dismiss}
             aria-label={t('legalUpdate.dismiss')}
-            className="text-text-muted hover:text-text-primary p-1 -mr-1 -mt-1 rounded-lg transition-colors cursor-pointer"
+            className="text-text-muted hover:text-text-primary p-1 -mr-1 -mt-1 rounded-lg transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -71,7 +71,7 @@ export default function LegalUpdateBanner() {
           <button
             type="button"
             onClick={dismiss}
-            className="flex-1 py-2 px-3 rounded-xl border border-border bg-bg-elevated text-text-secondary text-xs font-semibold cursor-pointer text-center"
+            className="flex-1 py-2 px-3 rounded-xl border border-border bg-bg-elevated text-text-secondary text-xs font-semibold min-h-[44px] cursor-pointer text-center"
           >
             {t('legalUpdate.dismiss')}
           </button>

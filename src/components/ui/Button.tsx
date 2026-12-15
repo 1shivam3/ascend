@@ -40,7 +40,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 
     const variants = {
       primary:
-        'bg-accent text-accent-on font-bold shadow-sm shadow-accent/25 hover:brightness-105 active:bg-accent-dim border border-transparent',
+        'bg-accent text-accent-on font-bold shadow-sm shadow-accent/25 hover:bg-accent-dim hover:text-accent-on-dim active:bg-accent-dim active:text-accent-on-dim border border-transparent',
       secondary:
         'bg-bg-card hover:bg-bg-secondary text-text-primary border border-border/80 hover:border-border active:bg-bg-tertiary',
       ghost:

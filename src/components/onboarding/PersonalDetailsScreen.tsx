@@ -307,7 +307,7 @@ export default function PersonalDetailsScreen({
                     key={u}
                     type="button"
                     onClick={() => switchStatsUnit(u)}
-                    className={`py-1 px-2.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                    className={`py-1 px-2.5 rounded-md text-xs font-bold transition-all min-h-[44px] cursor-pointer ${
                       statsUnit === u
                         ? 'bg-bg-card text-text-primary shadow-2xs border border-border'
                         : 'text-text-muted hover:text-text-primary'
@@ -366,7 +366,7 @@ export default function PersonalDetailsScreen({
                   setHeightInput('');
                   setError(null);
                 }}
-                className="text-xs font-semibold text-accent-text hover:underline cursor-pointer"
+                className="text-xs font-semibold text-accent-text hover:underline min-h-[44px] inline-flex items-center cursor-pointer"
               >
                 {t('onboarding.addLater')}
               </button>
@@ -423,7 +423,7 @@ export default function PersonalDetailsScreen({
           type="submit"
           form="personal-details-form"
           disabled={loading}
-          className="w-full py-4 px-6 rounded-xl bg-accent hover:bg-accent-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+          className="w-full py-4 px-6 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
         >
           {loading ? (
             <>

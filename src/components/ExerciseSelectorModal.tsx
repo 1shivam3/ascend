@@ -135,7 +135,7 @@ export default function ExerciseSelectorModal({
             <button
               type="button"
               onClick={() => setSelectedMuscle('All')}
-              className={`px-3 py-1 rounded-full font-semibold transition-all shrink-0 cursor-pointer ${
+              className={`px-3 py-1 rounded-full font-semibold transition-all shrink-0 min-h-[44px] cursor-pointer ${
                 selectedMuscle === 'All'
                   ? 'bg-accent text-accent-on shadow-xs'
                   : 'bg-bg-secondary text-text-secondary hover:text-text-primary border border-border/60'
@@ -148,7 +148,7 @@ export default function ExerciseSelectorModal({
                 key={m}
                 type="button"
                 onClick={() => setSelectedMuscle(m)}
-                className={`px-3 py-1 rounded-full font-semibold transition-all shrink-0 cursor-pointer ${
+                className={`px-3 py-1 rounded-full font-semibold transition-all shrink-0 min-h-[44px] cursor-pointer ${
                   selectedMuscle === m
                     ? 'bg-accent text-accent-on shadow-xs'
                     : 'bg-bg-secondary text-text-secondary hover:text-text-primary border border-border/60'
@@ -172,7 +172,7 @@ export default function ExerciseSelectorModal({
                     key={m}
                     type="button"
                     onClick={() => setCustomMuscle(m)}
-                    className={`px-2.5 py-1 rounded-full font-semibold transition-all shrink-0 cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-full font-semibold transition-all shrink-0 min-h-[44px] cursor-pointer ${
                       active
                         ? 'bg-accent/85 text-accent-on'
                         : 'bg-bg-secondary/60 text-text-muted hover:text-text-primary border border-border/50'

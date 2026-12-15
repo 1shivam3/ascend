@@ -187,7 +187,7 @@ export default function ImportProgramModal({
             <button
               type="button"
               onClick={handleImportAndStart}
-              className="btn-primary w-full py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-md hover:brightness-110 active:scale-[0.98] transition-all"
+              className="btn-primary w-full py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>{t('import.startNow')}</span>

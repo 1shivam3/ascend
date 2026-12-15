@@ -41,6 +41,9 @@ vi.mock('@/lib/ai-quota', () => ({
     actor: { kind: 'guest' },
     resetMs: 0,
   })),
+  // P2-S3: routes resolve the actor early and claim after validation.
+  resolveAiActor: vi.fn(async () => ({ kind: 'guest', guestKey: 'test' })),
+  claimAiDailyQuota: vi.fn(async (actor: any) => ({ allowed: true, actor, limit: 10, remaining: 9, resetMs: 0 })),
   aiQuotaExceededResponse: vi.fn(),
   AiActorAuthError: class AiActorAuthError extends Error {},
 }));

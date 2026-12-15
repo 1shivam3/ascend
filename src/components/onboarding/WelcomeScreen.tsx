@@ -63,7 +63,7 @@ export default function WelcomeScreen({
               <button
                 type="button"
                 onClick={onRestoreBackup}
-                className="mt-2 text-xs font-semibold text-accent-text hover:underline cursor-pointer"
+                className="mt-2 text-xs font-semibold text-accent-text hover:underline min-h-[44px] inline-flex items-center cursor-pointer"
               >
                 Restore Saved Data &rarr;
               </button>
@@ -77,7 +77,7 @@ export default function WelcomeScreen({
         <button
           type="button"
           onClick={onGetStarted}
-          className="w-full py-4 px-6 rounded-xl bg-accent hover:bg-accent-dim active:scale-[0.99] text-accent-on font-semibold text-base transition-all shadow-md cursor-pointer text-center"
+          className="w-full py-4 px-6 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-semibold text-base transition-all shadow-md cursor-pointer text-center"
         >
           {t('onboarding.getStarted')}
         </button>

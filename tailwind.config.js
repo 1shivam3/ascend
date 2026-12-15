@@ -66,6 +66,8 @@ module.exports = {
           vermilion: '#E44427',
           text: 'var(--accent-text)',
           on: 'var(--accent-on)',
+          // P2-U3: label on the hover/active dim fill (see accent-themes onDim).
+          'on-dim': 'var(--accent-on-dim)',
           subtle: 'var(--accent-subtle)',
         },
         border: {

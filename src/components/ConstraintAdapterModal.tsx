@@ -116,7 +116,7 @@ export default function ConstraintAdapterModal({
                 type="button"
                 onClick={() => setStep('summary')}
                 aria-label={t('common.back')}
-                className="p-1 min-h-[28px] min-w-[28px] inline-flex items-center justify-center -ml-1 text-text-muted hover:text-text-primary cursor-pointer"
+                className="p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center -ml-1 text-text-muted hover:text-text-primary cursor-pointer"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
@@ -203,7 +203,7 @@ export default function ConstraintAdapterModal({
                       key={m}
                       type="button"
                       onClick={() => setSelectedMinutes(m)}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold font-mono transition-all cursor-pointer ${
+                      className={`px-3 py-1 rounded-lg text-xs font-bold font-mono transition-all min-h-[44px] cursor-pointer ${
                         selectedMinutes === m
                           ? 'bg-accent text-accent-on shadow-xs'
                           : 'bg-bg-secondary text-text-muted border border-border/70 hover:text-text-primary'

@@ -48,7 +48,7 @@ export default function TabGuardBanner() {
         <button
           type="button"
           onClick={() => getTabLeaderGuard()?.takeOver()}
-          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-950 text-amber-300 text-xs sm:text-xs font-bold active:scale-95 transition-transform cursor-pointer"
+          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-950 text-amber-300 text-xs sm:text-xs font-bold active:scale-95 transition-transform min-h-[44px] cursor-pointer"
         >
           {t('tabGuard.useThisTab')}
         </button>

@@ -121,7 +121,7 @@ export default function PlanPrefsPrompt({ isOpen, onDone }: PlanPrefsPromptProps
           <button
             type="button"
             onClick={handleSave}
-            className="w-full py-3.5 px-6 rounded-xl bg-accent hover:bg-accent-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all cursor-pointer text-center"
+            className="w-full py-3.5 px-6 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all cursor-pointer text-center"
           >
             {t('common.save')}
           </button>

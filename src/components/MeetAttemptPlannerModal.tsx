@@ -126,7 +126,7 @@ export default function MeetAttemptPlannerModal({ isOpen, onClose }: MeetAttempt
             </p>
             {/* SIM-P2-12: fixed-percentage planning must not pose as
                 attempt selection — say what it is and what it ignores. */}
-            <p className="text-xs text-amber-400 leading-relaxed pt-1">
+            <p className="text-xs text-amber-800 dark:text-amber-400 leading-relaxed pt-1">
               {t('meet.warnEstimated')}
             </p>
           </div>

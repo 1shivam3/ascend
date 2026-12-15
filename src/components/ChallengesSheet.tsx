@@ -129,7 +129,7 @@ export default function ChallengesSheet({ isOpen, onClose }: ChallengesSheetProp
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-400 flex items-center justify-center">
               <Trophy className="w-4 h-4" />
             </span>
             <div>
@@ -155,14 +155,14 @@ export default function ChallengesSheet({ isOpen, onClose }: ChallengesSheetProp
                   <p className="text-sm font-bold text-text-primary">{def.titleKey ? t(def.titleKey) : def.title}</p>
                   <p className="text-xs text-text-muted mt-0.5 leading-relaxed">{def.descriptionKey ? t(def.descriptionKey) : def.description}</p>
                 </div>
-                <span className="text-2xs font-bold text-amber-500 tabular-nums shrink-0 pt-0.5">
+                <span className="text-2xs font-bold text-amber-800 dark:text-amber-400 tabular-nums shrink-0 pt-0.5">
                   +{XP_CHALLENGE_COMPLETE} XP
                 </span>
               </div>
               <p className="text-xs font-semibold text-text-secondary">{t(GOAL_KEY[def.metric], { target: def.target })}</p>
 
               {optedIn && evaluation.completed ? (
-                <p className="text-xs font-bold text-emerald-500">
+                <p className="text-xs font-bold text-emerald-800 dark:text-emerald-400">
                   {t('chal.complete', { xp: XP_CHALLENGE_COMPLETE })}
                   {evaluation.completedDate ? ` ${t('chal.finished', { date: formatDate(evaluation.completedDate) })}` : ''}
                 </p>
@@ -184,7 +184,7 @@ export default function ChallengesSheet({ isOpen, onClose }: ChallengesSheetProp
                         optOutChallenge(key);
                         toast.info(t('chal.leftMsg'), t('chal.leftTitle'));
                       }}
-                      className="text-xs font-semibold text-text-muted hover:text-text-primary transition-colors cursor-pointer shrink-0"
+                      className="text-xs font-semibold text-text-muted hover:text-text-primary transition-colors min-h-[44px] inline-flex items-center cursor-pointer shrink-0"
                     >
                       {t('chal.leave')}
                     </button>
@@ -197,7 +197,7 @@ export default function ChallengesSheet({ isOpen, onClose }: ChallengesSheetProp
                     optInChallenge(key);
                     toast.success(t('chal.joinedMsg'), t('chal.joinedTitle'));
                   }}
-                  className="py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all cursor-pointer"
+                  className="py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all min-h-[44px] cursor-pointer"
                 >
                   {t('chal.join')}
                 </button>

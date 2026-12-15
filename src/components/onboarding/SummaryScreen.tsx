@@ -88,7 +88,7 @@ export default function SummaryScreen({
           <button
             type="button"
             onClick={onContinue}
-            className="w-full py-4 px-6 rounded-2xl bg-accent hover:bg-accent-dim active:scale-[0.98] text-accent-on font-bold text-base transition-all cursor-pointer"
+            className="w-full py-4 px-6 rounded-2xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.98] text-accent-on font-bold text-base transition-all cursor-pointer"
           >
             {t('onboarding.summaryContinue')}
           </button>

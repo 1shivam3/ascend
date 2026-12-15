@@ -117,7 +117,7 @@ export const PlanVsActualReview: React.FC<PlanVsActualReviewProps> = ({
 
           <div className="px-2 py-1.5 rounded-lg bg-bg-primary border border-border text-center">
             <span className="text-2xs uppercase font-mono text-text-muted block whitespace-normal leading-tight">{t('pva.completed')}</span>
-            <span className="text-xs font-bold font-mono text-emerald-400 block mt-0.5 tabular-nums">
+            <span className="text-xs font-bold font-mono text-emerald-800 dark:text-emerald-400 block mt-0.5 tabular-nums">
               {formatSetCount(adherence.completedPrescribedSets)}
             </span>
           </div>
@@ -139,7 +139,7 @@ export const PlanVsActualReview: React.FC<PlanVsActualReviewProps> = ({
           {adherence.extraCompletedSets > 0 && (
             <div className="px-2 py-1.5 rounded-lg bg-bg-primary border border-border text-center col-span-2 sm:col-span-1">
               <span className="text-2xs uppercase font-mono text-text-muted block whitespace-normal leading-tight">{t('pva.extraSets')}</span>
-              <span className="text-xs font-bold font-mono text-amber-400 block mt-0.5 tabular-nums">
+              <span className="text-xs font-bold font-mono text-amber-800 dark:text-amber-400 block mt-0.5 tabular-nums">
                 {formatSetCount(adherence.extraCompletedSets)}
               </span>
             </div>

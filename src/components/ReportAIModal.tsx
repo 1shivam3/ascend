@@ -6,7 +6,6 @@ import { X, Flag, AlertTriangle, ShieldCheck, Check } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { useTranslation } from '@/lib/i18n';
 import { apiFetch } from '@/lib/api-client';
-import { getSupabase } from '@/lib/supabase/client';
 import type { StringKey } from '@/lib/i18n/en';
 
 interface ReportAIModalProps {
@@ -83,6 +82,12 @@ export default function ReportAIModal({
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         try {
+          // P2-P1 (Batch 13c): dynamic import — a static getSupabase
+          // pulled supabase-js (244 KB) into every tab chunk that
+          // statically imports this modal, so idle preload downloaded
+          // it for guests. Load it only on submit, when a session
+          // token is actually being attached.
+          const { getSupabase } = await import('@/lib/supabase/client');
           const supabase = getSupabase();
           const {
             data: { session },
@@ -158,7 +163,7 @@ export default function ReportAIModal({
 
         {submitted ? (
           <div className="py-8 text-center space-y-2">
-            <div className="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-800 dark:text-emerald-400 flex items-center justify-center mx-auto">
               <Check className="w-6 h-6 stroke-[3]" />
             </div>
             <h4 className="text-sm font-bold text-text-primary">{t('report.submitted')}</h4>

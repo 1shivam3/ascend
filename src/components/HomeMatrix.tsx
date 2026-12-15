@@ -157,7 +157,7 @@ export default function HomeMatrix({
               });
             }
           }}
-          className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors cursor-pointer"
+          className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
           aria-label={view === 'weekly' ? t('homeMatrix.prevWeek') : t('homeMatrix.prevMonth')}
         >
           <ChevronLeft className="w-4 h-4" />
@@ -169,7 +169,7 @@ export default function HomeMatrix({
           <button
             type="button"
             onClick={goToday}
-            className="px-2 py-1 rounded-lg text-xs font-bold text-accent-text hover:bg-bg-secondary transition-colors cursor-pointer"
+            className="px-2 py-1 rounded-lg text-xs font-bold text-accent-text hover:bg-bg-secondary transition-colors min-h-[44px] cursor-pointer"
           >
             {t('homeMatrix.today')}
           </button>
@@ -187,7 +187,7 @@ export default function HomeMatrix({
                 });
               }
             }}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer"
             aria-label={view === 'weekly' ? t('homeMatrix.nextWeek') : t('homeMatrix.nextMonth')}
           >
             <ChevronRight className="w-4 h-4" />
@@ -328,7 +328,7 @@ export default function HomeMatrix({
               type="button"
               onClick={() => setSelected(null)}
               aria-label={t('common.close')}
-              className="p-1 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors cursor-pointer"
+              className="p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-secondary transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>

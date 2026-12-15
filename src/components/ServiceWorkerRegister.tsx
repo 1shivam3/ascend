@@ -229,7 +229,7 @@ export default function ServiceWorkerRegister() {
         <button
           type="button"
           onClick={acceptUpdate}
-          className="cursor-pointer rounded-lg bg-white/20 px-3 py-1.5 text-sm font-semibold hover:bg-white/30"
+          className="min-h-[44px] cursor-pointer rounded-lg bg-white/20 px-3 py-1.5 text-sm font-semibold hover:bg-white/30"
         >
           {t('sw.refresh')}
         </button>
@@ -237,7 +237,7 @@ export default function ServiceWorkerRegister() {
           type="button"
           aria-label={t('sw.dismissUpdate')}
           onClick={dismissUpdate}
-          className="cursor-pointer rounded-lg px-2 py-1.5 text-sm font-semibold text-accent-on"
+          className="min-h-[44px] cursor-pointer rounded-lg px-2 py-1.5 text-sm font-semibold text-accent-on"
         >
           ✕
         </button>

@@ -24,7 +24,7 @@ import {
   Video,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { useStore, draftNeedsReplaceConfirm, draftHasLoggedWork } from '@/lib/store';
+import { useStore, homeStartDraftAction } from '@/lib/store';
 import { useShallow } from 'zustand/react/shallow';
 import ConfirmationModal from '@/components/ConfirmationModal';
 import { useToday } from '@/lib/use-today';
@@ -479,6 +479,9 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 
   // Launch or resume workout session
   const [pendingReplacePlan, setPendingReplacePlan] = useState<PlannedWorkout | null>(null);
+  // P2-F5: same-plan but stale / not today's draft — explicit
+  // stale-resume confirm before it may open (see homeStartDraftAction).
+  const [isStaleResumeConfirmOpen, setIsStaleResumeConfirmOpen] = useState(false);
   const handleStartWorkoutFromHome = (targetPlan?: PlannedWorkout | null) => {
     if (sessionInfo.status === 'completed' && !targetPlan) {
       onNavigate('workout');
@@ -489,20 +492,30 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       ? plannedWorkouts.find((p) => p.id === sessionInfo.plannedWorkoutId)
       : null) || plannedWorkouts[0];
 
-    // FUNC-14: never silently overwrite a draft holding logged work.
-    // Same plan = resume it; different plan = ask first.
+    // FUNC-14 + P2-F5: never silently overwrite a draft holding
+    // logged work, and never silently resume a stale same-plan
+    // draft either (plan IDs recur weekly). Resume intent does NOT
+    // refresh savedAt — that defeated the 12h stale prompt; only
+    // the explicit stale-confirm below records a fresh decision.
     const existingDraft = useStore.getState().activeWorkoutDraft;
-    if (planToStart && draftHasLoggedWork(existingDraft)) {
-      const existingPlanId = existingDraft!.startedFromPlanId || existingDraft!.planId || null;
-      if (existingPlanId === planToStart.id) {
-        saveWorkoutDraft({ ...existingDraft!, autoStart: true, savedAt: new Date().toISOString() });
-        onNavigate('workout');
-        return;
-      }
-      if (draftNeedsReplaceConfirm(existingDraft, planToStart.id)) {
-        setPendingReplacePlan(planToStart);
-        return;
-      }
+    const action = homeStartDraftAction(
+      existingDraft,
+      planToStart?.id ?? null,
+      Date.now(),
+      todayStr,
+    );
+    if (action === 'resume' && existingDraft) {
+      saveWorkoutDraft({ ...existingDraft, autoStart: true });
+      onNavigate('workout');
+      return;
+    }
+    if (action === 'stale-confirm') {
+      setIsStaleResumeConfirmOpen(true);
+      return;
+    }
+    if (action === 'replace-confirm' && planToStart) {
+      setPendingReplacePlan(planToStart);
+      return;
     }
     startWorkoutFromHomeNow(planToStart);
   };
@@ -794,7 +807,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <button
             type="button"
             onClick={() => onNavigate('meals')}
-            className="text-xs text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+            className="text-xs text-text-muted hover:text-text-primary transition-colors min-h-[44px] inline-flex items-center cursor-pointer"
           >
             {t('home.carbsFat', { carbs: fuelStats.carbs, fat: fuelStats.fat })}
           </button>
@@ -840,7 +853,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                         for (const s of checkIn.sessions) dismissCheckIn(`missed:${s.date}:${s.name}`);
                         handleStartWorkoutFromHome(plan);
                       }}
-                      className="mt-2 px-3 py-1.5 rounded-lg bg-accent text-accent-on text-xs font-bold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer"
+                      className="mt-2 px-3 py-1.5 rounded-lg bg-accent text-accent-on text-xs font-bold hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] transition-all min-h-[44px] cursor-pointer"
                     >
                       {t('home.doItToday', { name: plan.name })}
                     </button>
@@ -899,7 +912,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                     recordCalorieAdjustment(record);
                     toast.success(t('toast.targetUpdated', { kcal: formatNumber(nutritionSuggestion.newCalories) }), t('toast.titleCaloriesAdjusted'));
                   }}
-                  className="mt-2 py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all cursor-pointer"
+                  className="mt-2 py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all min-h-[44px] cursor-pointer"
                 >
                   {t('home.applyKcal', { kcal: formatNumber(nutritionSuggestion.newCalories) })}
                 </button>
@@ -1083,7 +1096,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       <div className="bg-bg-card border border-border/80 rounded-2xl p-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-800 dark:text-sky-400 flex items-center justify-center">
               <Droplets className="w-4 h-4" />
             </span>
             <div>
@@ -1201,7 +1214,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+              <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <Trophy className="w-4 h-4" />
               </span>
               <div className="min-w-0">
@@ -1244,7 +1257,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                 optInChallenge(homeChallenge.key);
                 toast.success(t('toast.challengeJoined'), t('toast.titleChallengeAccepted'));
               }}
-              className="mt-3 py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all cursor-pointer"
+              className="mt-3 py-2 px-4 rounded-xl bg-accent text-accent-on text-xs font-bold active:scale-95 transition-all min-h-[44px] cursor-pointer"
             >
               {t('home.joinChallenge')}
             </button>
@@ -1391,7 +1404,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
               handleStartWorkoutFromHome();
             }
           }}
-          className="w-full mt-5 py-3.5 px-4 rounded-xl bg-accent hover:brightness-105 active:scale-[0.99] text-accent-on font-bold text-sm tracking-wide shadow-sm shadow-accent/25 transition-all cursor-pointer text-center"
+          className="w-full mt-5 py-3.5 px-4 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-bold text-sm tracking-wide shadow-sm shadow-accent/25 transition-all cursor-pointer text-center"
         >
           {activeWorkoutDraft
             ? t('home.resumeWorkout')
@@ -1544,7 +1557,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                             <button
                               type="button"
                               onClick={() => handleSelectWorkoutForToday(plan)}
-                              className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex-1 text-center cursor-pointer ${
+                              className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex-1 text-center min-h-[44px] cursor-pointer ${
                                 isSelected
                                   ? 'bg-accent/20 text-accent-text border border-accent/40'
                                   : 'bg-bg-elevated hover:bg-bg-secondary text-text-primary border border-border'
@@ -1701,6 +1714,31 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       <ChallengesSheet
         isOpen={isChallengesSheetOpen}
         onClose={() => setIsChallengesSheetOpen(false)}
+      />
+
+      {/* ── Stale Same-Plan Draft Confirmation (P2-F5) ─────────────── */}
+      <ConfirmationModal
+        isOpen={isStaleResumeConfirmOpen}
+        onClose={() => setIsStaleResumeConfirmOpen(false)}
+        onConfirm={() => {
+          setIsStaleResumeConfirmOpen(false);
+          const draft = useStore.getState().activeWorkoutDraft;
+          if (!draft) return;
+          // The user explicitly chose to resume the older session:
+          // only now does savedAt refresh, recording that decision
+          // so WorkoutPage does not prompt a second time.
+          saveWorkoutDraft({
+            ...draft,
+            autoStart: true,
+            savedAt: new Date().toISOString(),
+          });
+          onNavigate('workout');
+        }}
+        title={t('train.staleDraftTitle')}
+        message={t('train.staleDraftMsg')}
+        confirmText={t('train.staleDraftConfirm')}
+        cancelText={t('train.keepDraft')}
+        icon="alert"
       />
 
       {/* ── Replace In-Progress Draft Confirmation (FUNC-14) ─────────── */}

@@ -64,7 +64,7 @@ export default function ForgotPasswordModal({
 
         {sent ? (
           <div className="py-4 text-center space-y-3">
-            <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-800 dark:text-emerald-400 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <h4 className="text-sm font-bold text-text-primary">{t('auth.checkInbox')}</h4>
@@ -74,7 +74,7 @@ export default function ForgotPasswordModal({
             <button
               type="button"
               onClick={onClose}
-              className="mt-3 w-full py-2.5 px-4 rounded-xl bg-accent text-accent-on font-semibold text-xs hover:bg-accent-dim transition cursor-pointer"
+              className="mt-3 w-full py-2.5 px-4 rounded-xl bg-accent text-accent-on font-semibold text-xs hover:bg-accent-dim hover:text-accent-on-dim transition cursor-pointer"
             >
               {t('common.done')}
             </button>
@@ -122,7 +122,7 @@ export default function ForgotPasswordModal({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-1/2 py-2.5 rounded-xl bg-accent hover:bg-accent-dim text-xs font-semibold text-accent-on transition flex items-center justify-center gap-1.5 cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+                className="w-1/2 py-2.5 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-xs font-semibold text-accent-on transition flex items-center justify-center gap-1.5 cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
               >
                 {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : t('auth.sendLink')}
               </button>

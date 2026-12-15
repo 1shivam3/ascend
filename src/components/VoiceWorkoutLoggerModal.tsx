@@ -420,7 +420,7 @@ export default function VoiceWorkoutLoggerModal({
 
         {!supported ? (
           <div className="py-4 space-y-2 text-text-muted">
-            <MicOff className="w-9 h-9 mx-auto text-rose-400" />
+            <MicOff className="w-9 h-9 mx-auto text-rose-800 dark:text-rose-300" />
             <p className="text-xs font-mono font-semibold text-text-primary">
               {t('voice.notAvailable')}
             </p>
@@ -438,7 +438,7 @@ export default function VoiceWorkoutLoggerModal({
           </div>
         ) : voiceError ? (
           <div className="py-4 space-y-2.5 text-text-muted">
-            <MicOff className="w-9 h-9 mx-auto text-rose-400" />
+            <MicOff className="w-9 h-9 mx-auto text-rose-800 dark:text-rose-300" />
             <p className="text-xs font-mono font-semibold text-text-primary">
               {t('voice.notOnDevice')}
             </p>
@@ -507,7 +507,7 @@ export default function VoiceWorkoutLoggerModal({
 
             {/* Parse Error Notification */}
             {parseError && !parsedResult && !isAiParsing && (
-              <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono text-left">
+              <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-400 text-xs font-mono text-left">
                 {parseError}
               </div>
             )}
@@ -516,7 +516,7 @@ export default function VoiceWorkoutLoggerModal({
             {parsedResult && (
               <div className="p-3 rounded-xl bg-emerald-500/10 border-2 border-emerald-500/40 space-y-2.5 text-left animate-fade-in">
                 <div className="flex items-center justify-between">
-                  <span className="text-2xs font-mono font-black uppercase text-emerald-400 bg-emerald-500/20 px-2 py-0.5 rounded tracking-wide">
+                  <span className="text-2xs font-mono font-black uppercase text-emerald-800 dark:text-emerald-400 bg-emerald-500/20 px-2 py-0.5 rounded tracking-wide">
                     {t('voice.recognized')}
                   </span>
                   <button

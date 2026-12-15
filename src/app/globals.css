@@ -59,6 +59,7 @@
     Vermilion #E44427 is 4.07:1 (fails AA for labels); near-black #171916
     is 4.34:1 (also fails); pure black is 5.15:1. The audit corrects the
     `on` value, never the accent — see src/lib/accent-themes.ts. */
+  --accent-on-dim: #FFFFFF;        /* P2-U3: white on vermilion dim #C7351B = 5.31:1 (black `on` was 3.95:1) */
   --accent-subtle: #FDF1EE;
   --accent-text: #C7351B;          /* accent as TEXT needs the dimmer vermilion: 4.66:1 vs 3.57:1 */
   --sage: 133 128 118;
@@ -126,6 +127,7 @@
   --accent-on: #171916;           /* UX redesign contrast audit: white on
     dark Vermilion #EB4E30 is 3.72:1 (fails AA for labels); near-black
     #171916 is 4.77:1. See src/lib/accent-themes.ts. */
+  --accent-on-dim: #FFFFFF;        /* P2-U3: white on vermilion dim #C7351B = 5.31:1 (#171916 `on` was 3.33:1) */
   --accent-subtle: rgba(228, 68, 39, 0.15);
   --accent-text: #FF7D66;
   --sage: 133 128 118;
@@ -230,7 +232,7 @@
   .btn-primary {
     @apply bg-accent text-accent-on font-bold px-4 py-2.5 rounded-xl text-sm;
     @apply active:scale-[0.98] transition-all duration-150 shadow-sm shadow-accent/20;
-    @apply hover:brightness-105 flex items-center justify-center gap-2 cursor-pointer;
+    @apply hover:bg-accent-dim hover:text-accent-on-dim flex items-center justify-center gap-2 cursor-pointer;
     min-height: 48px;
   }
 

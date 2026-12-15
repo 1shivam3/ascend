@@ -231,7 +231,7 @@ export default function PostWorkoutTakeModal({
         {/* Sticky Header */}
         <div className="p-4 pb-3 border-b border-border flex items-center justify-between shrink-0 bg-bg-card z-10">
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-500 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-800 dark:text-emerald-400 shrink-0">
               <Trophy className="w-5 h-5" />
             </div>
             <div>
@@ -281,7 +281,7 @@ export default function PostWorkoutTakeModal({
           </div>
           <div>
             <span className="text-2xs uppercase tracking-wider text-text-muted block">{t('take.sets')}</span>
-            <span className="font-bold text-xs sm:text-sm text-emerald-500 font-mono">
+            <span className="font-bold text-xs sm:text-sm text-emerald-800 dark:text-emerald-400 font-mono">
               {totalSets}
             </span>
           </div>
@@ -290,7 +290,7 @@ export default function PostWorkoutTakeModal({
         {/* New PR Milestone Banner (if achieved) */}
         {todayPRs.length > 0 && (
           <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2 animate-scale-in">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-500">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-400">
               <Zap className="w-4 h-4 fill-amber-500" />
               <span>{t(todayPRs.length > 1 ? 'take.newPrs' : 'take.newPr', { count: todayPRs.length })}</span>
             </div>
@@ -319,7 +319,7 @@ export default function PostWorkoutTakeModal({
                       </div>
                     </div>
                     <div className="text-right font-mono">
-                      <span className="font-black text-amber-400 text-xs block">
+                      <span className="font-black text-amber-800 dark:text-amber-400 text-xs block">
                         {displayWeight} {userUnit} × {pr.reps}
                       </span>
                       <span className="text-2xs text-text-muted uppercase font-sans font-semibold">
@@ -350,7 +350,7 @@ export default function PostWorkoutTakeModal({
               </span>
               <div className="flex items-center gap-1.5">
                 {take.source === 'gemini' ? (
-                  <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500">
+                  <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-800 dark:text-emerald-400">
                     {t('take.autoregulated')}
                   </span>
                 ) : (
@@ -429,7 +429,7 @@ export default function PostWorkoutTakeModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-full py-3.5 rounded-xl bg-accent text-accent-on font-bold text-xs hover:bg-accent-dim active:scale-98 transition-all shadow-md cursor-pointer flex items-center justify-center gap-1.5"
+            className="w-full py-3.5 rounded-xl bg-accent text-accent-on font-bold text-xs hover:bg-accent-dim hover:text-accent-on-dim active:scale-98 transition-all shadow-md cursor-pointer flex items-center justify-center gap-1.5"
             aria-label={t('take.doneAria')}
           >
             <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />

@@ -310,7 +310,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
             </button>
 
             <div className="flex items-center justify-center gap-1.5 text-2xs text-text-muted pt-1">
-              <Shield className="w-3 h-3 text-emerald-500 shrink-0" />
+              <Shield className="w-3 h-3 text-emerald-800 dark:text-emerald-400 shrink-0" />
               <span>{t('auth.rls')}</span>
             </div>
 
@@ -331,7 +331,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                   role="tab"
                   aria-selected={mode === m}
                   onClick={() => { setMode(m); setFormError(null); }}
-                  className={`py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${mode === m ? 'bg-bg-card text-text-primary shadow-xs' : 'text-text-muted hover:text-text-primary'}`}
+                  className={`py-1.5 rounded-lg text-xs font-bold transition-colors min-h-[44px] cursor-pointer ${mode === m ? 'bg-bg-card text-text-primary shadow-xs' : 'text-text-muted hover:text-text-primary'}`}
                 >
                   {t(m === 'login' ? 'auth.logIn' : 'auth.signUp')}
                 </button>
@@ -382,7 +382,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
                     aria-label={t(showPassword ? 'auth.hidePassword' : 'auth.showPassword')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-text-muted hover:text-text-primary cursor-pointer"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>

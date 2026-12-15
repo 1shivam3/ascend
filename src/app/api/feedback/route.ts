@@ -90,6 +90,12 @@ export async function POST(req: Request) {
   // than degrade to per-instance counting that multiplies the caps
   // by instance count. (The anon-key DB fallback below is a separate
   // delivery contract and is unchanged.)
+  // P2-S3 (Batch 13): only the per-IP burst limit runs here. The
+  // fleet-wide cap is claimed further down, AFTER the body parses
+  // and the sanitizer accepts it — previously 200 malformed/too-short
+  // requests from ~20 IPs exhausted feedback for 24h with zero emails
+  // sent. The body read above is byte-capped and the burst limit
+  // gates the parse, so abuse protection is equivalent.
   try {
     const rateLimit = await checkRateLimit(req, {
       windowMs: 10 * 60 * 1000,
@@ -99,15 +105,6 @@ export async function POST(req: Request) {
     });
     if (!rateLimit.success) {
       return rateLimitResponse(rateLimit.resetMs);
-    }
-    const globalCap = await checkGlobalRateLimit({
-      windowMs: 24 * 60 * 60 * 1000,
-      maxRequests: 200,
-      keyPrefix: 'user-feedback-global',
-      failClosed: true,
-    });
-    if (!globalCap.success) {
-      return rateLimitResponse(globalCap.resetMs);
     }
   } catch (err) {
     if (err instanceof RateLimitUnavailableError) {
@@ -161,6 +158,20 @@ export async function POST(req: Request) {
     }
     const { category, message, title, userEmail, userName, rating } = sanitized;
     const diag = sanitized.diagnostics;
+
+    // P2-S3: the submission is valid and will consume the protected
+    // resource (DB row + owner-inbox email) — claim the fleet-wide
+    // 200/day cap now (SEC-5, failClosed). Invalid requests above
+    // never reach this claim.
+    const globalCap = await checkGlobalRateLimit({
+      windowMs: 24 * 60 * 60 * 1000,
+      maxRequests: 200,
+      keyPrefix: 'user-feedback-global',
+      failClosed: true,
+    });
+    if (!globalCap.success) {
+      return rateLimitResponse(globalCap.resetMs);
+    }
 
     // 2. Step 1: Durable Database Persistence in Supabase (if configured)
     let dbRecordId: string | null = null;
@@ -331,6 +342,11 @@ export async function POST(req: Request) {
       referenceId: dbRecordId || emailId || `fb_${Date.now()}`,
     });
   } catch (error: any) {
+    // P2-S3: the global-cap claim now sits inside this try; a limiter
+    // outage there is still a fail-closed 503, not a 500.
+    if (error instanceof RateLimitUnavailableError) {
+      return rateLimitUnavailableResponse();
+    }
     reportServerError(req, '/api/feedback', error); // REL-5
     return NextResponse.json(
       {

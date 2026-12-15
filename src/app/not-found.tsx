@@ -44,7 +44,7 @@ export default function NotFound() {
         <div className="space-y-3 pt-2">
           <Link
             href="/"
-            className="btn-primary w-full py-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-md hover:brightness-110 active:scale-98 transition-all"
+            className="btn-primary w-full py-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-md active:scale-98 transition-all"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>{t('nf.return')}</span>

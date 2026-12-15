@@ -18,10 +18,10 @@ export function Badge({
 
   const variants = {
     neutral: 'bg-bg-secondary text-text-secondary border border-border/70',
-    brand: 'bg-accent/15 text-accent border border-accent/30',
-    success: 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30',
-    sage: 'bg-sage/15 text-sage border border-sage/30',
-    warning: 'bg-amber-500/15 text-amber-400 border border-amber-500/30',
+    brand: 'bg-accent/15 text-accent-text border border-accent/30',
+    success: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border border-emerald-500/30',
+    sage: 'bg-sage/15 text-[#5E615A] dark:text-[#A5A096] border border-sage/30',
+    warning: 'bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30',
     danger: 'bg-danger/15 text-danger border border-danger/30',
     outline: 'bg-transparent text-text-muted border border-border',
   };

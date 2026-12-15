@@ -136,7 +136,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border pb-3">
-          <div className="flex items-center gap-2 text-sky-500">
+          <div className="flex items-center gap-2 text-sky-800 dark:text-sky-400">
             <div className="w-8 h-8 rounded-xl bg-sky-500/15 flex items-center justify-center">
               <Droplet className="w-5 h-5 fill-sky-500/20 stroke-sky-500" />
             </div>
@@ -188,7 +188,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
         {/* Target & Current Progress Display */}
         <div className="card p-4 bg-gradient-to-br from-bg-card to-sky-500/5 border border-sky-500/20 space-y-3">
           <div className="flex items-baseline justify-between">
-            <span className="section-title text-2xs text-sky-600 block mb-0">
+            <span className="section-title text-2xs text-sky-800 dark:text-sky-400 block mb-0">
               {selectedDay === 'today' ? t('hydration.todayTarget') : t('hydration.yesterdayTarget')}
             </span>
             <span className="text-xs font-semibold text-text-muted">
@@ -205,7 +205,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                 / {formatWater(currentTargetMl)}
               </span>
             </div>
-            <span className="text-xs font-bold text-sky-600 bg-sky-500/10 px-2 py-0.5 rounded-full">
+            <span className="text-xs font-bold text-sky-800 dark:text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded-full">
               {remainingMl === 0 ? t('hydration.targetHit') : t('hydration.remaining', { amount: formatWater(remainingMl) })}
             </span>
           </div>
@@ -239,7 +239,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                 onClick={() => handleQuickAdd(amt)}
                 className="py-2.5 px-2 rounded-xl bg-bg-secondary hover:bg-sky-500/10 hover:border-sky-500/30 border border-transparent font-bold text-text-primary transition-all active:scale-95 text-center group"
               >
-                <span className="text-xs group-hover:text-sky-600 block leading-tight">
+                <span className="text-xs group-hover:text-sky-800 dark:group-hover:text-sky-400 block leading-tight">
                   +{amt}
                 </span>
                 <span className="text-2xs text-text-muted font-normal">ml</span>
@@ -272,7 +272,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
             type="button"
             onClick={handleReset}
             title={t('hydration.resetTitle')}
-            className="p-2 rounded-xl border border-border text-text-muted hover:text-red-500 hover:border-red-500/30 transition-colors"
+            className="p-2 rounded-xl border border-border text-text-muted hover:text-red-800 dark:hover:text-red-300 hover:border-red-500/30 transition-colors"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -378,7 +378,7 @@ export default function HydrationModal({ isOpen, onClose }: HydrationModalProps)
                       <Clock className="w-3 h-3" />
                       {timeStr}
                     </span>
-                    <span className="font-bold text-sky-600">+{b.amountMl} ml</span>
+                    <span className="font-bold text-sky-800 dark:text-sky-400">+{b.amountMl} ml</span>
                   </div>
                 );
               })}

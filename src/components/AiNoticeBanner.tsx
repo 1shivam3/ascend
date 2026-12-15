@@ -41,7 +41,7 @@ export default function AiNoticeBanner({ feature }: { feature: AiFeature }) {
           markAiNoticeSeen(feature);
           setVisible(false);
         }}
-        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-bg-secondary border border-border text-xs font-bold text-text-primary cursor-pointer"
+        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-bg-secondary border border-border text-xs font-bold text-text-primary min-h-[44px] cursor-pointer"
       >
         <X className="w-3 h-3" />
         {t('aiNotice.dismiss')}

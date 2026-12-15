@@ -324,7 +324,7 @@ export default function WeeklyScheduleModal({
                           aria-label={`${t('sched.routine')} ${info.label}`}
                           value={dayPlanRef(dayConfig).kind === 'plan' ? (dayConfig.workoutPlanId || '') : ''}
                           onChange={(e) => handleDayPlanSelect(day, e.target.value)}
-                          className="w-full text-xs font-semibold py-1.5 px-3 rounded-lg bg-bg-card border border-border/80 text-text-primary outline-none focus:border-accent appearance-none pr-8 cursor-pointer"
+                          className="w-full text-xs font-semibold py-1.5 px-3 rounded-lg bg-bg-card border border-border/80 text-text-primary outline-none focus:border-accent appearance-none pr-8 min-h-[44px] cursor-pointer"
                         >
                           {plannedWorkouts.map((plan) => (
                             <option key={plan.id} value={plan.id}>

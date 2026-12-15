@@ -16,8 +16,12 @@
  *    ASCEND does not store the photo.
  *  - 'coach-chat': chat text + training context → the AI fallback
  *    chain; some free-tier text models may retain submitted text.
- * Form Coach needs no notice: it runs 100% on-device (verified —
- * zero network calls in src/features/form-coach).
+ * Form Coach needs no AI notice: the video is analyzed on-device
+ * and never uploaded. Two disclosed exceptions live in the privacy
+ * policy (§1/§2) and the Form Coach privacy line, not here: summary
+ * lines join the coach-chat context above when the user chats, and
+ * first use downloads the ~28 MB MediaPipe model from ASCEND
+ * servers (PoseLandmarkerService MEDIAPIPE_BASE).
  */
 import type { StringKey } from './i18n/en';
 

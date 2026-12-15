@@ -180,7 +180,10 @@ describe('L4 rest timer (static)', () => {
     // the pill is the collapsed timer, so it also hides while the
     // popover (which now carries the countdown) is open.
     expect(aw).toContain('Micro-fix L4 (round 2): one timer UI at a time');
-    expect(aw).toContain('{!completedSetSummary && !isRestPopoverOpen && (');
+    // Batch 13c (P2-P2): the pill moved into the RestTimerPill leaf;
+    // the same guard now reads the hasCompletedSetSummary prop.
+    expect(aw).toContain('{!hasCompletedSetSummary && !isRestPopoverOpen && (');
+    expect(aw).toContain('hasCompletedSetSummary={Boolean(completedSetSummary)}');
   });
 
   it('Escape and X dismiss the overlay and pause the timer', () => {
@@ -191,7 +194,9 @@ describe('L4 rest timer (static)', () => {
     // the mechanism is now the one rest-timer machine — the dismiss
     // callback pauses it. The old pins named the deleted ref/flag
     // implementation (restTargetEndTimeRef / setIsRestRunning).
-    expect(aw).toContain("if (restTimer.status === 'running') restTimer.pause();");
+    // Batch 13c (P2-P2): status is read imperatively from the
+    // external store so the root never subscribes to the tick.
+    expect(aw).toContain("if (restTimer.getSnapshot().status === 'running') restTimer.pause();");
     expect(aw).not.toContain('restTargetEndTimeRef');
     expect(aw).toContain('onClick={dismissSetComplete}');
   });

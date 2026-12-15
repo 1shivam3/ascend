@@ -128,7 +128,7 @@ export default function ConfirmationModal({
             disabled={isConfirmDisabled}
             className={`flex-1 min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100 ${
               variant === 'danger'
-                ? 'bg-accent hover:bg-accent-dim text-accent-on shadow-sm shadow-accent/20'
+                ? 'bg-accent hover:bg-accent-dim hover:text-accent-on-dim text-accent-on shadow-sm shadow-accent/20'
                 : 'bg-text-primary text-bg-primary hover:opacity-90'
             }`}
           >

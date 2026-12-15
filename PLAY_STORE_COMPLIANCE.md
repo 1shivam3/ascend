@@ -1,6 +1,6 @@
 # ASCEND — Google Play Compliance Checklist
 
-Last audited: December 15, 2026 (Batch 7 legal pass: privacy v2.14, AI-sharing disclosure corrected, Data Safety table aligned to code; originally October 20, 2026, PR #13)
+Last audited: December 15, 2026 (Batch 13D legal pass: privacy v2.15, user_state slice enumeration + form-check AI disclosure + complete permissions table; Batch 7 legal pass before it; originally October 20, 2026, PR #13)
 Production URLs (must stay live — Play reviewers fetch them):
 
 - Privacy Policy: https://ascendtonext.vercel.app/privacy
@@ -12,8 +12,8 @@ Production URLs (must stay live — Play reviewers fetch them):
 
 | Requirement | Status | Where / notes |
 |---|---|---|
-| Privacy policy (public URL, accurate) | ✅ Done | `/privacy` v2.14 — discloses Supabase sync, AI providers (Groq → OpenRouter → Google Gemini), Upstash QStash scheduling, Resend email, device-only progress photos, consent-gated diagnostics (GA4 / Sentry / Vercel Analytics), retention + user rights. Contact email constant: `src/lib/legal.ts` (`SUPPORT_EMAIL`). **Must match the email in Play Console.** |
-| Terms of service | ✅ Done | `/terms` v2.14 — 13+ eligibility, medical/assumption-of-risk section, multi-provider AI terms, deletion rights. |
+| Privacy policy (public URL, accurate) | ✅ Done | `/privacy` v2.15 — discloses Supabase sync (incl. the exact 18 `user_state` slices + deletion markers), AI providers (Groq → OpenRouter → Google Gemini) incl. form-check summaries in coach-chat context, Form Coach first-use model download (~28 MB from ASCEND servers; video never uploaded), Upstash QStash scheduling, Resend email, device-only progress photos, consent-gated diagnostics (GA4 / Sentry / Vercel Analytics), retention + user rights. Contact email constant: `src/lib/legal.ts` (`SUPPORT_EMAIL`). **Must match the email in Play Console.** |
+| Terms of service | ✅ Done | `/terms` v2.15 — 13+ eligibility, medical/assumption-of-risk section, multi-provider AI terms, deletion rights. |
 | Health disclaimer (fitness/nutrition ≠ medical advice) | ✅ Done | Terms §2 + `/disclaimer` page + visible line in Settings legal area + link from Settings. |
 | Account deletion in-app | ✅ Done | Settings → Delete Account (typed "DELETE" confirmation). Calls `/api/auth/delete-account`, which purges **all** user tables server-side (incl. `user_feedback`, `push_subscriptions`, `notification_preferences/deliveries`) **and** the Supabase Auth user via service role, then wipes all local `ascend_*`/`sb-*` storage. |
 | Account deletion web URL (Play mandatory: app name + steps + submit) | ✅ Done | `/delete-account` — describes in-app steps and offers an email-verification flow (single-use token via Resend) for users who uninstalled. |
@@ -42,9 +42,9 @@ Reminder notifications use two delivery paths:
   the weekly schedule, meal times, water intervals across the awake window,
   weekly report, nothing inside quiet hours) over a rolling 14-day horizon,
   re-synced on app start, on preference/schedule changes, and on every
-  foreground resume. The plugin merges `POST_NOTIFICATIONS` and
-  `RECEIVE_BOOT_COMPLETED` itself, so scheduled reminders survive reboot and
-  fire while the app is closed.
+  foreground resume. The plugin merges `POST_NOTIFICATIONS`,
+  `RECEIVE_BOOT_COMPLETED`, and `WAKE_LOCK` itself, so scheduled reminders
+  survive reboot and fire while the app is closed.
 
 **FCM is future-only:** native *server-initiated* push (announcements,
 cloud-generated recaps sent to users who never open the app) would need
@@ -62,10 +62,12 @@ Data is **encrypted in transit** (TLS everywhere). Users can request deletion: *
 | Other info (Personal info): gender, height, diet preference, goals, date of birth | Yes, if account created (profile sync) | No (gender/bodyweight ride in AI training context; DOB never sent, minor flag only) | Optional | App functionality, personalization |
 | Email address (Personal info) | Yes, if account created | No | Optional (account) | Account management, account deletion verification |
 | User IDs (Personal info) | Yes (Supabase account ID; no guest ID exists — guest AI quota keys are server-side IP hashes) | No | Required for account; guest mode none | App functionality |
-| Workouts, PRs, body metrics/measurements, nutrition, habits, check-ins, coach plans (Health & fitness) | Yes | Yes — training context shared with AI providers (Groq → OpenRouter → Gemini; free-tier may retain) only when user invokes AI features | Optional (cloud sync + AI features; local-only in Guest Mode) | App functionality, personalization |
+| Workouts, PRs, body metrics/measurements, nutrition, coach plans, and the 18 synced app-state slices — macro goals, weekly schedule, water/creatine/gym-attendance logs, XP, streak, monthly challenges, friend challenges (incl. entered names + scores), run-program enrollment, daily check-ins, custom + favourite foods, PR targets, training profile (incl. injuries/limitations entered), weekly reviews, selected goals, coach state (readiness history, stall flags, deload/calorie-adjustment records) — plus deletion markers (record IDs + timestamps) (Health & fitness) | Yes | Yes — training context (incl. form-check summaries, never video) shared with AI providers (Groq → OpenRouter → Gemini; free-tier may retain) only when user invokes AI features | Optional (cloud sync + AI features; local-only in Guest Mode) | App functionality, personalization |
 | Meal photos (Photos & videos) | Yes — only when the user uses AI meal scan; **not stored on ASCEND servers** | Yes — Groq first, then OpenRouter free-tier vision (may retain), then Google Gemini | Optional (the scan feature) | App functionality |
 | Profile avatar photo (Photos & videos) | Yes, if set + account (synced in profiles.avatar_url) | No | Optional | Account management |
 | Progress photos | **No** — stored only on the user's device, never uploaded | No | — | — |
+| Form Coach video | **No** — analyzed on-device, never uploaded (first use downloads the ~28 MB analysis model from ASCEND servers; no user data sent with it) | No | — | — |
+| Form-check result summaries (Health & fitness) | Yes — kept on-device; a one-line summary may sync inside weekly reviews if signed in | Yes — summary lines included in AI coach-chat context (Groq → OpenRouter → Gemini; free-tier may retain) only when user chats | Optional | App functionality, personalization |
 | Voice recordings | **No** — Android app transcribes on-device; web path may process audio on the browser provider's servers; ASCEND stores no audio | Transcript text only, to AI providers | Optional | App functionality |
 | Push subscription endpoint (Device or other IDs) | Yes, if web reminders enabled (Android reminders are local) | Push service only; QStash trigger carries no personal data | Optional | App functionality (reminders) |
 | Analytics client ID / IP address (Device or other IDs) | Yes — only after consent opt-in (GA4 client ID, Sentry event metadata) | Yes — Google, Vercel, Sentry (processing) | Optional (consent) | Analytics, diagnostics |
@@ -92,12 +94,22 @@ Data is **encrypted in transit** (TLS everywhere). Users can request deletion: *
 
 ## Permissions declarations
 
+Complete merged-manifest set (app manifest + Capacitor plugin manifests;
+verify against the merged manifest on the first Gradle build — UNVERIFIED
+until then). No location, contacts, storage, SMS, phone, or
+background-service permissions anywhere.
+
 | Permission | Why | Play form needed? |
 |---|---|---|
-| `INTERNET` | Cloud sync, AI features, Open Food Facts barcode lookup | No |
-| `CAMERA` | Live barcode scanning + meal photo capture, only while the feature is in use | No (no background use). If asked: "Core functionality — user-initiated scanning." |
-| `POST_NOTIFICATIONS` | User-configured workout / meal / water reminders | No declaration form; runtime prompt handled by the WebView/browser. |
-| _(none)_ | v1 ships **without** Health Connect and **without** exact alarms (owner decision 2026-12-14): the health plugin is removed and `SCHEDULE_EXACT_ALARM` is stripped from the merged manifest | No Health Connect or exact-alarm declaration owed. Verify in the merged manifest before upload (docs/RELEASE.md §4). |
+| `INTERNET` | Cloud sync, AI features, Open Food Facts barcode lookup, Form Coach first-use model download (~28 MB from ASCEND servers) | No (normal permission) |
+| `CAMERA` | Live barcode scanning + meal photo capture, only while the feature is in use; `uses-feature camera required=false` | No declaration form (no background use). Runtime prompt when the scanner/camera opens. If asked: "Core functionality — user-initiated scanning." |
+| `RECORD_AUDIO` | Hands-free voice workout logging via native on-device speech recognition (`@capacitor-community/speech-recognition` also declares it); `uses-feature microphone required=false`; audio never leaves the device in the Android app and is never stored | No declaration form. Runtime prompt when voice logging is first used. If asked: "Core functionality — user-initiated voice logging, transcribed on-device." |
+| `MODIFY_AUDIO_SETTINGS` | Capacitor's WebChromeClient requests it together with `RECORD_AUDIO` for WebView audio capture and denies the whole request if undeclared (manifest AND-17) | No (normal, install-time; no runtime prompt) |
+| `POST_NOTIFICATIONS` | User-configured workout / meal / water reminders, delivered on-device via `@capacitor/local-notifications` | No declaration form. Runtime prompt on Android 13+ is requested by the native plugin from the Reminder Center flow (`requestLocalNotificationPermission` in `src/lib/local-notifications.ts`) — **not** by the WebView/browser; web push is the browser/PWA path only. |
+| `RECEIVE_BOOT_COMPLETED` | Merged in by `@capacitor/local-notifications` so scheduled reminders are restored after reboot | No (normal permission) |
+| `WAKE_LOCK` | Merged in by `@capacitor/local-notifications` so a due reminder can wake the device briefly to post | No (normal permission) |
+| `VIBRATE` | Rest-timer / in-app haptics (`navigator.vibrate` in the WebView) | No (normal permission) |
+| _(none)_ | v1 ships **without** Health Connect and **without** exact alarms (owner decision 2026-12-14): the health plugin is removed and `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM` are stripped from the merged manifest (`tools:node="remove"`); reminders use inexact delivery (`allowWhileIdle: false`) | No Health Connect or exact-alarm declaration owed. Verify in the merged manifest before upload (docs/RELEASE.md §4). |
 
 ## Health apps declaration (Play Console → App content → Health apps)
 

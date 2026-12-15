@@ -903,9 +903,9 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
         {isSelectFamily(flow) && (
           <div className="p-4 sm:p-5 space-y-4 max-h-[80vh] overflow-y-auto">
             {scanError && (
-              <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-600 dark:text-red-400 space-y-2 animate-fade-in">
+              <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-800 dark:text-red-300 dark:text-red-400 space-y-2 animate-fade-in">
                 <div className="flex items-start gap-2.5">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-500" />
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-800 dark:text-red-300" />
                   <div className="space-y-1 flex-1">
                     <span className="font-bold block">{t('scan.notice')}</span>
                     <p className="text-xs text-text-muted leading-relaxed">{scanError}</p>
@@ -919,7 +919,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                     onClick={handleOfflineEstimate}
                     className="text-xs font-semibold text-accent-text hover:underline flex items-center gap-1"
                   >
-                    <Zap className="w-3 h-3 text-amber-400" />
+                    <Zap className="w-3 h-3 text-amber-800 dark:text-amber-400" />
                     <span>{t('scan.estimateOfflineDb')}</span>
                   </button>
                 </div>
@@ -1126,7 +1126,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                     onClick={handleOfflineEstimate}
                     className="text-accent underline font-semibold hover:text-accent-text flex items-center gap-1"
                   >
-                    <Zap className="w-3 h-3 text-amber-400" />
+                    <Zap className="w-3 h-3 text-amber-800 dark:text-amber-400" />
                     <span>{t('scan.estimateOfflineDb')}</span>
                   </button>
                 </div>
@@ -1194,7 +1194,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                 }}
                 className="btn-ghost w-full py-2 text-xs text-accent-text font-semibold hover:bg-accent/10 flex items-center justify-center gap-1"
               >
-                <Zap className="w-3.5 h-3.5 text-amber-400" />
+                <Zap className="w-3.5 h-3.5 text-amber-800 dark:text-amber-400" />
                 <span>{t('scan.instantOffline')}</span>
               </button>
             </div>
@@ -1238,7 +1238,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                 /* Empty / Non-food detection state */
                 <div className="space-y-4 overflow-y-auto min-h-0">
                   <div className="p-5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-center space-y-3">
-                    <div className="w-12 h-12 mx-auto rounded-xl bg-amber-500/20 flex items-center justify-center text-amber-500">
+                    <div className="w-12 h-12 mx-auto rounded-xl bg-amber-500/20 flex items-center justify-center text-amber-800 dark:text-amber-400">
                       <AlertCircle className="w-6 h-6" />
                     </div>
                     <div className="space-y-1">
@@ -1447,7 +1447,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                             toggleCreatine(todayStr, 5);
                             toast.success(t('scan.creatineTakenMsg'), t('scan.creatineTitle'));
                           }}
-                          className="w-full py-2 px-3 rounded-lg bg-accent text-accent-on hover:brightness-105 font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-sm"
+                          className="w-full py-2 px-3 rounded-lg bg-accent text-accent-on hover:bg-accent-dim hover:text-accent-on-dim font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-sm"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>{t('scan.markCreatine')}</span>
@@ -1555,9 +1555,9 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                                       never the model's self-report. */}
                                   <span className={`text-2xs font-mono font-semibold uppercase tracking-wide ${
                                     itemLevel === 'high'
-                                      ? 'text-emerald-500'
+                                      ? 'text-emerald-800 dark:text-emerald-400'
                                       : itemLevel === 'medium'
-                                      ? 'text-amber-500'
+                                      ? 'text-amber-800 dark:text-amber-400'
                                       : 'text-danger'
                                   }`}>
                                     {itemLevel === 'high'
@@ -1580,7 +1580,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                                     unverified estimate with a confirm
                                     action — never presented as fact. */}
                                 {item.verified ? (
-                                  <span className="text-xs text-emerald-500 font-semibold mt-0.5 block">
+                                  <span className="text-xs text-emerald-800 dark:text-emerald-400 font-semibold mt-0.5 block">
                                     {item.macroSource === 'user'
                                       ? t('scan.sourceUser')
                                       : t('scan.sourceDatabase')}
@@ -1591,7 +1591,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                                   </span>
                                 ) : (
                                   <span className="mt-0.5 flex items-center gap-2">
-                                    <span className="text-2xs font-bold uppercase tracking-wide text-amber-500">
+                                    <span className="text-2xs font-bold uppercase tracking-wide text-amber-800 dark:text-amber-400">
                                       {t('scan.notVerified')}
                                     </span>
                                     {item.matchedEntry && (
@@ -1633,7 +1633,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteItem(idx)}
-                                    className="p-1 rounded-md text-text-muted hover:text-red-500 hover:bg-red-500/10 transition-colors"
+                                    className="p-1 rounded-md text-text-muted hover:text-red-800 dark:hover:text-red-300 hover:bg-red-500/10 transition-colors"
                                     title={t('scan.removeFood')}
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -1693,7 +1693,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                                     <button
                                       type="button"
                                       onClick={() => handleEditGramsChange(Math.max(10, editGrams - 25))}
-                                      className="px-2 py-1 rounded bg-bg-card border border-border text-xs font-mono font-bold text-text-muted hover:text-text-primary cursor-pointer"
+                                      className="px-2 py-1 rounded bg-bg-card border border-border text-xs font-mono font-bold text-text-muted hover:text-text-primary min-h-[44px] cursor-pointer"
                                     >
                                       -25g
                                     </button>
@@ -1707,7 +1707,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                                     <button
                                       type="button"
                                       onClick={() => handleEditGramsChange(editGrams + 25)}
-                                      className="px-2 py-1 rounded bg-bg-card border border-border text-xs font-mono font-bold text-text-muted hover:text-text-primary cursor-pointer"
+                                      className="px-2 py-1 rounded bg-bg-card border border-border text-xs font-mono font-bold text-text-muted hover:text-text-primary min-h-[44px] cursor-pointer"
                                     >
                                       +25g
                                     </button>
@@ -1733,7 +1733,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                                       type="number"
                                       value={round1(editProtein)}
                                       onChange={(e) => setEditProtein(Math.max(0, Number(e.target.value)))}
-                                      className="w-full py-1 px-1.5 rounded bg-bg-card border border-border text-xs font-mono text-emerald-400 outline-none text-center font-bold"
+                                      className="w-full py-1 px-1.5 rounded bg-bg-card border border-border text-xs font-mono text-emerald-800 dark:text-emerald-400 outline-none text-center font-bold"
                                     />
                                   </div>
                                   <div>
@@ -1743,7 +1743,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                                       type="number"
                                       value={round1(editCarbs)}
                                       onChange={(e) => setEditCarbs(Math.max(0, Number(e.target.value)))}
-                                      className="w-full py-1 px-1.5 rounded bg-bg-card border border-border text-xs font-mono text-sky-400 outline-none text-center font-bold"
+                                      className="w-full py-1 px-1.5 rounded bg-bg-card border border-border text-xs font-mono text-sky-800 dark:text-sky-400 outline-none text-center font-bold"
                                     />
                                   </div>
                                   <div>
@@ -1753,7 +1753,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                                       type="number"
                                       value={round1(editFat)}
                                       onChange={(e) => setEditFat(Math.max(0, Number(e.target.value)))}
-                                      className="w-full py-1 px-1.5 rounded bg-bg-card border border-border text-xs font-mono text-amber-400 outline-none text-center font-bold"
+                                      className="w-full py-1 px-1.5 rounded bg-bg-card border border-border text-xs font-mono text-amber-800 dark:text-amber-400 outline-none text-center font-bold"
                                     />
                                   </div>
                                 </div>
@@ -1762,7 +1762,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                                   <button
                                     type="button"
                                     onClick={() => setEditingItemIndex(null)}
-                                    className="px-2.5 py-1 text-xs text-text-muted hover:text-text-primary cursor-pointer"
+                                    className="px-2.5 py-1 text-xs text-text-muted hover:text-text-primary min-h-[44px] cursor-pointer"
                                   >
                                     {t('common.cancel')}
                                   </button>
@@ -1830,7 +1830,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                       unverified estimate the user has neither edited
                       nor confirmed. */}
                   {analysis.items.some((it) => itemNeedsConfirmation(it)) && (
-                    <p className="text-xs font-semibold text-amber-500">
+                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-400">
                       {t('scan.confirmHint', {
                         count: analysis.items.filter((it) => itemNeedsConfirmation(it)).length,
                       })}

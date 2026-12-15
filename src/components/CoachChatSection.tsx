@@ -96,7 +96,7 @@ function OldActionCard({
         <button
           type="button"
           onClick={() => setExpanded(true)}
-          className="text-xs font-bold text-accent-text cursor-pointer shrink-0"
+          className="text-xs font-bold text-accent-text min-h-[44px] inline-flex items-center cursor-pointer shrink-0"
         >
           {t('coachChat.showAction')}
         </button>
@@ -109,7 +109,7 @@ function OldActionCard({
       <button
         type="button"
         onClick={() => setExpanded(false)}
-        className="text-xs font-bold text-text-muted cursor-pointer"
+        className="text-xs font-bold text-text-muted min-h-[44px] inline-flex items-center cursor-pointer"
       >
         {t('coachChat.hideAction')}
       </button>
@@ -507,7 +507,7 @@ export default function CoachChatSection() {
         {messages.length > 0 && (
           <button
             type="button"
-            className="ml-auto text-xs font-bold text-accent-text cursor-pointer"
+            className="ml-auto text-xs font-bold text-accent-text min-h-[44px] inline-flex items-center cursor-pointer"
             onClick={() => {
               if (confirmClear) {
                 clearCoachChat();
@@ -547,7 +547,7 @@ export default function CoachChatSection() {
                 key={key}
                 type="button"
                 onClick={() => void send(t(key))}
-                className="px-3 py-1.5 rounded-full border border-border bg-bg-secondary text-xs font-bold text-text-primary cursor-pointer"
+                className="px-3 py-1.5 rounded-full border border-border bg-bg-secondary text-xs font-bold text-text-primary min-h-[44px] cursor-pointer"
               >
                 {t(key)}
               </button>
@@ -646,9 +646,9 @@ export default function CoachChatSection() {
         </div>
       )}
 
-      {error === 'generic' && <p role="alert" className="text-xs text-red-500">{t('coachChat.errorGeneric')}</p>}
-      {error === 'cap' && <p role="alert" className="text-xs text-red-500">{t('coachChat.errorCap')}</p>}
-      {error === 'rate' && <p role="alert" className="text-xs text-red-500">{t('coachChat.errorRateLimit')}</p>}
+      {error === 'generic' && <p role="alert" className="text-xs text-red-800 dark:text-red-300">{t('coachChat.errorGeneric')}</p>}
+      {error === 'cap' && <p role="alert" className="text-xs text-red-800 dark:text-red-300">{t('coachChat.errorCap')}</p>}
+      {error === 'rate' && <p role="alert" className="text-xs text-red-800 dark:text-red-300">{t('coachChat.errorRateLimit')}</p>}
       {dailyLeft !== null && (
         <p className="text-xs text-text-muted">{t('coachChat.dailyLeft', { n: dailyLeft })}</p>
       )}

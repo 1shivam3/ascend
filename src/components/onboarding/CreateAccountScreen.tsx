@@ -164,7 +164,7 @@ export default function CreateAccountScreen({
                 className="w-full px-4 py-3 rounded-xl bg-bg-card border border-border focus:border-accent focus:ring-1 focus:ring-accent text-sm text-text-primary placeholder:text-text-muted/60 outline-none transition"
               />
               {fieldErrors.name && (
-                <p id="create-name-error" role="alert" className="mt-1.5 text-xs text-red-600">
+                <p id="create-name-error" role="alert" className="mt-1.5 text-xs text-red-800 dark:text-red-300">
                   {fieldErrors.name}
                 </p>
               )}
@@ -188,7 +188,7 @@ export default function CreateAccountScreen({
                 className="w-full px-4 py-3 rounded-xl bg-bg-card border border-border focus:border-accent focus:ring-1 focus:ring-accent text-sm text-text-primary placeholder:text-text-muted/60 outline-none transition"
               />
               {fieldErrors.email && (
-                <p id="create-email-error" role="alert" className="mt-1.5 text-xs text-red-600">
+                <p id="create-email-error" role="alert" className="mt-1.5 text-xs text-red-800 dark:text-red-300">
                   {fieldErrors.email}
                 </p>
               )}
@@ -215,7 +215,7 @@ export default function CreateAccountScreen({
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-3 text-text-muted hover:text-text-primary p-1 cursor-pointer transition"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center cursor-pointer transition"
                   aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -224,7 +224,7 @@ export default function CreateAccountScreen({
               {/* Password rule shown before submit, not only after
                   failure; on error the alert replaces the hint (R16). */}
               {fieldErrors.password ? (
-                <p id="create-password-error" role="alert" className="mt-1.5 text-xs text-red-600">
+                <p id="create-password-error" role="alert" className="mt-1.5 text-xs text-red-800 dark:text-red-300">
                   {fieldErrors.password}
                 </p>
               ) : (
@@ -236,7 +236,7 @@ export default function CreateAccountScreen({
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-2 py-3.5 px-6 rounded-xl bg-accent hover:bg-accent-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
+              className="w-full mt-2 py-3.5 px-6 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100"
             >
               {loading ? (
                 <>

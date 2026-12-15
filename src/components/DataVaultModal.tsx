@@ -384,8 +384,8 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
           <div
             className={`p-3 rounded-xl flex items-center gap-2 text-xs font-mono animate-fade-in ${
               message.type === 'success'
-                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
+                ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 border border-emerald-500/30'
+                : 'bg-rose-500/10 text-rose-800 dark:text-rose-300 border border-rose-500/30'
             }`}
           >
             {message.type === 'success' ? (
@@ -402,7 +402,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
             honestly, here where the remedy (Download Backup) lives,
             instead of letting changes silently stop surviving restarts. */}
         {getStorageWriteFailed() && (
-          <div className="p-3 rounded-xl flex items-center gap-2 text-xs font-mono bg-amber-500/10 text-amber-400 border border-amber-500/30">
+          <div className="p-3 rounded-xl flex items-center gap-2 text-xs font-mono bg-amber-500/10 text-amber-800 dark:text-amber-400 border border-amber-500/30">
             <AlertTriangle className="w-4 h-4 flex-shrink-0" />
             <span>
               Device storage is full — your latest changes could not be saved on this device and may not
@@ -449,7 +449,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
         ) : showDeleteConfirm ? (
           /* Delete Confirmation Safeguard Sheet */
           <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-3 animate-fade-in">
-            <div className="flex items-center gap-2 text-rose-400">
+            <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300">
               <AlertTriangle className="w-5 h-5 flex-shrink-0" />
               <h4 className="font-bold text-sm">{t('vault.safeguardTitle')}</h4>
             </div>
@@ -461,7 +461,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
               <button
                 type="button"
                 onClick={handleDeleteWithBackup}
-                className="w-full py-2.5 px-3 rounded-lg bg-accent text-bg-primary font-bold text-xs flex items-center justify-center gap-2 hover:brightness-110 active:scale-98 transition-all shadow-sm font-mono"
+                className="w-full py-2.5 px-3 rounded-lg bg-accent text-accent-on font-bold text-xs flex items-center justify-center gap-2 hover:bg-accent-dim hover:text-accent-on-dim active:scale-98 transition-all shadow-sm font-mono"
               >
                 <Download className="w-4 h-4" />
                 <span>{t('vault.downloadDelete')}</span>
@@ -470,7 +470,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
               <button
                 type="button"
                 onClick={handleDeleteWithoutBackup}
-                className="w-full py-2 px-3 rounded-lg bg-rose-500/20 text-rose-400 border border-rose-500/40 hover:bg-rose-500/30 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all font-mono"
+                className="w-full py-2 px-3 rounded-lg bg-rose-500/20 text-rose-800 dark:text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all font-mono"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{t('vault.deleteNoBackup')}</span>
@@ -509,7 +509,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
                   onClick={handleRequestFileAccess}
                   className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl bg-bg-secondary hover:bg-bg-elevated border border-border text-center transition-all active:scale-[0.98]"
                 >
-                  <Upload className="w-5 h-5 text-emerald-400" />
+                  <Upload className="w-5 h-5 text-emerald-800 dark:text-emerald-400" />
                   <span className="text-xs font-semibold text-text-primary">{t('vault.restoreBackup')}</span>
                   <span className="text-2xs text-text-muted font-mono">{t('vault.uploadJson')}</span>
                 </button>
@@ -525,7 +525,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
               />
 
               {/* SEC-14: plaintext-export warning at the export site. */}
-              <p className="text-xs text-amber-500/90 leading-relaxed pt-1">
+              <p className="text-xs text-amber-800/90 dark:text-amber-400/90 leading-relaxed pt-1">
                 {t('vault.plaintextWarning')}
               </p>
               <p className="text-xs text-text-muted text-center pt-1 font-mono">
@@ -547,7 +547,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
             <div className="space-y-2 p-3.5 rounded-xl bg-bg-secondary/70 border border-border/70">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-800 dark:text-emerald-400" />
                   <span className="text-2xs font-mono uppercase font-bold text-text-primary">
                     {t('vault.csvTitle')}
                   </span>
@@ -562,9 +562,9 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
               <button
                 type="button"
                 onClick={() => csvFileInputRef.current?.click()}
-                className="btn-secondary w-full py-2 px-3 text-xs font-semibold flex items-center justify-center gap-2 hover:border-emerald-500/40 hover:text-emerald-400"
+                className="btn-secondary w-full py-2 px-3 text-xs font-semibold flex items-center justify-center gap-2 hover:border-emerald-500/40 hover:text-emerald-800 dark:hover:text-emerald-400"
               >
-                <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                <Upload className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400" />
                 <span>{t('vault.uploadCsv')}</span>
               </button>
               <input
@@ -579,7 +579,7 @@ export default function DataVaultModal({ isOpen, onClose, startAtDeleteConfirm }
 
             {/* Privacy status — computed, never hardcoded (Task 1.2) */}
             <div className="flex items-center gap-2 p-3 rounded-xl bg-bg-secondary/40 border border-border/40 text-xs text-text-muted font-mono">
-              <Shield className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+              <Shield className="w-4 h-4 text-emerald-800 dark:text-emerald-400 flex-shrink-0" />
               <span>{t(dataLocationKey)}</span>
             </div>
 

@@ -132,7 +132,7 @@ export default function FuelPrefsPrompt({ onDone }: FuelPrefsPromptProps) {
               key={opt.id}
               type="button"
               onClick={() => setActivity(opt.id)}
-              className={`px-3 py-2 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+              className={`px-3 py-2 rounded-full text-xs font-bold transition-all min-h-[44px] cursor-pointer border ${
                 activity === opt.id
                   ? 'bg-accent border-accent text-accent-on'
                   : 'bg-bg-card border-border text-text-primary'
@@ -177,7 +177,7 @@ export default function FuelPrefsPrompt({ onDone }: FuelPrefsPromptProps) {
         <button
           type="button"
           onClick={handleSave}
-          className="flex-1 py-3 px-4 rounded-xl bg-accent hover:bg-accent-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all cursor-pointer text-center"
+          className="flex-1 py-3 px-4 rounded-xl bg-accent hover:bg-accent-dim hover:text-accent-on-dim active:scale-[0.99] text-accent-on font-semibold text-sm transition-all cursor-pointer text-center"
         >
           {t('common.save')}
         </button>

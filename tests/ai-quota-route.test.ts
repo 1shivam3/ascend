@@ -3,14 +3,16 @@ import { POST } from '../src/app/api/ai/coach/route';
 
 /**
  * Audit F-02 (brief option A), route level: the ai/coach route enforces
- * the per-actor daily quota AFTER the per-minute IP check and BEFORE
- * body parsing, via the real ai-quota module. Only the rate-limit
- * backing store is mocked (controllable per test); the quota decision,
- * the 429 shape, and the 503 mapping are all real code.
+ * the per-actor daily quota AFTER the per-minute IP check and — since
+ * P2-S3 (Batch 13) — after body parsing/validation, via the real
+ * ai-quota module. Only the rate-limit backing store is mocked
+ * (controllable per test); the quota decision, the 429 shape, and the
+ * 503 mapping are all real code.
  */
 
 const quotaState = vi.hoisted(() => ({
   mode: 'allow' as 'allow' | 'deny' | 'down',
+  claims: 0,
 }));
 
 vi.mock('@/lib/rate-limit', () => {
@@ -18,6 +20,7 @@ vi.mock('@/lib/rate-limit', () => {
   return {
     checkRateLimit: vi.fn(async () => ({ success: true, resetMs: 0 })),
     checkRateLimitForKey: vi.fn(async () => {
+      quotaState.claims += 1;
       if (quotaState.mode === 'deny') {
         return { success: false, resetMs: 60000, remaining: 0, limit: 10 };
       }
@@ -44,6 +47,7 @@ function post(body: unknown, headers: Record<string, string> = {}): Request {
 
 beforeEach(() => {
   quotaState.mode = 'allow';
+  quotaState.claims = 0;
 });
 
 describe('ai/coach daily quota wiring', () => {
@@ -58,11 +62,12 @@ describe('ai/coach daily quota wiring', () => {
     expect(res.headers.get('Retry-After')).toBeTruthy();
   });
 
-  it('quota is checked BEFORE body handling: denied quota + oversized body still 429, not 413', async () => {
+  it('P2-S3: oversized body is rejected 413 WITHOUT claiming quota (was: claim-first 429)', async () => {
     quotaState.mode = 'deny';
     const res = await POST(post(JSON.stringify({ pad: 'x'.repeat(70 * 1024) })));
-    expect(res.status).toBe(429);
-    expect((await res.json()).error).toBe('AI_QUOTA_EXCEEDED');
+    expect(res.status).toBe(413);
+    // The invalid request never touched the shared daily bucket.
+    expect(quotaState.claims).toBe(0);
   });
 
   it('limiter outage → 503 (fail-closed, same as the per-minute check)', async () => {

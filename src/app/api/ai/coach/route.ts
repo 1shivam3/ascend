@@ -96,7 +96,7 @@ interface CoachRequestBody {
 import { RateLimitUnavailableError, checkRateLimit } from '@/lib/rate-limit';
 import { validateCoachOutput } from '@/lib/coach-output';
 import { detectSafetyStop, COACH_CHAT_REFER_OUT } from '@/lib/coach-chat';
-import { checkAiDailyQuota, aiQuotaExceededResponse, AiActorAuthError } from '@/lib/ai-quota';
+import { resolveAiActor, claimAiDailyQuota, aiQuotaExceededResponse, AiActorAuthError } from '@/lib/ai-quota';
 import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse } from '@/lib/server-security';
 
 export async function POST(req: Request) {
@@ -122,15 +122,17 @@ export async function POST(req: Request) {
     return rateLimitResponse(rateLimit.resetMs);
   }
 
-  // F-02 (audit): per-actor daily AI quota — signed-in users get a
-  // higher cap, guests a lower one; the shared 500/day global cap
-  // remains the fleet backstop inside the provider layer. Enforced
-  // before body parsing so a denied call consumes nothing downstream.
+  // F-02 (audit) + P2-S3 (Batch 13): per-actor daily AI quota —
+  // signed-in users get a higher cap, guests a lower one; the shared
+  // 500/day global cap remains the fleet backstop inside the provider
+  // layer. The actor is RESOLVED here (a present-but-unverifiable
+  // Bearer token still 401s before anything else) but the quota slot
+  // is CLAIMED only after the body is parsed and validated below, so
+  // malformed/empty requests no longer burn the shared guest bucket.
+  // The per-minute burst limit above still gates the validation work.
+  let actor;
   try {
-    const quota = await checkAiDailyQuota(req);
-    if (!quota.allowed) {
-      return aiQuotaExceededResponse(quota.actor, quota.resetMs);
-    }
+    actor = await resolveAiActor(req);
   } catch (err) {
     if (err instanceof AiActorAuthError) {
       // Gauntlet R7: present-but-unverifiable Bearer token fails closed.
@@ -138,9 +140,6 @@ export async function POST(req: Request) {
         { error: 'UNAUTHORIZED', message: 'Invalid or expired session token. Sign in again to continue.' },
         { status: 401 }
       );
-    }
-    if (err instanceof RateLimitUnavailableError) {
-      return rateLimitUnavailableResponse();
     }
     throw err;
   }
@@ -214,6 +213,21 @@ export async function POST(req: Request) {
           },
         });
       }
+    }
+
+    // P2-S3: body parsed, capped, and safety-screened — claim the
+    // daily quota slot now, before any provider call. Invalid and
+    // safety-stop requests above never reach this claim.
+    try {
+      const quota = await claimAiDailyQuota(actor);
+      if (!quota.allowed) {
+        return aiQuotaExceededResponse(quota.actor, quota.resetMs);
+      }
+    } catch (err) {
+      if (err instanceof RateLimitUnavailableError) {
+        return rateLimitUnavailableResponse();
+      }
+      throw err;
     }
 
     let systemInstruction = '';

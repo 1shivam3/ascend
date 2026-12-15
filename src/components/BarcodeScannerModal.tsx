@@ -766,7 +766,7 @@ export default function BarcodeScannerModal({
                 {/* Camera Error / Fallback display — compact: manual entry lives below */}
                 {cameraError && (
                   <div className="absolute inset-0 p-4 bg-bg-card/95 flex flex-col items-center justify-center text-center z-10 overflow-y-auto">
-                    <AlertCircle className="w-7 h-7 text-amber-500 mb-1.5 shrink-0" />
+                    <AlertCircle className="w-7 h-7 text-amber-800 dark:text-amber-400 mb-1.5 shrink-0" />
                     <p className="text-xs text-text-primary font-medium">{cameraError}</p>
                     {cameraDenied ? (
                       <div className="mt-3 w-full max-w-xs text-left">
@@ -780,7 +780,7 @@ export default function BarcodeScannerModal({
                       <button
                         type="button"
                         onClick={startCamera}
-                        className="mt-3 px-4 py-2 rounded-xl bg-bg-secondary border border-border text-xs text-accent-text font-semibold flex items-center justify-center gap-1.5 hover:bg-bg-secondary/80 transition-colors cursor-pointer"
+                        className="mt-3 px-4 py-2 rounded-xl bg-bg-secondary border border-border text-xs text-accent-text font-semibold flex items-center justify-center gap-1.5 hover:bg-bg-secondary/80 transition-colors min-h-[44px] cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" /> {t('scan2.retryCamera')}
                       </button>
@@ -841,7 +841,7 @@ export default function BarcodeScannerModal({
                   <div className="flex items-center gap-2">
                     <span className={`w-2 h-2 rounded-full ${isNotFoundInDB ? 'bg-amber-400' : 'bg-emerald-500'}`} />
                     <span className={`text-2xs font-mono font-bold uppercase tracking-wider ${
-                      isNotFoundInDB ? 'text-amber-400' : 'text-emerald-500'
+                      isNotFoundInDB ? 'text-amber-800 dark:text-amber-400' : 'text-emerald-800 dark:text-emerald-400'
                     }`}>
                       {isNotFoundInDB ? t('scan2.newBarcode') : t('scan2.verified')}
                     </span>
@@ -849,7 +849,7 @@ export default function BarcodeScannerModal({
                   <button
                     type="button"
                     onClick={handleScanAgain}
-                    className="text-xs font-mono text-text-muted hover:text-accent-text flex items-center gap-1 px-2 py-1 rounded-lg bg-bg-card border border-border cursor-pointer transition-colors"
+                    className="text-xs font-mono text-text-muted hover:text-accent-text flex items-center gap-1 px-2 py-1 rounded-lg bg-bg-card border border-border min-h-[44px] cursor-pointer transition-colors"
                   >
                     <RefreshCw className="w-3 h-3" /> {t('scan2.scanAnother')}
                   </button>
@@ -874,7 +874,7 @@ export default function BarcodeScannerModal({
                         type="button"
                         onClick={() => labelInputRef.current?.click()}
                         disabled={isScanningLabel}
-                        className="w-full py-2 px-3 rounded-xl bg-accent/20 hover:bg-accent/30 border border-accent/40 text-accent-text font-bold text-xs flex items-center justify-center gap-1.5 disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100 transition-colors cursor-pointer"
+                        className="w-full py-2 px-3 rounded-xl bg-accent/20 hover:bg-accent/30 border border-accent/40 text-accent-text font-bold text-xs flex items-center justify-center gap-1.5 disabled:bg-bg-secondary disabled:text-text-muted disabled:border-border disabled:shadow-none disabled:opacity-100 transition-colors min-h-[44px] cursor-pointer"
                       >
                         {isScanningLabel ? (
                           <>
@@ -933,7 +933,7 @@ export default function BarcodeScannerModal({
                               key={s}
                               type="button"
                               onClick={() => handleSelectSuggestion(s)}
-                              className="w-full text-left px-3 py-2 text-xs font-medium text-text-primary hover:bg-bg-secondary flex items-center justify-between cursor-pointer"
+                              className="w-full text-left px-3 py-2 text-xs font-medium text-text-primary hover:bg-bg-secondary flex items-center justify-between min-h-[44px] cursor-pointer"
                             >
                               <span>{s}</span>
                               <span className="text-2xs font-mono text-accent-text">{t('scan2.autoFill')}</span>
@@ -988,7 +988,7 @@ export default function BarcodeScannerModal({
                             value={manualProtein}
                             aria-label={t('meals.protein')}
                             onChange={(e) => { dirtyMacroFieldsRef.current.add('protein'); setManualProtein(e.target.value); }}
-                            className="w-full text-center font-mono font-bold text-xs text-emerald-500 bg-transparent outline-none tabular-nums p-0"
+                            className="w-full text-center font-mono font-bold text-xs text-emerald-800 dark:text-emerald-400 bg-transparent outline-none tabular-nums p-0"
                           />
                         </div>
                         <div className="bg-bg-card p-1.5 rounded-xl border border-border text-center">
@@ -1049,7 +1049,7 @@ export default function BarcodeScannerModal({
                         setServingMode('serving');
                         setCustomQty(1);
                       }}
-                      className={`flex-1 py-1.5 px-2 rounded-xl border text-center transition-colors cursor-pointer ${
+                      className={`flex-1 py-1.5 px-2 rounded-xl border text-center transition-colors min-h-[44px] cursor-pointer ${
                         servingMode === 'serving'
                           ? 'bg-accent/20 border-accent text-accent font-bold'
                           : 'bg-bg-card border-border text-text-muted hover:text-text-primary'
@@ -1063,7 +1063,7 @@ export default function BarcodeScannerModal({
                         setServingMode('100g');
                         setCustomQty(100);
                       }}
-                      className={`flex-1 py-1.5 px-2 rounded-xl border text-center transition-colors cursor-pointer ${
+                      className={`flex-1 py-1.5 px-2 rounded-xl border text-center transition-colors min-h-[44px] cursor-pointer ${
                         servingMode === '100g'
                           ? 'bg-accent/20 border-accent text-accent font-bold'
                           : 'bg-bg-card border-border text-text-muted hover:text-text-primary'
@@ -1104,7 +1104,7 @@ export default function BarcodeScannerModal({
                     <span className="text-2xs text-text-muted uppercase">CAL</span>
                   </div>
                   <div className="p-2 rounded-xl bg-bg-card border border-border/80">
-                    <span className="text-xs font-bold text-emerald-500 block">
+                    <span className="text-xs font-bold text-emerald-800 dark:text-emerald-400 block">
                       {round1(currentFoodItem.proteinG)}g
                     </span>
                     <span className="text-2xs text-text-muted uppercase">PRO</span>

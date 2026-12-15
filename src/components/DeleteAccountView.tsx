@@ -20,7 +20,12 @@ import {
 import { apiFetch } from '@/lib/api-client';
 import { getSupabase } from '@/lib/supabase/client';
 import { parseDeletionUrl } from '@/lib/deletion-url';
-import { markLoggedOut } from '@/lib/logged-out-latch';
+import { markLoggedOut, LOGGED_OUT_LATCH_KEY } from '@/lib/logged-out-latch';
+import { useStore, PURGE_MARKER_KEY } from '@/lib/store';
+import { useCoachChatStore, COACH_CHAT_STORAGE_KEY } from '@/lib/coach-chat-store';
+import { cancelMainStorePersist } from '@/lib/debounced-persist';
+import { PRESERVED_LOCAL_KEYS, purgeAppCaches } from '@/lib/storage';
+import { TAB_LEADER_KEY } from '@/lib/tab-leader';
 import { SUPPORT_EMAIL } from '@/lib/legal';
 import { localizedUserMessage } from '@/lib/user-error';
 import { useTranslation } from '@/lib/i18n';
@@ -33,6 +38,103 @@ import {
 } from '@/lib/deletion-flow';
 
 export type { DeletionStatus } from '@/lib/deletion-flow';
+
+/**
+ * P2-F1: complete local wipe after account deletion.
+ *
+ * The old wipe removed keys while iterating localStorage by
+ * index — every removal shifted the next key into the current
+ * index, skipping every other ascend_/sb- key (progress photos,
+ * archived history, the emergency snapshot that resurrects the
+ * profile on boot, sync meta, auth tokens could all survive). It
+ * also never cancelled the debounced persist (a write scheduled
+ * <2s before deletion recreated ascend_store in full), never
+ * reset in-memory state, wrote no purge marker (other tabs kept
+ * the deleted user's state and rewrote it), and never purged
+ * Cache Storage.
+ *
+ * This wipe reuses the canonical paths instead:
+ *  1. cancelMainStorePersist — no pending debounced write may
+ *     land after the wipe;
+ *  2. clearAllData — in-memory fresh slate + purgeLocalAppData
+ *     (collect-then-remove of every purgeable ascend_* key,
+ *     cache purge, leader re-claim) + purge marker so other tabs
+ *     converge and stale snapshot timers abort;
+ *  3. coach-chat memory + its persisted key (its own store);
+ *  4. collect-then-remove sweep for sb-* auth tokens and any
+ *     ascend_* key written back during the wipe itself (e.g. the
+ *     coach-chat persist) — with exactly three exceptions that
+ *     are not user data and must survive for the wipe itself to
+ *     hold: the purge marker (other tabs converge on it), the
+ *     logged-out latch (blocks silent resurrection), and the
+ *     tab-leader record (removing it reopens the B1b vacuum the
+ *     re-claim just closed). PRESERVED_LOCAL_KEYS (backend config
+ *     + theme) also survive, matching every other purge path;
+ *  5. sessionStorage ascend_/sb- sweep, latch set, final persist
+ *     cancel in case a subscriber scheduled a write mid-wipe.
+ */
+export function wipeLocalDataAfterAccountDeletion(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    cancelMainStorePersist();
+    useStore.getState().clearAllData();
+    try {
+      useCoachChatStore.getState().clearCoachChat();
+      localStorage.removeItem(COACH_CHAT_STORAGE_KEY);
+    } catch {
+      // Best-effort: the sweep below still removes the key.
+    }
+    const keep = new Set<string>([
+      ...PRESERVED_LOCAL_KEYS,
+      PURGE_MARKER_KEY,
+      LOGGED_OUT_LATCH_KEY,
+      TAB_LEADER_KEY,
+    ]);
+    // Collect BEFORE removing — removing while iterating by index
+    // is the original P2-F1 skip bug.
+    const localKeys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k) localKeys.push(k);
+    }
+    for (const k of localKeys) {
+      if ((k.startsWith('ascend_') || k.startsWith('sb-')) && !keep.has(k)) {
+        try {
+          localStorage.removeItem(k);
+        } catch {
+          // Best effort per key; one failure must not stop the rest.
+        }
+      }
+    }
+    try {
+      const sessionKeys: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (k) sessionKeys.push(k);
+      }
+      for (const k of sessionKeys) {
+        if (k.startsWith('ascend_') || k.startsWith('sb-')) {
+          try {
+            sessionStorage.removeItem(k);
+          } catch {}
+        }
+      }
+    } catch {
+      // sessionStorage unavailable (private mode) — nothing to sweep.
+    }
+    // clearAllData's purge already fires this; call again so the
+    // cache purge is explicit on this path even if that changes.
+    void purgeAppCaches();
+    markLoggedOut();
+    cancelMainStorePersist();
+  } catch {
+    // Best-effort local wipe: server deletion already reported;
+    // a storage failure here must not crash the result screen.
+    try {
+      markLoggedOut();
+    } catch {}
+  }
+}
 
 export interface DeleteAccountViewProps {
   initialStatus?: DeletionStatus;
@@ -256,36 +358,8 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
     }
   };
 
-  /** Wipes client-side cache and tokens upon deletion */
-  const wipeLocalData = () => {
-    if (typeof window !== 'undefined') {
-      try {
-        const keysToRemove = [
-          'ascend_store',
-          'ascend_profile',
-          'ascend_prs',
-          'ascend_workouts',
-          'ascend_meals',
-          'ascend_body_metrics',
-          'ascend_emergency_snapshot',
-          'ascend_planned_workouts',
-          'ascend_telemetry_consent',
-          'ascend_reminders',
-          'ascend_notification_prefs',
-        ];
-        keysToRemove.forEach((k) => localStorage.removeItem(k));
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && (k.startsWith('sb-') || k.startsWith('ascend_'))) {
-            localStorage.removeItem(k);
-          }
-        }
-        markLoggedOut();
-      } catch {
-        // Best effort local wipe
-      }
-    }
-  };
+  /** Wipes client-side cache and tokens upon deletion (P2-F1). */
+  const wipeLocalData = wipeLocalDataAfterAccountDeletion;
 
   return (
     <main
@@ -409,7 +483,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
 
           {/* ACTIVE SESSION BADGE */}
           {flow.session.kind === 'signed-in' && sessionUser && (
-            <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2">
+            <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-400 text-xs flex items-center gap-2">
               <UserCheck className="size-4 shrink-0" />
               <span>
                 {t('del.authedAs', { email: sessionUser.email })}
@@ -421,7 +495,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
           {status === 'complete' && (
             <div
               data-testid="status-complete"
-              className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 space-y-2"
+              className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-400 space-y-2"
             >
               <div className="flex items-center gap-2 font-bold text-xs">
                 <CheckCircle2 className="size-4 shrink-0" />
@@ -443,7 +517,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
           {status === 'partial' && (
             <div
               data-testid="status-partial"
-              className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 space-y-2"
+              className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-400 space-y-2"
             >
               <div className="flex items-center gap-2 font-bold text-xs">
                 <AlertTriangle className="size-4 shrink-0" />
@@ -473,7 +547,7 @@ export function DeleteAccountView(props: DeleteAccountViewProps) {
           {status === 'skipped' && (
             <div
               data-testid="status-skipped"
-              className="p-3.5 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-400 space-y-2"
+              className="p-3.5 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-700 dark:text-blue-400 space-y-2"
             >
               <div className="flex items-center gap-2 font-bold text-xs">
                 <CloudOff className="size-4 shrink-0" />

@@ -58,19 +58,19 @@ export default function TermsPage() {
         </span>
         <ul className="space-y-1.5 text-sm">
           <li className="flex items-start gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
             <span>ASCEND is an analytical workout journal, NOT a doctor, physical therapist, or clinical dietitian.</span>
           </li>
           <li className="flex items-start gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
             <span>Heavy resistance training carries inherent risks of injury; you voluntarily assume all training risks.</span>
           </li>
           <li className="flex items-start gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
             <span>Your data is stored locally on your device by default. If you sign in, it also syncs to your private cloud account (see Section 3). In Guest Mode, you are responsible for maintaining your own backup files via the Data Vault.</span>
           </li>
           <li className="flex items-start gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-800 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
             <span>AI features are synthetic assistants with an integrated in-app reporting button for content review.</span>
           </li>
         </ul>

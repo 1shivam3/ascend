@@ -297,19 +297,19 @@ export default function PolicyDecisionCard({
           {/* Status Badge with distinct text & icon */}
           {isPending && (
             <Badge variant="warning" size="sm" className="flex items-center gap-1">
-              <Clock className="w-3 h-3 text-amber-400" />
+              <Clock className="w-3 h-3 text-amber-800 dark:text-amber-400" />
               <span>{t('pdc.pendingReview')}</span>
             </Badge>
           )}
           {isAccepted && !isApplied && (
             <Badge variant="success" size="sm" className="flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+              <CheckCircle2 className="w-3 h-3 text-emerald-800 dark:text-emerald-400" />
               <span>{t('pdc.accepted')}</span>
             </Badge>
           )}
           {isAccepted && isApplied && (
             <Badge variant="success" size="sm" className="flex items-center gap-1 font-mono">
-              <CheckCheck className="w-3 h-3 text-emerald-400" />
+              <CheckCheck className="w-3 h-3 text-emerald-800 dark:text-emerald-400" />
               <span>{t('pdc.applied')}</span>
             </Badge>
           )}
@@ -391,7 +391,7 @@ export default function PolicyDecisionCard({
         >
           <span
             className={`text-2xs uppercase font-bold block ${
-              isOverridden ? 'text-accent-text' : isAccepted ? 'text-emerald-400' : 'text-text-muted'
+              isOverridden ? 'text-accent-text' : isAccepted ? 'text-emerald-800 dark:text-emerald-400' : 'text-text-muted'
             }`}
           >
             {isOverridden
@@ -489,7 +489,7 @@ export default function PolicyDecisionCard({
             {/* Relevant Limitations & Missing Data */}
             {hasLimitations && (
               <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/25 space-y-1">
-                <div className="flex items-center gap-1.5 text-amber-400 font-bold text-2xs uppercase font-mono">
+                <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-400 font-bold text-2xs uppercase font-mono">
                   <AlertTriangle className="w-3 h-3" />
                   <span>{t('pdc.limitations')}</span>
                 </div>
@@ -610,7 +610,7 @@ export default function PolicyDecisionCard({
               <div className="space-y-0.5">
                 {isApplied ? (
                   <>
-                    <span className="text-emerald-400 font-bold flex items-center gap-1">
+                    <span className="text-emerald-800 dark:text-emerald-400 font-bold flex items-center gap-1">
                       <CheckCheck className="w-3.5 h-3.5 inline shrink-0" />
                       {t('pdc.appliedTo', { plan: appliedPlanName, date: decision.appliedAt?.split('T')[0] ?? '' })}
                     </span>
@@ -620,7 +620,7 @@ export default function PolicyDecisionCard({
                   </>
                 ) : (
                   <>
-                    <span className="text-emerald-400 font-bold flex items-center gap-1">
+                    <span className="text-emerald-800 dark:text-emerald-400 font-bold flex items-center gap-1">
                       <CheckCircle2 className="w-3.5 h-3.5 inline shrink-0" />
                       {t('pdc.acceptedOn', { date: decision.acceptedAt ? decision.acceptedAt.split('T')[0] : t('pdc.recentReview') })}
                     </span>
@@ -695,7 +695,7 @@ export default function PolicyDecisionCard({
                   variant="outline"
                   size="sm"
                   disabled
-                  className="opacity-80 cursor-not-allowed font-mono text-emerald-400 border-emerald-500/40 text-xs"
+                  className="opacity-80 cursor-not-allowed font-mono text-emerald-800 dark:text-emerald-400 border-emerald-500/40 text-xs"
                   aria-disabled="true"
                 >
                   {t('pdc.appliedToPlan')}
@@ -764,7 +764,7 @@ export default function PolicyDecisionCard({
 
             {candidatePlans.length === 0 ? (
               <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2 text-xs">
-                <div className="flex items-center gap-2 font-bold text-amber-400 font-mono">
+                <div className="flex items-center gap-2 font-bold text-amber-800 dark:text-amber-400 font-mono">
                   <AlertTriangle className="w-4 h-4" />
                   <span>{t('pdc.noPlans')}</span>
                 </div>
@@ -857,13 +857,13 @@ export default function PolicyDecisionCard({
                   </div>
 
                   <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
-                    <span className="text-2xs uppercase font-bold text-emerald-400 block">
+                    <span className="text-2xs uppercase font-bold text-emerald-800 dark:text-emerald-400 block">
                       {t('pdc.newTemplate')}
                     </span>
                     <span className="text-sm font-black text-text-primary block mt-1">
                       {t('pdc.wxr', { weight: decision.proposedPrescription.weight ?? 0, unit: decision.proposedPrescription.unit ?? userUnit, reps: decision.proposedPrescription.reps ?? 0 })}
                     </span>
-                    <span className="text-2xs text-emerald-400 block mt-0.5">
+                    <span className="text-2xs text-emerald-800 dark:text-emerald-400 block mt-0.5">
                       {t('pdc.setsRpe', { sets: decision.proposedPrescription.sets ?? 0, rpe: decision.proposedPrescription.targetRpe ?? 8 })}
                     </span>
                   </div>
@@ -893,7 +893,7 @@ export default function PolicyDecisionCard({
 
                 {/* Validation Warnings / Blocks */}
                 {validationResult && !validationResult.valid && (
-                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 space-y-1 text-xs">
+                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-300 space-y-1 text-xs">
                     <div className="flex items-center gap-1.5 font-bold font-mono text-xs">
                       <AlertTriangle className="w-3.5 h-3.5" />
                       <span>{t('pdc.blocked')}</span>
@@ -906,7 +906,7 @@ export default function PolicyDecisionCard({
 
                 {/* Already Applied Notice */}
                 {validationResult?.alreadyApplied && (
-                  <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 space-y-1 text-xs">
+                  <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-400 space-y-1 text-xs">
                     <div className="flex items-center gap-1.5 font-bold font-mono text-xs">
                       <CheckCheck className="w-3.5 h-3.5" />
                       <span>{t('pdc.alreadyApplied')}</span>

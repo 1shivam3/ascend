@@ -1225,7 +1225,7 @@ export default function Onboarding() {
               <button
                 type="button"
                 onClick={() => setCurrentScreen('details')}
-                className="text-xs font-bold text-accent-text hover:underline cursor-pointer"
+                className="text-xs font-bold text-accent-text hover:underline min-h-[44px] inline-flex items-center cursor-pointer"
               >
                 {t('onboarding.foodTargetMissingCta')}
               </button>

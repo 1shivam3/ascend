@@ -111,7 +111,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border pb-3">
-          <div className="flex items-center gap-2 text-amber-500">
+          <div className="flex items-center gap-2 text-amber-800 dark:text-amber-400">
             <div className="w-8 h-8 rounded-xl bg-amber-500/15 flex items-center justify-center">
               <Sparkles className="w-5 h-5 fill-amber-500/20 stroke-amber-500" />
             </div>
@@ -135,7 +135,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
         {/* 1-Tap Intake Action Card */}
         <div className="card p-4 bg-gradient-to-br from-bg-card to-amber-500/5 border border-amber-500/25 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="section-title text-2xs text-amber-600 block mb-0">
+            <span className="section-title text-2xs text-amber-800 dark:text-amber-400 block mb-0">
               {t('creatine.todaysIntake')}
             </span>
             <span className="text-xs font-semibold text-text-muted">
@@ -172,7 +172,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
             <span className="section-title text-2xs block mb-0">
               {t('creatine.consistency')}
             </span>
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded-full">
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-800 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
               <Flame className="w-3.5 h-3.5 fill-amber-500 stroke-amber-500" />
               {t('creatine.dayStreak', { count: stats.currentStreak })}
             </span>
@@ -226,7 +226,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
           {/* Low Supply Warning Banner */}
           {isLowSupply && (
             <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center gap-2 text-amber-800 dark:text-amber-300 text-xs font-medium">
-              <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-amber-800 dark:text-amber-400 shrink-0" />
               <span>
                 <strong>{t('creatine.lowSupply')}</strong> {t('creatine.lowSupplyMsg', { days: daysRemaining })}
               </span>
@@ -246,7 +246,7 @@ export default function CreatineModal({ isOpen, onClose }: CreatineModalProps) {
               <span className="text-2xs text-text-muted uppercase font-bold block">{t('creatine.estDays')}</span>
               <span
                 className={`font-bold text-sm ${
-                  isLowSupply ? 'text-amber-500' : 'text-emerald-600'
+                  isLowSupply ? 'text-amber-800 dark:text-amber-400' : 'text-emerald-800 dark:text-emerald-400'
                 }`}
               >
                 ~{daysRemaining}
