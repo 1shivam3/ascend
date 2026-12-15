@@ -75,7 +75,11 @@ function input(over: Partial<WeeklyReviewInput> = {}): WeeklyReviewInput {
   return {
     anyDateInWeek: '2026-10-14',
     workouts: [],
-    plannedWorkouts: [],
+    // FUNC-60: SCHEDULE references plan p1 — the fixture must carry
+    // the live plan, or the days are (correctly) deleted-plan days.
+    plannedWorkouts: [
+      { id: 'p1', name: 'Upper', createdAt: '2026-10-05T12:00:00', exercises: [] },
+    ] as PlannedWorkout[],
     weeklySchedule: SCHEDULE,
     athleteModel: null,
     coachBlocks: getInitialCoachBlocksState(),
@@ -355,14 +359,18 @@ describe('buildWeeklyReview — cold-start eligibility (UI-1b-02)', () => {
     expect(review.revisions.some((r) => r.kind === 'schedule_move')).toBe(false);
   });
 
-  it('no plan record: the earliest data the user actually has is the anchor', () => {
-    // A lone check-in on Wednesday of the review week (the plan record
-    // itself is gone): Wed/Fri are eligible, Monday predates the data.
+  it('no plan record: schedule days pointing at a deleted plan are not planned (FUNC-60)', () => {
+    // A lone check-in on Wednesday of the review week, and the plan
+    // record itself is gone: the Mon/Wed/Fri schedule refs dangle, so
+    // nothing was planned and nothing was missed.
     const review = buildWeeklyReview(
-      input({ dailyCheckins: { '2026-10-14': { sleep: 3, soreness: 3 } } })
+      input({
+        plannedWorkouts: [],
+        dailyCheckins: { '2026-10-14': { sleep: 3, soreness: 3 } },
+      })
     );
-    expect(review.sessionsPlanned).toBe(2);
-    expect(review.missedDays).toEqual(['wednesday', 'friday']);
+    expect(review.sessionsPlanned).toBe(0);
+    expect(review.missedDays).toEqual([]);
   });
 
   it('first-full-week persona: a plan from the prior week scores the whole week', () => {

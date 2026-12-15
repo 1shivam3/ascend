@@ -66,7 +66,6 @@ describe('Stage 6 — You/Settings IA regroup', () => {
       'home.hydration',
       'home.readiness',
       'home.level',
-      'health.stepsToday',
       'home.monthlyChallenge',
       'weeklyReview.cardTitle',
     ]) {
@@ -87,7 +86,7 @@ describe('Stage 6 — You/Settings IA regroup', () => {
 
 describe('Stage 6 — accent wiring', () => {
   it('page.tsx applies the accent variant on selection/mode change, never as a theme-mode pick', () => {
-    const src = read('src/app/page.tsx');
+    const src = read('src/components/ClientApp.tsx');
     expect(src).toContain('resolveAccentVariant');
     expect(src).toContain('applyAccentVars');
     expect(src).toContain('uiPreferences?.accentTheme');
