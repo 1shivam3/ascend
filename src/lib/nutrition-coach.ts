@@ -1,8 +1,12 @@
-import { FOOD_DB, type ActivityLevel } from './macros';
+import { FOOD_DB, dietForProteinTarget, type ActivityLevel } from './macros';
 import { formatCalories, formatNumber } from './formatters';
 import type { DietPreference, MacroGoals, MealDayKind } from './types';
 import type { LocalizedSentence } from './coach-i18n';
-import { minorMaintenanceFor, type MinorTargetProfile } from './minor-targets';
+import {
+  minorMaintenanceFor,
+  unknownAgeMaintenanceFor,
+  type MinorTargetProfile,
+} from './minor-targets';
 
 /**
  * Nutrition coach — vegetarian protein guidance, whole-day adaptation,
@@ -85,6 +89,55 @@ const ANCHORS: AnchorDef[] = [
   { foodKey: 'dal tadka', grams: 150, detail: '1 katori dal tadka', diets: VEG },
 ];
 
+/**
+ * P3-P1 (Batch 15): the diet a suggestion surface may assume.
+ * Onboarding seeds dietPreference 'non_vegetarian' without asking;
+ * treating that seed as an answer made the first protein suggestion
+ * to a vegetarian chicken. Provenance decides: source 'user' = the
+ * picked diet; source 'default' = unanswered. Legacy profiles carry
+ * no source — a restrictive diet there could only have been picked
+ * (the seed is non_vegetarian), while a legacy 'non_vegetarian' is
+ * indistinguishable from the seed and stays unanswered until the
+ * user confirms it in the picker. Unanswered gets the safe pool
+ * (vegan anchors only: no meat, egg, fish, or dairy) — never a
+ * food the user may not eat.
+ */
+export type SuggestionDiet = DietPreference | 'unknown';
+
+export function resolveDietForSuggestions(
+  profile:
+    | { dietPreference?: DietPreference | null; dietPreferenceSource?: 'user' | 'default' | null }
+    | null
+    | undefined,
+): SuggestionDiet {
+  // One provenance implementation (macros.dietForProteinTarget,
+  // P3-P3) — suggestion pool and protein target must never disagree
+  // about whether the user answered the diet question.
+  return dietForProteinTarget(profile);
+}
+
+/**
+ * P4-P1D (Batch 17): should the FuelPrefs card show? First visit:
+ * yes until asked. But users who dismissed it BEFORE the diet
+ * question existed (Batch 15) were never re-asked, so their diet
+ * stayed unknown forever behind a forever-flag. Re-ask exactly
+ * once when the diet is still unanswered (source default/unknown)
+ * and the one-time re-ask has not happened; answering or
+ * dismissing that re-ask settles it for good.
+ */
+export function shouldShowFuelPrefsPrompt(args: {
+  asked: boolean;
+  dietReasked: boolean;
+  profile:
+    | { dietPreference?: DietPreference | null; dietPreferenceSource?: 'user' | 'default' | null }
+    | null
+    | undefined;
+}): boolean {
+  if (!args.asked) return true;
+  if (args.dietReasked) return false;
+  return resolveDietForSuggestions(args.profile) === 'unknown';
+}
+
 function anchorProtein(def: AnchorDef): number {
   const entry = FOOD_DB[def.foodKey];
   if (!entry) return 0;
@@ -109,7 +162,7 @@ export interface ProteinGapSuggestion {
  * useful to say.
  */
 export function getProteinGapSuggestion(input: {
-  diet: DietPreference;
+  diet: SuggestionDiet;
   proteinLoggedG: number;
   proteinTargetG: number;
   hour: number;
@@ -121,7 +174,11 @@ export function getProteinGapSuggestion(input: {
   const gapG = Math.round(proteinTargetG - proteinLoggedG);
   if (gapG < 15) return null;
 
-  const eligible = ANCHORS.filter((a) => a.diets.includes(diet))
+  // P3-P1: unanswered diet → vegan-safe pool only (anchors whose
+  // diets include 'vegan' carry no meat/egg/fish/dairy).
+  const eligible = ANCHORS.filter((a) =>
+    diet === 'unknown' ? a.diets.includes('vegan') : a.diets.includes(diet),
+  )
     .map((a) => ({ detail: a.detail, proteinG: anchorProtein(a) }))
     .filter((a) => a.proteinG > 0);
   if (eligible.length === 0) return null;
@@ -254,11 +311,14 @@ export function getDayKindTargets(
   // it must not claim the ×0.7 cut or the +400 buffer either. The
   // numbers returned here stay as computed: the displayed number comes
   // from dayScaledGoals, which applies the clamp; this note is what
-  // MealsPage renders. Profiles the clamp cannot hold (adults, unknown
-  // ages, placeholder stats — where the scaled number genuinely shows)
-  // keep the original notes byte-identical.
+  // MealsPage renders. P4-K1S (Batch 17): unknown-age profiles with
+  // real stats are held at maintenance by dayScaledGoals too, so
+  // their note must not claim the ×0.7 cut either. Profiles the clamp
+  // cannot hold (known-age adults, placeholder stats — where no
+  // target displays at all) keep the original notes byte-identical.
   const minorAtMaintenance =
-    minorMaintenanceFor(profile, profile?.activityLevel) !== null;
+    minorMaintenanceFor(profile, profile?.activityLevel) !== null ||
+    unknownAgeMaintenanceFor(profile, profile?.activityLevel) !== null;
   switch (kind) {
     case 'no_grain_fast':
       return {

@@ -1,5 +1,7 @@
-import QRCode from 'qrcode';
+// PERF-7: qrcode loads on first QR generation (share modal only),
+// not with every cold start that imports program-sharing.
 import { PlannedWorkout, PlannedExercise } from './types';
+import { clampWorkoutReps, clampWorkoutWeight } from './workout-engine';
 
 export interface DecodedProgram {
   name: string;
@@ -12,25 +14,69 @@ export interface DecodedProgram {
 }
 
 /**
+ * FUNC-102: the coach note + description as ONE stored text. Import
+ * folds both into plan.description (the note used to be displayed
+ * then dropped), so duplicate detection compares the same combined
+ * text on both sides.
+ */
+export function programMetaText(
+  notes?: string,
+  description?: string,
+): string | undefined {
+  const parts = [notes, description]
+    .map((s) => (s || '').trim())
+    .filter((s, i, arr) => s.length > 0 && arr.indexOf(s) === i);
+  return parts.length > 0 ? parts.join('\n') : undefined;
+}
+
+export interface ProgramSignatureMeta {
+  description?: string;
+  goalTag?: string;
+  intensityMode?: 'rpe' | 'percent';
+}
+
+/**
  * Content signature for duplicate detection: re-importing the same
  * shared link must not mint another copy of the same plan every time.
+ * FUNC-102: notes/goal/intensity are part of the content — a
+ * re-import carrying a new coach note is NOT "already exists".
  */
-export function programContentSignature(name: string, exercises: PlannedExercise[]): string {
+export function programContentSignature(
+  name: string,
+  exercises: PlannedExercise[],
+  meta?: ProgramSignatureMeta,
+): string {
   const exSig = (exercises || [])
     .map(
       (e) =>
-        `${(e.name || '').trim().toLowerCase()}|${e.targetSets ?? ''}|${e.targetReps ?? ''}|${e.targetWeight ?? ''}|${e.targetUnit || 'kg'}|${e.targetRpe ?? ''}`
+        `${(e.name || '').trim().toLowerCase()}|${e.targetSets ?? ''}|${e.targetReps ?? ''}|${e.targetWeight ?? ''}|${e.targetUnit || 'kg'}|${e.targetRpe ?? ''}|${(e.notes || '').trim().toLowerCase()}`
     )
     .join(';;');
-  return `${(name || '').trim().toLowerCase()}::${exSig}`;
+  const metaSig = [
+    (meta?.description || '').trim().toLowerCase(),
+    (meta?.goalTag || '').trim().toLowerCase(),
+    meta?.intensityMode || 'rpe',
+  ].join('|');
+  return `${(name || '').trim().toLowerCase()}::${metaSig}::${exSig}`;
 }
 
 export function findDuplicateProgram(
   plans: PlannedWorkout[],
   program: DecodedProgram
 ): PlannedWorkout | undefined {
-  const sig = programContentSignature(program.name, program.exercises);
-  return (plans || []).find((p) => programContentSignature(p.name, p.exercises) === sig);
+  const sig = programContentSignature(program.name, program.exercises, {
+    description: programMetaText(program.notes, program.description),
+    goalTag: program.goalTag,
+    intensityMode: program.intensityMode,
+  });
+  return (plans || []).find(
+    (p) =>
+      programContentSignature(p.name, p.exercises, {
+        description: p.description,
+        goalTag: p.goalTag,
+        intensityMode: p.intensityMode,
+      }) === sig,
+  );
 }
 
 /**
@@ -69,7 +115,8 @@ function fromBase64Unicode(str: string): string {
 export function encodeProgramForSharing(
   plan: PlannedWorkout,
   coachName?: string,
-  notes?: string
+  notes?: string,
+  opts?: { includeDescription?: boolean }
 ): string {
   const payload = {
     v: 1, // schema version
@@ -77,7 +124,12 @@ export function encodeProgramForSharing(
     c: coachName || undefined,
     nt: notes || undefined,
     // Plan-level context used to be silently dropped in transit.
-    d: plan.description || undefined,
+    // FUNC-66: the share modal seeds its note field FROM the
+    // description, so once the sender edits (or clears) that field
+    // the description must not ride along separately — clearing the
+    // note used to leave the same text encoded as `d`. Callers that
+    // seeded the note pass includeDescription:false once touched.
+    d: opts?.includeDescription === false ? undefined : plan.description || undefined,
     g: plan.goalTag || undefined,
     im: plan.intensityMode === 'percent' ? 'percent' : undefined,
     ex: plan.exercises.map((e) => ({
@@ -120,12 +172,19 @@ export function decodeProgramFromHash(hashString: string): DecodedProgram | null
     const jsonStr = fromBase64Unicode(b64);
     const parsed = JSON.parse(jsonStr);
 
+    // FUNC-67: a corrupt/truncated/future link must fail loudly at
+    // the caller, never import a hollow program. Require the exact
+    // schema version this build writes, a non-blank name, and at
+    // least one exercise.
     if (
       !parsed ||
       typeof parsed !== 'object' ||
       Array.isArray(parsed) ||
-      !parsed.n ||
+      parsed.v !== 1 ||
+      typeof parsed.n !== 'string' ||
+      !parsed.n.trim() ||
       !Array.isArray(parsed.ex) ||
+      parsed.ex.length === 0 ||
       Object.prototype.hasOwnProperty.call(parsed, '__proto__')
     ) {
       return null;
@@ -137,21 +196,33 @@ export function decodeProgramFromHash(hashString: string): DecodedProgram | null
     const exercises: PlannedExercise[] = rawExercises.map((item: any) => {
       const sets = parseInt(String(item?.s), 10);
       const reps = parseInt(String(item?.r), 10);
-      const weight = typeof item?.w === 'number' && !isNaN(item.w) ? Math.min(1000, Math.max(0, item.w)) : undefined;
+      const targetUnit = item?.u === 'lbs' ? 'lbs' : 'kg';
+      // P4-C2P (Batch 17): clamp at the import boundary with the
+      // SAME caps persist-sanitize applies (500 kg / 1102.3 lbs
+      // unit-aware, 100 reps) — a share link carrying 1000 kg /
+      // 200 reps used to import verbatim, then silently rewrite
+      // to 500/100 on reload. What the import preview shows is
+      // now exactly what will be stored.
+      const weight =
+        typeof item?.w === 'number' && Number.isFinite(item.w)
+          ? clampWorkoutWeight(item.w, targetUnit)
+          : undefined;
 
       return {
-        name: String(item?.n || 'Exercise').slice(0, 100).trim(),
+        name: String(item?.n || '').slice(0, 100).trim(),
         targetSets: !isNaN(sets) ? Math.min(30, Math.max(1, sets)) : 3,
-        targetReps: !isNaN(reps) ? Math.min(200, Math.max(1, reps)) : 8,
+        targetReps: !isNaN(reps) ? Math.max(1, clampWorkoutReps(reps)) : 8,
         targetWeight: weight,
-        targetUnit: item?.u === 'lbs' ? 'lbs' : 'kg',
+        targetUnit,
         targetRpe:
           typeof item?.rpe === 'number' && !isNaN(item.rpe)
             ? Math.min(10, Math.max(1, item.rpe))
             : undefined,
         notes: item?.nt ? String(item.nt).slice(0, 200).trim() : undefined,
       };
-    });
+    }).filter((e: PlannedExercise) => e.name.length > 0);
+
+    if (exercises.length === 0) return null;
 
     return {
       name: String(parsed.n).slice(0, 100).trim(),
@@ -173,6 +244,7 @@ export function decodeProgramFromHash(hashString: string): DecodedProgram | null
  */
 export async function generateProgramQRCode(shareUrl: string): Promise<string> {
   try {
+    const { default: QRCode } = await import('qrcode');
     const dataUrl = await QRCode.toDataURL(shareUrl, {
       errorCorrectionLevel: 'M',
       margin: 2,

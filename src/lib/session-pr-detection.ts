@@ -39,18 +39,41 @@ export function getBestPRForExercise(
 }
 
 /**
- * Records minted by THIS session: dated on the workout's day and for
- * one of the workout's exercises. A PR set in an earlier session the
- * same day is not this session's news and is excluded.
+ * Records minted by THIS session. FUNC-89: when the workout id is
+ * known, attribution is exact — only records stamped with that
+ * session id count, so an earlier same-day session's PR is never
+ * re-announced. Legacy callers without an id keep the day+exercise
+ * heuristic.
  */
 export function detectSessionPRs(
   prs: PersonalRecord[] | null | undefined,
-  workout: { date: string; exercises: { name: string }[] } | null | undefined,
+  workout:
+    | { id?: string; date: string; exercises: { name: string }[] }
+    | null
+    | undefined,
 ): PersonalRecord[] {
   if (!workout) return [];
+  const names = new Set((workout.exercises || []).map((e) => keyOf(e.name)));
+  if (workout.id) {
+    const day = dayOf(workout.date);
+    return (prs || []).filter((pr) => {
+      if (!names.has(keyOf(pr.exercise))) return false;
+      if (pr.workoutId) return pr.workoutId === workout.id;
+      // Legacy unstamped record: attributable only when same day and
+      // no stamped record proves another session owned that lift
+      // that day (otherwise it may be the earlier session's PR).
+      if (!day || dayOf(pr.date) !== day) return false;
+      return !(prs || []).some(
+        (other) =>
+          other.workoutId &&
+          other.workoutId !== workout.id &&
+          keyOf(other.exercise) === keyOf(pr.exercise) &&
+          dayOf(other.date) === day,
+      );
+    });
+  }
   const day = dayOf(workout.date);
   if (!day) return [];
-  const names = new Set((workout.exercises || []).map((e) => keyOf(e.name)));
   return (prs || []).filter(
     (pr) => dayOf(pr.date) === day && names.has(keyOf(pr.exercise)),
   );

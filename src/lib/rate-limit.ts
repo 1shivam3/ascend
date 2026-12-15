@@ -23,6 +23,11 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
+import { clientIpFromHeaders } from './client-ip';
+import {
+  fetchWithTimeout,
+  SUPABASE_SERVER_TIMEOUT_MS,
+} from './supabase/fetch-timeout';
 
 interface RateLimitRecord {
   /** Start of the current anchored window (ms since epoch). */
@@ -38,6 +43,21 @@ interface RateLimitRecord {
  * Each key maps to an array of request timestamps within the sliding window.
  */
 const rateLimitStore = new Map<string, RateLimitRecord>();
+
+/**
+ * P2-S10: hard cap on in-memory buckets. Keys are attacker-influenced
+ * (IP diversity), so the fallback store must not grow without bound
+ * between 5-minute prunes. At the cap, expired windows go first, then
+ * least-recently-used buckets (Map order; hits refresh position).
+ * Evicting a live bucket resets that one limit — the accepted cost of
+ * a bounded store, and strictly better than unbounded memory growth.
+ */
+export const RATE_LIMIT_STORE_MAX_ENTRIES = 10_000;
+
+/** Exported for tests: current in-memory bucket count. */
+export function rateLimitStoreSizeForTests(): number {
+  return rateLimitStore.size;
+}
 
 /** Exported for test cleanup: resets the in-memory rate limit store and client. */
 export function resetRateLimitStoreForTests(): void {
@@ -71,6 +91,10 @@ function getRateLimiterSupabase() {
   try {
     supabaseRateLimiter = createClient(url, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      // REL-3: the RPC runs before the AI provider deadline; a hung
+      // Supabase must fail (into the fail-closed / fallback path),
+      // never hang the route unboundedly.
+      global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
     });
   } catch {
     supabaseRateLimiter = null;
@@ -118,31 +142,15 @@ export interface RateLimitResult {
 }
 
 /**
- * Validates basic IP address string format to prevent header injection or bloated key allocations.
- */
-function isValidIpFormat(ip: string): boolean {
-  if (!ip || ip.length > 45) return false;
-  return /^[0-9a-fA-F:.]+$/.test(ip);
-}
-
-/**
- * Extracts the real client IP from standard reverse proxy headers.
- * Prioritizes trusted edge headers (Cloudflare, verified proxy) over client-spoofable forwarded headers.
+ * Extracts the canonical client IP from trusted edge headers
+ * (x-vercel-forwarded-for, then first x-forwarded-for entry; P2-S5
+ * strict parse + canonicalization in lib/client-ip.ts, shared with
+ * the middleware floor). cf-connecting-ip / x-real-ip are NOT set by
+ * Vercel's edge and stay ignored (P1-2). Anything unparseable is the
+ * loopback fallback bucket — one shared limit, never a bypass.
  */
 export function getClientIp(req: Request): string {
-  // P1-2: cf-connecting-ip and x-real-ip are NOT set by Vercel's edge —
-  // anyone could send them and rotate their apparent IP at will,
-  // defeating every per-IP rate limit. Only x-forwarded-for is trusted,
-  // first entry only (the edge-written client IP on this hosting), and
-  // only when it parses as an IP. Everything else is the loopback
-  // fallback, which rate-limits as a single bucket rather than a bypass.
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) {
-    const firstIp = forwarded.split(',')[0]?.trim();
-    if (firstIp && isValidIpFormat(firstIp)) return firstIp;
-  }
-
-  return '127.0.0.1';
+  return clientIpFromHeaders(req.headers, '127.0.0.1');
 }
 
 /**
@@ -157,7 +165,19 @@ function checkRateLimitInMemory(key: string, options: RateLimitOptions): RateLim
 
   let record = rateLimitStore.get(key);
   if (!record || record.windowMs !== options.windowMs || now >= record.windowStartMs + record.windowMs) {
+    if (!record && rateLimitStore.size >= RATE_LIMIT_STORE_MAX_ENTRIES) {
+      pruneRateLimitStoreForTests(now);
+      while (rateLimitStore.size >= RATE_LIMIT_STORE_MAX_ENTRIES) {
+        const oldest = rateLimitStore.keys().next().value;
+        if (oldest === undefined) break;
+        rateLimitStore.delete(oldest);
+      }
+    }
     record = { windowStartMs: now, count: 0, windowMs: options.windowMs };
+    rateLimitStore.set(key, record);
+  } else {
+    // Refresh LRU position so eviction drops idle buckets first.
+    rateLimitStore.delete(key);
     rateLimitStore.set(key, record);
   }
 

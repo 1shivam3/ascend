@@ -87,6 +87,26 @@ type PresenceMessage =
   | { type: 'takeover'; tabId: string }
   | { type: 'bye'; tabId: string };
 
+/**
+ * P3-N2: promotion handler — invoked SYNCHRONOUSLY when a
+ * follower becomes leader (banner takeover, leader-exit bye,
+ * stale-record tick claim), never on the initial election. The
+ * store registers a rehydrate here: a follower's in-memory state
+ * is stale by definition, and without rehydrating from disk its
+ * first edit/persist/sync-push overwrote the leader's newer
+ * blob. Synchronous invocation matters: the rehydrate's storage
+ * read cancels this tab's suppressed pending persist write
+ * before anything can flush it as leader. Registered from
+ * store.ts (this module cannot import the store — cycle).
+ */
+let promotionHandler: (() => void | Promise<void>) | null = null;
+
+export function setTabPromotionHandler(
+  handler: (() => void | Promise<void>) | null,
+): void {
+  promotionHandler = handler;
+}
+
 export class TabLeaderGuard {
   readonly tabId: string;
   private deps: TabLeaderDeps;
@@ -96,6 +116,15 @@ export class TabLeaderGuard {
   private channel: BroadcastChannelLike | null = null;
   private listeners = new Set<() => void>();
   private started = false;
+  /**
+   * Batch 17 (follower LOW): true while a promotion rehydrate is
+   * in flight. Rehydrate is async — a same-tick edit after
+   * takeover used to write stale in-memory state before the
+   * rehydrate landed. While pending, shouldSuppressWrites()
+   * stays true, so persist/sync/stamp writers all hold off
+   * until the disk state is in.
+   */
+  private promotionPending = false;
 
   constructor(deps: TabLeaderDeps) {
     this.deps = deps;
@@ -112,7 +141,15 @@ export class TabLeaderGuard {
 
   /** True when this tab should suppress persist writes + sync pushes. */
   shouldSuppressWrites(): boolean {
-    return this.started && !this.leader && this.otherPresent;
+    return (
+      this.promotionPending ||
+      (this.started && !this.leader && this.otherPresent)
+    );
+  }
+
+  /** True while a promotion rehydrate is still in flight. */
+  isPromotionPending(): boolean {
+    return this.promotionPending;
   }
 
   /**
@@ -209,11 +246,41 @@ export class TabLeaderGuard {
     this.setState(false, false);
   }
 
-  /** Follower action: become the leader; the old leader steps down. */
-  takeOver(): void {
+  /**
+   * Follower action: become the leader; the old leader steps
+   * down. P3-N2: a follower taking over rehydrates from disk
+   * (promotion handler) before it can write. The one opt-out is
+   * clearAllData's post-purge re-claim: disk was just purged and
+   * this tab's fresh in-memory slate is the truth — rehydrating
+   * there would resurrect purged state.
+   */
+  takeOver(opts?: { skipPromotionHandler?: boolean }): void {
+    const wasLeader = this.leader;
     this.claim();
     this.setState(true, this.otherPresent);
     this.broadcast({ type: 'takeover', tabId: this.tabId });
+    if (!wasLeader && !opts?.skipPromotionHandler) this.notifyPromotion();
+  }
+
+  /** P3-N2: follower→leader transition — rehydrate before writing. */
+  private notifyPromotion(): void {
+    try {
+      const result = promotionHandler?.();
+      if (result && typeof result.then === 'function') {
+        this.promotionPending = true;
+        const done = () => {
+          this.promotionPending = false;
+          this.listeners.forEach((cb) => {
+            try {
+              cb();
+            } catch {}
+          });
+        };
+        void result.then(done, done);
+      }
+    } catch {
+      // The handler must never break leadership transitions.
+    }
   }
 
   // ── internals ──────────────────────────────────────────────────────
@@ -275,10 +342,13 @@ export class TabLeaderGuard {
     } else {
       if (!record || !this.isFresh(record)) {
         // Leader died without a bye (crash/kill) — take over.
+        // P3-N2: auto-promotion rehydrates from disk first.
         this.claim();
         this.setState(true, false);
+        this.notifyPromotion();
       } else if (record.tabId === this.tabId) {
         this.setState(true, this.otherPresent);
+        this.notifyPromotion();
       } else {
         this.setState(false, true);
       }
@@ -302,6 +372,8 @@ export class TabLeaderGuard {
       if (!this.leader && (!record || record.tabId === msg.tabId || !this.isFresh(record))) {
         this.claim();
         this.setState(true, false);
+        // P3-N2: auto-promotion rehydrates from disk first.
+        this.notifyPromotion();
       }
     }
   }

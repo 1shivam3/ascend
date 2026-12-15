@@ -85,8 +85,19 @@ export interface StreakResult {
  */
 export function calculateStreak(input: StreakCalcInput): StreakResult {
   const today = input.todayStr ?? getLocalTodayStr();
-  const active = new Set(input.dailyActivity);
-  let freezesAvailable = Math.max(0, Math.floor(input.freezesAvailable));
+  // FUNC-107: duplicates dedupe via Set (a repeated date used to
+  // break the longest run); malformed entries never count.
+  const active = new Set(
+    (input.dailyActivity || []).filter(
+      (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d),
+    ),
+  );
+  // FUNC-60: NaN freezes propagated (Math.max(0, NaN) is NaN, and
+  // NaN > 0 is false so the freeze silently never applied while the
+  // persisted count stayed NaN). Non-finite means none available.
+  let freezesAvailable = Number.isFinite(input.freezesAvailable)
+    ? Math.max(0, Math.floor(input.freezesAvailable))
+    : 0;
 
   // Longest run over the whole history (freezes only apply to the live run).
   const sorted = Array.from(active).sort();
@@ -108,7 +119,8 @@ export function calculateStreak(input: StreakCalcInput): StreakResult {
 
   // Today may be inactive (day in progress) — start the run from yesterday
   // without breaking or consuming anything.
-  if (!active.has(cursor)) {
+  const todayIsGrace = !active.has(cursor);
+  if (todayIsGrace) {
     cursor = shiftDate(cursor, -1);
   }
 
@@ -120,12 +132,24 @@ export function calculateStreak(input: StreakCalcInput): StreakResult {
   // The first miss inside the run: auto-consume a freeze — but ONLY if it
   // actually bridges to more active days behind the miss. Burning a freeze
   // that saves nothing would punish the user for a streak that's already gone.
-  if (currentStreak > 0 && !active.has(cursor) && freezesAvailable > 0) {
+  // FUNC-79: when today is still grace and YESTERDAY was the miss,
+  // currentStreak is 0 here — the freeze must bridge yesterday now,
+  // or by tomorrow there are two misses and the streak is
+  // unrecoverable. (Active 16+17, missed 18, today 19 inactive,
+  // 1 freeze -> streak survives instead of reading 0.)
+  if (
+    (currentStreak > 0 || todayIsGrace) &&
+    !active.has(cursor) &&
+    freezesAvailable > 0
+  ) {
     const behind = shiftDate(cursor, -1);
     if (active.has(behind)) {
       freezesAvailable--;
       freezeConsumed = true;
       freezeAppliedTo = cursor;
+      // FUNC-60: the bridged day counts toward the streak length —
+      // the freeze kept the streak alive that day.
+      currentStreak++;
       cursor = behind;
       while (active.has(cursor)) {
         currentStreak++;
@@ -180,7 +204,31 @@ export function refreshFreezeWeek(
   today: Date = new Date(),
 ): StreakState {
   const weekStart = getLocalTodayStr(getMondayOfWeek(today));
-  if (state.weekStart === weekStart) return state;
+  // FUNC-60: refill ONLY when a later Monday has actually arrived.
+  // Any-difference refilled on a future weekStart too, so moving the
+  // device clock forward/back farmed a fresh freeze each toggle.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(state.weekStart || '') && weekStart <= state.weekStart) {
+    // Sanitize NaN inventory even when no refill is due.
+    if (
+      Number.isFinite(state.freezesAvailable) &&
+      Number.isFinite(state.freezesUsedThisWeek) &&
+      Number.isFinite(state.longestStreak)
+    ) {
+      return state;
+    }
+    return {
+      ...state,
+      freezesAvailable: Number.isFinite(state.freezesAvailable)
+        ? Math.max(0, Math.floor(state.freezesAvailable))
+        : 0,
+      freezesUsedThisWeek: Number.isFinite(state.freezesUsedThisWeek)
+        ? Math.max(0, Math.floor(state.freezesUsedThisWeek))
+        : 0,
+      longestStreak: Number.isFinite(state.longestStreak)
+        ? Math.max(0, Math.floor(state.longestStreak))
+        : 0,
+    };
+  }
   return {
     ...state,
     weekStart,
@@ -197,12 +245,14 @@ export function applyStreakResult(
   state: StreakState,
   result: StreakResult,
 ): StreakState {
+  // FUNC-60: NaN never persists through here.
+  const sane = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
   return {
     ...state,
-    freezesAvailable: result.freezesAvailable,
+    freezesAvailable: sane(result.freezesAvailable),
     freezesUsedThisWeek:
-      state.freezesUsedThisWeek + (result.freezeConsumed ? 1 : 0),
-    longestStreak: Math.max(state.longestStreak, result.longestStreak),
+      sane(state.freezesUsedThisWeek) + (result.freezeConsumed ? 1 : 0),
+    longestStreak: Math.max(sane(state.longestStreak), sane(result.longestStreak)),
     ...(result.freezeConsumed && result.freezeAppliedTo
       ? { freezeAppliedTo: result.freezeAppliedTo }
       : {}),

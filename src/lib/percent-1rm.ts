@@ -79,9 +79,12 @@ export function estimateE1rmKg(
   let bestPr = 0;
   for (const pr of prs || []) {
     if (mainCompoundKey(pr.exercise) !== key) continue;
-    const fromStored = pr.oneRepMax > 0 ? pr.oneRepMax : 0;
+    // FUNC-91: non-finite PR values never price a suggestion.
+    const fromStored = Number.isFinite(pr.oneRepMax) && pr.oneRepMax > 0 ? pr.oneRepMax : 0;
     const fromSet =
-      pr.weightKg > 0 && pr.reps > 0 ? calculateOneRepMax(pr.weightKg, pr.reps) : 0;
+      Number.isFinite(pr.weightKg) && pr.weightKg > 0 && Number.isFinite(pr.reps) && pr.reps > 0
+        ? calculateOneRepMax(pr.weightKg, pr.reps)
+        : 0;
     bestPr = Math.max(bestPr, fromStored, fromSet);
   }
   if (bestPr > 0) return Math.round(bestPr * 10) / 10;
@@ -92,7 +95,7 @@ export function estimateE1rmKg(
       if (mainCompoundKey(ex.name) !== key) continue;
       for (const s of ex.sets || []) {
         if (!isSetCompleted(s) || s.isWarmup) continue;
-        if (typeof s.weight !== 'number' || !(s.weight > 0) || !(s.reps > 0)) continue;
+        if (typeof s.weight !== 'number' || !Number.isFinite(s.weight) || !(s.weight > 0) || !Number.isFinite(s.reps) || !(s.reps > 0)) continue;
         const e1rm = calculateOneRepMax(toKg(s.weight, s.unit), s.reps);
         if (e1rm > bestWorkout) bestWorkout = e1rm;
       }
@@ -104,6 +107,7 @@ export function estimateE1rmKg(
 /** Round to a loadable step: 2.5 kg or 5 lbs, never below one step. */
 export function roundToLoadable(weight: number, unit: Unit): number {
   const step = unit === 'lbs' ? 5 : 2.5;
+  if (!Number.isFinite(weight) || weight <= 0) return step;
   return Math.max(step, Math.round(weight / step) * step);
 }
 
@@ -122,8 +126,13 @@ export function percentSetWeights(
   setCount: number,
   unit: Unit
 ): number[] {
-  const e1rm = unit === 'lbs' ? kgToLbs(e1rmKg) : e1rmKg;
-  const count = Math.max(1, setCount || 1);
+  // FUNC-91: NaN e1RM / Infinity set count must not throw or emit
+  // Infinity suggestions.
+  const safeE1rmKg = Number.isFinite(e1rmKg) && e1rmKg > 0 ? e1rmKg : 0;
+  const e1rm = unit === 'lbs' ? kgToLbs(safeE1rmKg) : safeE1rmKg;
+  const count = Number.isFinite(setCount)
+    ? Math.min(50, Math.max(1, Math.floor(setCount) || 1))
+    : 1;
   return Array.from({ length: count }, (_, i) =>
     roundToLoadable(e1rm * (i === 0 ? TOP_SET_PCT : BACKOFF_PCT), unit)
   );
@@ -143,7 +152,8 @@ export function buildPercentSuggestions(
   const out: Record<number, PercentSuggestion> = {};
   if (plan.intensityMode !== 'percent') return out;
   (plan.exercises || []).forEach((ex, idx) => {
-    if (typeof ex.targetWeight === 'number') return;
+    // FUNC-91: a NaN targetWeight is not an explicit plan weight.
+    if (typeof ex.targetWeight === 'number' && Number.isFinite(ex.targetWeight)) return;
     const key = mainCompoundKey(ex.name);
     if (!key) return;
     const e1rmKg = estimateE1rmKg(ex.name, prs, workouts);

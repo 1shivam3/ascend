@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type RefObject } from 'react';
+import { useKeyboardScrollIntoView } from './keyboard-scroll';
 
 /**
  * Shared modal accessibility system (QA4-003).
@@ -10,6 +11,7 @@ import { useEffect, useRef, type RefObject } from 'react';
  *  - remembers the element focused before the modal opened,
  *  - moves focus into the dialog on open (first focusable, else container),
  *  - traps Tab / Shift+Tab cycling inside the container,
+ *  - inerts the background (P3-I3, for TalkBack/WebView),
  *  - closes on Escape (unless `closeOnEscape: false`),
  *  - restores focus to the remembered element on close / unmount.
  *
@@ -144,6 +146,13 @@ export function handleModalKeyDown(
 
 export interface UseModalA11yOptions {
   closeOnEscape?: boolean;
+  /**
+   * UX-1: Android hardware back closes the topmost modal via
+   * closeTopmostModal(). Set false for dialogs that must not be
+   * dismissed by back (e.g. a forced choice with a no-op onClose) —
+   * back then falls through to navigation instead of being trapped.
+   */
+  closeOnBack?: boolean;
   /** Explicit accessible name; wins over any derived heading id. */
   label?: string;
   /** Explicit aria-labelledby id; wins over any derived heading id. */
@@ -186,6 +195,206 @@ export function resolveDialogLabelledBy(
 }
 
 /**
+ * P3-I3: make everything OUTSIDE the modal inert while it is open.
+ * `aria-modal="true"` alone does not stop TalkBack swipe navigation
+ * in WebViews that ignore it — the background stays reachable. The
+ * standard fix walks from the dialog up to <body>, inerting every
+ * sibling subtree along the way (the dialog's own ancestors stay
+ * live, so nested/sibling child modals keep working: a child modal
+ * inerts the parent's other children, and refcounts below keep the
+ * shared background inert until the LAST modal closes).
+ *
+ * `aria-hidden="true"` rides along as the fallback for WebViews
+ * without `inert` support (it removes the background from the
+ * accessibility tree; inert additionally blocks focus/touch).
+ * Pre-existing inert/aria-hidden values are preserved exactly —
+ * release restores what was there before the first modal opened.
+ *
+ * Subtrees marked `data-inert-exempt="true"` are skipped: the toast
+ * live region must keep announcing (and its Undo button must stay
+ * tappable, z-100 above modals) while a modal is open.
+ *
+ * P4-I3R/C1R (Batch 17): live-region roots are exempt the same
+ * way — aria-live="polite"/"assertive" plus the implicit live
+ * roles (alert/status/log). Inerting them silenced the rest-timer
+ * "ready" announcement and the offline banner whenever any modal
+ * was open, and left the persist-health banner (role="alert",
+ * z-119 above modals) painted over the modal with a dead dismiss.
+ * The walk DESCENDS toward exempt descendants instead of inerting
+ * their ancestors wholesale, so the rest of the background —
+ * including siblings of the live region — stays locked.
+ */
+export type InertibleElement = {
+  tagName?: string;
+  parentElement?: InertibleElement | null;
+  children?: ArrayLike<InertibleElement>;
+  ownerDocument?: { body?: InertibleElement | null } | null;
+  inert?: boolean;
+  getAttribute?: (name: string) => string | null;
+  setAttribute?: (name: string, value: string) => void;
+  removeAttribute?: (name: string) => void;
+  hasAttribute?: (name: string) => boolean;
+};
+
+const INERT_SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'TITLE', 'NOSCRIPT', 'TEMPLATE']);
+
+type InertRecord = {
+  count: number;
+  hadInert: boolean;
+  prevAriaHidden: string | null;
+};
+const inertRecords = new Map<InertibleElement, InertRecord>();
+
+function inertOne(el: InertibleElement): void {
+  const existing = inertRecords.get(el);
+  if (existing) {
+    existing.count += 1;
+    return;
+  }
+  const record: InertRecord = {
+    count: 1,
+    hadInert: el.inert === true || el.hasAttribute?.('inert') === true,
+    prevAriaHidden: el.getAttribute?.('aria-hidden') ?? null,
+  };
+  inertRecords.set(el, record);
+  try {
+    el.inert = true;
+  } catch {
+    /* property not writable in this WebView — attribute below */
+  }
+  el.setAttribute?.('inert', '');
+  el.setAttribute?.('aria-hidden', 'true');
+}
+
+function releaseOne(el: InertibleElement): void {
+  const record = inertRecords.get(el);
+  if (!record) return;
+  record.count -= 1;
+  if (record.count > 0) return;
+  inertRecords.delete(el);
+  if (!record.hadInert) {
+    try {
+      el.inert = false;
+    } catch {
+      /* see inertOne */
+    }
+    el.removeAttribute?.('inert');
+  }
+  if (record.prevAriaHidden === null) {
+    el.removeAttribute?.('aria-hidden');
+  } else if (record.prevAriaHidden !== 'true') {
+    el.setAttribute?.('aria-hidden', record.prevAriaHidden);
+  }
+}
+
+/** Live-region root: explicit aria-live or an implicit live role. */
+function isLiveRegionRoot(el: InertibleElement): boolean {
+  const live = el.getAttribute?.('aria-live');
+  if (live === 'polite' || live === 'assertive') return true;
+  const role = el.getAttribute?.('role');
+  return role === 'alert' || role === 'status' || role === 'log';
+}
+
+function isInertExempt(el: InertibleElement): boolean {
+  return (
+    el.getAttribute?.('data-inert-exempt') === 'true' || isLiveRegionRoot(el)
+  );
+}
+
+/**
+ * Inert the modal's background; returns the release function.
+ * No-ops (returns a no-op release) for detached/non-DOM containers,
+ * which keeps the hook's fake-DOM tests and SSR safe.
+ */
+export function applyModalBackgroundInert(
+  container: InertibleElement | null | undefined,
+): () => void {
+  if (!container || !container.parentElement) return () => {};
+  const body = container.ownerDocument?.body ?? null;
+  const touched: InertibleElement[] = [];
+
+  // P4-I3R: does this subtree contain an exempt (live-region /
+  // toast) descendant? Memoized per apply — the walk asks at
+  // every level on the path down to each live region.
+  const exemptMemo = new Map<InertibleElement, boolean>();
+  const containsExempt = (el: InertibleElement): boolean => {
+    const cached = exemptMemo.get(el);
+    if (cached !== undefined) return cached;
+    exemptMemo.set(el, false); // cycle guard for fake DOMs
+    let found = false;
+    const children = el.children;
+    if (children) {
+      for (let i = 0; i < children.length && !found; i++) {
+        const child = children[i];
+        if (!child) continue;
+        if (child.tagName && INERT_SKIP_TAGS.has(child.tagName)) continue;
+        found = isInertExempt(child) || containsExempt(child);
+      }
+    }
+    exemptMemo.set(el, found);
+    return found;
+  };
+
+  const inertSubtree = (el: InertibleElement): void => {
+    if (el.tagName && INERT_SKIP_TAGS.has(el.tagName)) return;
+    if (isInertExempt(el)) return;
+    if (el.children && el.children.length > 0 && containsExempt(el)) {
+      // Descend: inert everything around the live region(s),
+      // never an ancestor of one (aria-hidden there would
+      // silence the announcement this exemption exists to keep).
+      for (let i = 0; i < el.children.length; i++) {
+        const child = el.children[i];
+        if (child) inertSubtree(child);
+      }
+      return;
+    }
+    inertOne(el);
+    touched.push(el);
+  };
+
+  let node: InertibleElement = container;
+  while (node.parentElement && node !== body) {
+    const parent = node.parentElement;
+    const siblings = parent.children;
+    if (siblings) {
+      for (let i = 0; i < siblings.length; i++) {
+        const sibling = siblings[i];
+        if (!sibling || sibling === node) continue;
+        inertSubtree(sibling);
+      }
+    }
+    node = parent;
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    for (const el of touched) releaseOne(el);
+  };
+}
+
+/**
+ * P3-C5: back/Escape storm window. A modal's stack entry (and a
+ * registered back handler) is removed only in effect cleanup, after
+ * React commits the close — a second back press landing before that
+ * commit used to invoke the same close again (double-close, plus a
+ * compensating history re-push per press in the popstate handler).
+ * Presses against the SAME entry/handler inside this window are
+ * consumed without re-invoking. The window is deliberately short
+ * and per-entry: a close that was vetoed (modal stays open) can be
+ * retried after it, and closing a second stacked modal works as
+ * soon as the first cleanup lands (normally one frame).
+ */
+export const BACK_PRESS_STORM_MS = 300;
+
+export function isWithinStormWindow(
+  lastAt: number | null | undefined,
+  now: number,
+): boolean {
+  return lastAt != null && now >= lastAt && now - lastAt < BACK_PRESS_STORM_MS;
+}
+
+/**
  * Stack of currently-open modals. Only the topmost modal handles
  * Tab/Escape: several modals in this app nest (e.g. the exercise
  * selector opens over the plan/log modals, child modals render as
@@ -194,7 +403,36 @@ export function resolveDialogLabelledBy(
  * stack at once and parent traps would pull Tab focus out of a child
  * dialog sitting outside the parent's container element.
  */
-const modalStack: object[] = [];
+type ModalStackEntry = {
+  close: () => void;
+  closeOnBack: boolean;
+  /** P3-C5: last back/Escape close request, for the storm guard. */
+  closeRequestedAt: number | null;
+};
+const modalStack: ModalStackEntry[] = [];
+
+/**
+ * UX-1: close the topmost open modal/sheet for the Android hardware
+ * back button. Every useModalA11y consumer registers here, so modals
+ * without their own registerBackHandler (28 at audit time) are covered
+ * centrally. Returns false when no modal is open or the topmost modal
+ * opted out via closeOnBack:false, letting navigation handle the press.
+ * P3-C5: a repeat press inside the storm window is consumed (true)
+ * without re-invoking the same close — see BACK_PRESS_STORM_MS.
+ */
+export function closeTopmostModal(now: number = Date.now()): boolean {
+  const top = modalStack[modalStack.length - 1];
+  if (!top || !top.closeOnBack) return false;
+  if (isWithinStormWindow(top.closeRequestedAt, now)) return true;
+  top.closeRequestedAt = now;
+  top.close();
+  return true;
+}
+
+/** Test/diagnostic helper: number of currently-open modals. */
+export function openModalCount(): number {
+  return modalStack.length;
+}
 
 export function useModalA11y<T extends HTMLElement>(
   containerRef: RefObject<T | null>,
@@ -227,6 +465,12 @@ export function useModalA11y<T extends HTMLElement>(
     const container = containerRef.current as unknown as
       | (T & ContainerLike)
       | null;
+    // P3-I3: background inert, applied AFTER the focus move below —
+    // aria-hidden on a subtree containing the still-focused trigger
+    // is blocked by Chrome ("descendant retained focus"), which
+    // would silently defeat the fallback. Released in cleanup
+    // before focus restore, so the restore target is live again.
+    let releaseBackgroundInert: () => void = () => {};
     if (container) {
       // Gauntlet A11Y-02: name the dialog from its first heading.
       // Imperative, not via dialogProps: the id is only known after
@@ -257,12 +501,31 @@ export function useModalA11y<T extends HTMLElement>(
           target.focus();
         }
       }
+      // Focus is inside now — safe to inert + aria-hide background.
+      releaseBackgroundInert = applyModalBackgroundInert(
+        container as unknown as InertibleElement | null,
+      );
     }
 
-    const stackEntry = {};
+    const stackEntry: ModalStackEntry = {
+      close: () => onCloseRef.current(),
+      closeOnBack: options?.closeOnBack !== false,
+      closeRequestedAt: null,
+    };
     modalStack.push(stackEntry);
     const handleKeyDown = (e: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== stackEntry) return;
+      // P3-C5: Escape auto-repeat / storm presses must not re-invoke
+      // the same close before cleanup lands. A vetoed close can be
+      // retried once the window passes.
+      if (e.key === 'Escape' && closeOnEscape !== false) {
+        if (e.repeat || isWithinStormWindow(stackEntry.closeRequestedAt, Date.now())) {
+          e.preventDefault();
+          e.stopPropagation?.();
+          return;
+        }
+        stackEntry.closeRequestedAt = Date.now();
+      }
       handleModalKeyDown(
         e,
         containerRef.current as unknown as ContainerLike | null,
@@ -285,6 +548,9 @@ export function useModalA11y<T extends HTMLElement>(
           settable.removeAttribute('aria-labelledby');
         }
       }
+      // P3-I3: background live again BEFORE focus restore — focusing
+      // an inert/aria-hidden element silently fails.
+      releaseBackgroundInert();
       const prev = previouslyFocusedRef.current;
       previouslyFocusedRef.current = null;
       if (prev && typeof prev.focus === 'function') {
@@ -299,6 +565,11 @@ export function useModalA11y<T extends HTMLElement>(
     // containerRef is stable; closeOnEscape is a primitive option.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, closeOnEscape]);
+
+  // UX-10: every modal/sheet inherits keyboard-overlap protection
+  // (previously only ScanMealModal wired it). Declared after the main
+  // effect so existing hook-order-sensitive tests keep their indices.
+  useKeyboardScrollIntoView(containerRef, isOpen);
 
   // Gauntlet A11Y-02: explicit label / labelledBy ride in dialogProps.
   // The heading-derived name is applied imperatively in the effect

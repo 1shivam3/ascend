@@ -1,4 +1,4 @@
-import { FoodItem, MacroTotals, MacroGoals, AthleteGoal, Gender } from './types';
+import { FoodItem, MacroTotals, MacroGoals, AthleteGoal, Gender, type DietPreference } from './types';
 import { deriveNutritionPhase } from './nutrition-phase';
 import { INDIAN_FOOD_VALUES, getHouseholdUnitGrams } from './indian-foods';
 import { containsDevanagari, expandFoodQuery, transliterateDevanagari } from './devanagari';
@@ -884,6 +884,29 @@ const PIECE_WEIGHTS: Record<string, number> = {
 
 type MatchTier = 'exact' | 'substring' | 'overlap' | 'none';
 
+/**
+ * FUNC-68: exact DB/alias key for a whole name, or ''. Checked
+ * BEFORE quantity parsing so numeric dish names ("chicken 65",
+ * "britannia 50 50") are never misread as quantities.
+ */
+function exactFoodKey(normalizedName: string): string {
+  if (FOOD_DB[normalizedName]) return normalizedName;
+  const aliasKey = resolveFoodAlias(normalizedName);
+  if (aliasKey && FOOD_DB[aliasKey]) return aliasKey;
+  // "Toor Dal (Pigeon Pea)" — parenthetical alias gloss, same food.
+  const base = normalizedName.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  if (base && base !== normalizedName) return exactFoodKey(base);
+  return '';
+}
+
+/** Units the estimator can convert to grams honestly (FUNC-69). */
+const KNOWN_UNIT_WORDS = new Set([
+  'g', 'gm', 'gram', 'grams', 'ml', 'l', 'oz', 'lb', 'lbs', 'kg',
+  'scoop', 'scoops', 'cup', 'cups', 'bowl', 'bowls', 'plate', 'plates',
+  'slice', 'slices', 'piece', 'pieces', 'pc', 'pcs', 'handful',
+  'katori', 'glass', 'tbsp', 'tsp', 'serving',
+]);
+
 function findBestMatch(normalizedName: string): { key: string; tier: MatchTier } {
   if (normalizedName.length < 2) return { key: '', tier: 'none' };
 
@@ -898,6 +921,14 @@ function findBestMatch(normalizedName: string): { key: string; tier: MatchTier }
   // 'yellow dal').
   const aliasKey = resolveFoodAlias(normalizedName);
   if (aliasKey && FOOD_DB[aliasKey]) return { key: aliasKey, tier: 'exact' };
+
+  // 1c) Parenthetical alias gloss ("toor dal (pigeon pea)") is the
+  // same food, not a substring approximation (FUNC-97 boundary).
+  const baseName = normalizedName.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  if (baseName && baseName !== normalizedName) {
+    const baseKey = exactFoodKey(baseName);
+    if (baseKey) return { key: baseKey, tier: 'exact' };
+  }
 
   // 2) Check if user input contains a known DB key
   let bestKey = '';
@@ -932,6 +963,57 @@ function findBestMatch(normalizedName: string): { key: string; tier: MatchTier }
   return bestScore >= 0.25 ? { key: bestKey, tier: 'overlap' } : { key: '', tier: 'none' };
 }
 
+/**
+ * Grams in ONE unit of `unit` for a food, or null when the unit has no
+ * known gram equivalent. Single source for the estimator's unit table
+ * and for meal-builder unit conversion (FUNC-31): converting a row's
+ * unit must preserve the amount of food, which requires the same
+ * equivalents the estimator used to price it.
+ */
+export function gramsForUnit(
+  cleanFoodName: string,
+  matchedKey: string,
+  unit: string
+): number | null {
+  const u = (unit || 'g').toLowerCase().trim();
+  if (u === 'g' || u === 'ml' || u === 'gm' || u === 'gram' || u === 'grams') return 1;
+  if (u === 'kg' || u === 'l') return 1000;
+  if (u === 'oz') return 28.3495;
+  if (u === 'lb' || u === 'lbs') return 453.592;
+  if (u === 'scoop' || u === 'scoops') return 30; // 1 standard protein scoop ~30g
+  if (u === 'tbsp') return 15;
+  if (u === 'tsp') return 5;
+  if (u === 'slice' || u === 'slices') return 35; // 1 slice ~35g
+  if (u === 'piece' || u === 'pieces' || u === 'pcs' || u === 'pc') {
+    // Curated Indian household units win (a phulka is 30g, a tandoori
+    // roti 40g), then the generic piece-weight table.
+    const metaPiece = matchedKey ? getHouseholdUnitGrams(matchedKey, 'piece') : undefined;
+    return (
+      metaPiece ??
+      (PIECE_WEIGHTS[cleanFoodName] ||
+        (matchedKey ? PIECE_WEIGHTS[matchedKey] : undefined) ||
+        100)
+    );
+  }
+  if (u === 'cup' || u === 'cups') return 240;
+  if (u === 'bowl' || u === 'bowls') {
+    return (matchedKey ? getHouseholdUnitGrams(matchedKey, 'bowl') : undefined) ?? 200;
+  }
+  if (u === 'katori') {
+    // A katori of sabzi (~120g) is lighter than a katori of dal (~150g) —
+    // the curated per-food equivalent wins when defined.
+    return (matchedKey ? getHouseholdUnitGrams(matchedKey, 'katori') : undefined) ?? 150;
+  }
+  if (u === 'glass' || u === 'glas') {
+    return (matchedKey ? getHouseholdUnitGrams(matchedKey, 'glass') : undefined) ?? 200;
+  }
+  if (u === 'plate' || u === 'plates' || u === 'serving') {
+    return (matchedKey ? getHouseholdUnitGrams(matchedKey, 'plate') : undefined) ?? 250;
+  }
+  if (u === 'handful') return 30;
+  return null;
+}
+
 export function estimateMacros(foodName: string, quantity?: number, unit: string = 'g'): FoodItem {
   let normalizedName = foodName.toLowerCase().trim();
 
@@ -950,8 +1032,13 @@ export function estimateMacros(foodName: string, quantity?: number, unit: string
   let cleanFoodName = normalizedName;
 
   // If quantity was not explicitly supplied or was left as 1, check if foodName itself contains quantity & unit
-  // e.g. "oats 100gm", "100g oats", "2 roti", "150g paneer"
-  if (effectiveQty === undefined || effectiveQty === null || effectiveQty === 1) {
+  // e.g. "oats 100gm", "100g oats", "2 roti", "150g paneer".
+  // FUNC-68: an exact DB/alias name wins first — "chicken 65" is a
+  // dish, not 65 g of chicken; "britannia 50 50" is a biscuit.
+  if (
+    (effectiveQty === undefined || effectiveQty === null || effectiveQty === 1) &&
+    !exactFoodKey(cleanFoodName)
+  ) {
     const prefixMatch = cleanFoodName.match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z]+)?\s+(.+)$/);
     const suffixMatch = cleanFoodName.match(/^(.+?)\s+(\d+(?:\.\d+)?)\s*([a-zA-Z]+)?$/);
 
@@ -959,8 +1046,7 @@ export function estimateMacros(foodName: string, quantity?: number, unit: string
       const q = parseFloat(prefixMatch[1]);
       const potentialU = (prefixMatch[2] || '').toLowerCase();
       const rest = prefixMatch[3].trim();
-      const knownUnits = ['g', 'gm', 'gram', 'grams', 'ml', 'oz', 'lb', 'lbs', 'kg', 'scoop', 'scoops', 'cup', 'cups', 'bowl', 'bowls', 'plate', 'plates', 'slice', 'slices', 'piece', 'pieces', 'pc', 'pcs', 'handful', 'katori', 'glass'];
-      if (knownUnits.includes(potentialU)) {
+      if (KNOWN_UNIT_WORDS.has(potentialU)) {
         effectiveQty = q;
         effectiveUnit = potentialU.replace(/s$/, '').replace(/gm$/, 'g').replace(/gram$/, 'g').replace(/pc$/, 'piece');
         cleanFoodName = rest;
@@ -968,12 +1054,22 @@ export function estimateMacros(foodName: string, quantity?: number, unit: string
         effectiveQty = q;
         effectiveUnit = 'piece';
         cleanFoodName = rest;
+      } else if (findBestMatch(rest).tier !== 'none') {
+        // FUNC-69: "2 packets paneer" — unknown unit word between
+        // quantity and a real food. Keep the word as the unit; the
+        // gram conversion below prices it as pieces and flags the
+        // row as an estimate instead of logging 2 g.
+        effectiveQty = q;
+        effectiveUnit = potentialU;
+        cleanFoodName = rest;
       }
     } else if (suffixMatch) {
       const q = parseFloat(suffixMatch[2]);
       const potentialU = (suffixMatch[3] || 'g').toLowerCase();
       effectiveQty = q;
-      effectiveUnit = potentialU.replace(/s$/, '').replace(/gm$/, 'g').replace(/gram$/, 'g');
+      effectiveUnit = KNOWN_UNIT_WORDS.has(potentialU)
+        ? potentialU.replace(/s$/, '').replace(/gm$/, 'g').replace(/gram$/, 'g')
+        : potentialU;
       cleanFoodName = suffixMatch[1].trim();
     }
   }
@@ -984,7 +1080,16 @@ export function estimateMacros(foodName: string, quantity?: number, unit: string
   // than the typed name (e.g. "Zqxwv fruit" → "dragon fruit" via the
   // shared generic word "fruit"). Those values must be labeled as
   // estimates in the dialog, never presented as a match.
-  const isApproximateMatch = !isUnmatched && matchTier === 'overlap';
+  // FUNC-69: an unknown unit ("packets", "buckets") has no honest
+  // gram equivalent — price it at the food's piece weight and flag
+  // the row as an estimate. It must never silently become grams
+  // ("paneer 2 packets" used to log 2 g).
+  const unitGrams = gramsForUnit(cleanFoodName, matchedKey, effectiveUnit);
+  const unknownUnit = unitGrams === null;
+  // FUNC-97: substring matches are approximate too — "apple pie"
+  // priced as apple must not earn the Exact chip.
+  const isApproximateMatch =
+    !isUnmatched && (matchTier === 'overlap' || matchTier === 'substring' || unknownUnit);
   const matchedEntry = isApproximateMatch ? matchedKey : undefined;
   const baseMacros = !isUnmatched ? FOOD_DB[matchedKey] : EMPTY_MACROS;
 
@@ -1005,51 +1110,10 @@ export function estimateMacros(foodName: string, quantity?: number, unit: string
   }
 
   const safeQty = Number.isFinite(effectiveQty) && effectiveQty > 0 ? effectiveQty : 1;
-  const u = (effectiveUnit || 'g').toLowerCase().trim();
 
-  // Calculate equivalent in grams
-  let grams = safeQty;
-  if (u === 'g' || u === 'ml' || u === 'gm' || u === 'gram' || u === 'grams') {
-    grams = safeQty;
-  } else if (u === 'kg' || u === 'l') {
-    grams = safeQty * 1000;
-  } else if (u === 'oz') {
-    grams = safeQty * 28.3495;
-  } else if (u === 'lb' || u === 'lbs') {
-    grams = safeQty * 453.592;
-  } else if (u === 'scoop' || u === 'scoops') {
-    grams = safeQty * 30; // 1 standard protein scoop ~30g
-  } else if (u === 'tbsp') {
-    grams = safeQty * 15;
-  } else if (u === 'tsp') {
-    grams = safeQty * 5;
-  } else if (u === 'slice' || u === 'slices') {
-    grams = safeQty * 35; // 1 slice ~35g
-  } else if (u === 'piece' || u === 'pieces' || u === 'pcs' || u === 'pc') {
-    // Curated Indian household units win (a phulka is 30g, a tandoori
-    // roti 40g), then the generic piece-weight table.
-    const metaPiece = matchedKey ? getHouseholdUnitGrams(matchedKey, 'piece') : undefined;
-    const pieceWeight =
-      metaPiece ??
-      (PIECE_WEIGHTS[cleanFoodName] ||
-        (matchedKey ? PIECE_WEIGHTS[matchedKey] : undefined) ||
-        100);
-    grams = safeQty * pieceWeight;
-  } else if (u === 'cup' || u === 'cups') {
-    grams = safeQty * 240;
-  } else if (u === 'bowl' || u === 'bowls') {
-    grams = safeQty * ((matchedKey ? getHouseholdUnitGrams(matchedKey, 'bowl') : undefined) ?? 200);
-  } else if (u === 'katori') {
-    // A katori of sabzi (~120g) is lighter than a katori of dal (~150g) —
-    // the curated per-food equivalent wins when defined.
-    grams = safeQty * ((matchedKey ? getHouseholdUnitGrams(matchedKey, 'katori') : undefined) ?? 150);
-  } else if (u === 'glass' || u === 'glas') {
-    grams = safeQty * ((matchedKey ? getHouseholdUnitGrams(matchedKey, 'glass') : undefined) ?? 200);
-  } else if (u === 'plate' || u === 'plates' || u === 'serving') {
-    grams = safeQty * ((matchedKey ? getHouseholdUnitGrams(matchedKey, 'plate') : undefined) ?? 250);
-  } else if (u === 'handful') {
-    grams = safeQty * 30;
-  }
+  const grams =
+    safeQty *
+    (unitGrams ?? gramsForUnit(cleanFoodName, matchedKey, 'piece') ?? 100);
 
   const multiplier = grams / 100;
 
@@ -1060,7 +1124,9 @@ export function estimateMacros(foodName: string, quantity?: number, unit: string
     carbsG: Number((baseMacros.carbsG * multiplier).toFixed(1)),
     fatG: Number((baseMacros.fatG * multiplier).toFixed(1)),
     quantity: safeQty,
-    unit: effectiveUnit,
+    // Unknown units display as pieces (what they were priced as);
+    // isApproximateMatch carries the honesty flag.
+    unit: unknownUnit ? 'piece' : effectiveUnit,
     isUnmatched,
     isApproximateMatch,
     matchedEntry,
@@ -1074,6 +1140,28 @@ export function estimateMacros(foodName: string, quantity?: number, unit: string
  * values when it already carries macros, keep user-entered macros for
  * unmatched rows, otherwise re-estimate from the name.
  */
+/**
+ * True when the row's values are exactly what the estimator produces
+ * for its quantity/unit — i.e. untouched since estimation. Edited,
+ * scanned, label-extracted or custom rows are NOT clean and must
+ * never be silently re-estimated (their values are the user's data).
+ */
+function isCleanEstimatedRow(prevItem: FoodItem): boolean {
+  const prevQty =
+    typeof prevItem.quantity === 'number' && prevItem.quantity > 0 ? prevItem.quantity : null;
+  if (!prevQty || prevItem.customFoodId) return false;
+  const prevEst = estimateMacros(prevItem.name, prevQty, prevItem.unit);
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  return (
+    prevItem.calories === prevEst.calories &&
+    round1(prevItem.proteinG || 0) === round1(prevEst.proteinG || 0) &&
+    round1(prevItem.carbsG || 0) === round1(prevEst.carbsG || 0) &&
+    round1(prevItem.fatG || 0) === round1(prevEst.fatG || 0) &&
+    (prevItem.isUnmatched === true) === (prevEst.isUnmatched === true) &&
+    (prevItem.isApproximateMatch === true) === (prevEst.isApproximateMatch === true)
+  );
+}
+
 export function nextFoodItemOnQuantityChange(prevItem: FoodItem, rawQty: number | undefined): FoodItem {
   const prevQty =
     typeof prevItem.quantity === 'number' && prevItem.quantity > 0 ? prevItem.quantity : null;
@@ -1090,15 +1178,7 @@ export function nextFoodItemOnQuantityChange(prevItem: FoodItem, rawQty: number 
     // with user edits, scanned values, or saved custom foods are NOT
     // clean (their values differ from the estimator output), so they
     // fall through to proportional scaling below and keep their values.
-    const prevEst = estimateMacros(prevItem.name, prevQty, prevItem.unit);
-    const round1 = (v: number) => Math.round(v * 10) / 10;
-    const clean =
-      prevItem.calories === prevEst.calories &&
-      round1(prevItem.proteinG || 0) === round1(prevEst.proteinG || 0) &&
-      round1(prevItem.carbsG || 0) === round1(prevEst.carbsG || 0) &&
-      round1(prevItem.fatG || 0) === round1(prevEst.fatG || 0) &&
-      (prevItem.isUnmatched === true) === (prevEst.isUnmatched === true) &&
-      (prevItem.isApproximateMatch === true) === (prevEst.isApproximateMatch === true);
+    const clean = isCleanEstimatedRow(prevItem);
     if (clean) {
       const est = estimateMacros(prevItem.name, rawQty, prevItem.unit);
       return {
@@ -1138,6 +1218,119 @@ export function nextFoodItemOnQuantityChange(prevItem: FoodItem, rawQty: number 
     };
   }
 }
+/**
+ * Pure state transition for the meal builder's unit selector (FUNC-31).
+ * Changing the unit must preserve the AMOUNT of food: the quantity is
+ * converted through gram equivalents (1 katori dal -> ~150 g, not 1 g;
+ * 2 g -> 0.002 kg, not 2 kg) and macros stay put. The old handler
+ * re-estimated by name at the same numeric quantity, which zeroed
+ * scanned/custom rows (name not in DB) and silently rescaled DB rows.
+ *
+ * - Clean DB row: convert quantity, re-estimate at the converted
+ *   quantity so values stay canonical.
+ * - Scanned/custom/edited row: convert quantity only; macros are the
+ *   user's data and are never re-estimated or zeroed.
+ * - No quantity yet, or a unit with no gram equivalent: relabel only.
+ */
+export function nextFoodItemOnUnitChange(prevItem: FoodItem, newUnit: string): FoodItem {
+  const prevQty =
+    typeof prevItem.quantity === 'number' && prevItem.quantity > 0 ? prevItem.quantity : null;
+  if (!prevQty || prevItem.name.trim().length <= 1) {
+    return { ...prevItem, unit: newUnit };
+  }
+  const cleanName = prevItem.name.toLowerCase().trim();
+  const { key: matchedKey } = findBestMatch(cleanName);
+  // A scanned product knows its own serving weight (whey scoop 36 g);
+  // the generic serving equivalent (250 g) would corrupt conversion.
+  const servingOverride = (unit: string) =>
+    (unit === 'serving' || unit === 'piece' || unit === 'pieces') &&
+    typeof prevItem.servingGrams === 'number' &&
+    prevItem.servingGrams > 0
+      ? prevItem.servingGrams
+      : undefined;
+  const fromGrams =
+    servingOverride(prevItem.unit || 'g') ??
+    gramsForUnit(cleanName, matchedKey, prevItem.unit || 'g');
+  const toGrams = servingOverride(newUnit) ?? gramsForUnit(cleanName, matchedKey, newUnit);
+  if (!fromGrams || !toGrams) {
+    // No honest conversion exists — keep quantity and macros, relabel.
+    return { ...prevItem, unit: newUnit };
+  }
+  const converted = (prevQty * fromGrams) / toGrams;
+  // 2dp normally; keep tiny conversions (g -> kg) from rounding to 0.
+  const quantity =
+    converted >= 0.01
+      ? Math.round(converted * 100) / 100
+      : Math.round(converted * 10000) / 10000;
+  if (isCleanEstimatedRow(prevItem)) {
+    const est = estimateMacros(prevItem.name, quantity, newUnit);
+    return {
+      ...prevItem,
+      quantity,
+      unit: newUnit,
+      calories: est.calories,
+      proteinG: est.proteinG,
+      carbsG: est.carbsG,
+      fatG: est.fatG,
+      isUnmatched: est.isUnmatched,
+      isApproximateMatch: est.isApproximateMatch,
+      matchedEntry: est.matchedEntry,
+    };
+  }
+  return { ...prevItem, quantity, unit: newUnit };
+}
+/**
+ * Pure state transition for the meal builder's name field (FUNC-72).
+ * Renaming a row whose quantity is unset used to keep the PREVIOUS
+ * food's macros in the row and the totals — savable under the new
+ * name. With no quantity there is nothing to price, so macros zero
+ * and only the match flags refresh. With a quantity, re-estimate
+ * for the new name as before. Oil state resets either way (the
+ * caller re-seeds it from the new dish's database assumption).
+ */
+export function nextFoodItemOnNameChange(prevItem: FoodItem, rawName: string): FoodItem {
+  const name = rawName.trim();
+  const qty =
+    typeof prevItem.quantity === 'number' && prevItem.quantity > 0 ? prevItem.quantity : null;
+  if (name.length > 1 && qty) {
+    const est = estimateMacros(name, qty, prevItem.unit);
+    return {
+      ...prevItem,
+      name: rawName,
+      calories: est.calories,
+      proteinG: est.proteinG,
+      carbsG: est.carbsG,
+      fatG: est.fatG,
+      sugarG: undefined,
+      isUnmatched: est.isUnmatched,
+      isApproximateMatch: est.isApproximateMatch,
+      matchedEntry: est.matchedEntry,
+      customFoodId: undefined,
+      oilAssumedTsp: undefined,
+      oilLevel: undefined,
+    };
+  }
+  if (!qty) {
+    const est = name.length > 1 ? estimateMacros(name, 100, prevItem.unit) : null;
+    return {
+      ...prevItem,
+      name: rawName,
+      calories: 0,
+      proteinG: 0,
+      carbsG: 0,
+      fatG: 0,
+      sugarG: undefined,
+      isUnmatched: est ? est.isUnmatched : prevItem.isUnmatched,
+      isApproximateMatch: est ? est.isApproximateMatch : prevItem.isApproximateMatch,
+      matchedEntry: est ? est.matchedEntry : prevItem.matchedEntry,
+      customFoodId: undefined,
+      oilAssumedTsp: undefined,
+      oilLevel: undefined,
+    };
+  }
+  return { ...prevItem, name: rawName };
+}
+
 export function calculateCaloriesFromMacros(proteinG: number, carbsG: number, fatG: number): number {
   const p = Math.max(0, Number(proteinG) || 0);
   const c = Math.max(0, Number(carbsG) || 0);
@@ -1194,7 +1387,9 @@ export function calculateMealMacros(foods: FoodItem[]): MacroTotals {
 
 /** Returns food names from DB for autocomplete */
 export function getFoodSuggestions(query: string): string[] {
-  if (!query || query.length < 1) return [];
+  // FUNC-97: a single character matched an arbitrary first-6 of the
+  // DB — no honest suggestion exists below 2 characters.
+  if (!query || query.trim().length < 2) return [];
   // QA4-029: Devanagari queries (दाल, चावल, रोटी) are expanded to their
   // Latin equivalents first — the DB is Latin-keyed, so matching the raw
   // script against it always returned [] and looked like "food missing".
@@ -1277,15 +1472,28 @@ export function parseNaturalMealOffline(input: string): FoodItem[] {
     let unit = 'g';
     let foodName = token;
 
-    if (qtyUnitMatch) {
+    // FUNC-68: exact numeric dish names first ("chicken 65",
+    // "britannia 50 50") — one serving/piece of the named dish,
+    // never the trailing number as grams of something else.
+    const exactKey = exactFoodKey(token.toLowerCase());
+    if (exactKey && /\d/.test(token)) {
+      foodName = token;
+      quantity = 1;
+      unit = 'piece';
+    } else if (qtyUnitMatch) {
       quantity = parseFloat(qtyUnitMatch[1]);
       const potentialUnit = (qtyUnitMatch[2] || '').toLowerCase();
       const rest = qtyUnitMatch[3].trim();
 
-      const knownUnits = ['g', 'gm', 'gram', 'grams', 'ml', 'oz', 'lb', 'lbs', 'kg', 'scoop', 'scoops', 'cup', 'cups', 'bowl', 'bowls', 'plate', 'plates', 'slice', 'slices', 'piece', 'pieces', 'pc', 'pcs', 'handful', 'katori', 'glass'];
-      if (knownUnits.includes(potentialUnit)) {
+      if (KNOWN_UNIT_WORDS.has(potentialUnit)) {
         unit = potentialUnit.replace(/s$/, '').replace(/gm$/, 'g').replace(/gram$/, 'g').replace(/pc$/, 'piece');
         foodName = rest;
+      } else if (potentialUnit && findBestMatch(rest.toLowerCase()).tier !== 'none') {
+        // FUNC-69: "2 packets paneer" — pass the unknown unit
+        // through; estimateMacros prices it as pieces + estimate
+        // flag instead of grams.
+        foodName = rest;
+        unit = potentialUnit;
       } else {
         foodName = `${qtyUnitMatch[2] ? qtyUnitMatch[2] + ' ' : ''}${rest}`.trim();
         unit = 'piece'; // Default for discrete foods like "2 eggs", "2 roti", "2 bananas"
@@ -1294,7 +1502,11 @@ export function parseNaturalMealOffline(input: string): FoodItem[] {
       foodName = suffixQtyMatch[1].trim();
       quantity = parseFloat(suffixQtyMatch[2]);
       const potentialUnit = (suffixQtyMatch[3] || 'g').toLowerCase();
-      unit = potentialUnit.replace(/s$/, '').replace(/gm$/, 'g').replace(/gram$/, 'g');
+      // FUNC-69: unknown suffix units ("paneer 2 packets") pass
+      // through untouched for estimateMacros' piece-weight pricing.
+      unit = KNOWN_UNIT_WORDS.has(potentialUnit)
+        ? potentialUnit.replace(/s$/, '').replace(/gm$/, 'g').replace(/gram$/, 'g')
+        : potentialUnit;
     } else {
       // Just a food name, e.g. "roti" or "paneer"
       foodName = token;
@@ -1339,15 +1551,38 @@ export function isJunkMealParse(foods: FoodItem[]): boolean {
  * (no i18n import into macros.ts, avoiding a store import cycle).
  */
 export interface AbsurdQuantityWarning {
-  key: 'toast.absurdCalories' | 'toast.absurdGrams' | 'toast.absurdBulk' | 'toast.absurdPieces';
+  key: 'toast.absurdCalories' | 'toast.absurdGrams' | 'toast.absurdBulk' | 'toast.absurdPieces' | 'toast.absurdMacro';
   params: Record<string, string | number>;
 }
 
-export function getAbsurdQuantityWarning(food: { name?: string; calories?: number; quantity?: number; unit?: string }): AbsurdQuantityWarning | null {
+/**
+ * P3-C2: per-item macro ceilings for the absurd guard. The guard
+ * capped kcal/grams/pieces but not protein/carbs/fat, so an item
+ * with a lying-low calorie field and 5,000 g protein sailed through
+ * and poisoned the day totals. Ceilings stay generous (1 kg of pure
+ * protein/carbs, 700 g fat ≈ 6,300 kcal from fat alone) — anything
+ * past them is a data error, rejected with a toast, never silently
+ * clamped at this boundary.
+ */
+export const MAX_ABSURD_PROTEIN_G = 1000;
+export const MAX_ABSURD_CARBS_G = 1000;
+export const MAX_ABSURD_FAT_G = 700;
+
+export function getAbsurdQuantityWarning(food: { name?: string; calories?: number; proteinG?: number; carbsG?: number; fatG?: number; quantity?: number; unit?: string }): AbsurdQuantityWarning | null {
   const qty = typeof food.quantity === 'number' && isFinite(food.quantity) ? food.quantity : 0;
   const cal = typeof food.calories === 'number' && isFinite(food.calories) ? food.calories : 0;
   const unit = (food.unit || 'g').toLowerCase().trim();
   const label = (food.name || 'This item').trim() || 'This item';
+  const macroChecks: Array<[string, number | undefined, number]> = [
+    ['protein', food.proteinG, MAX_ABSURD_PROTEIN_G],
+    ['carbs', food.carbsG, MAX_ABSURD_CARBS_G],
+    ['fat', food.fatG, MAX_ABSURD_FAT_G],
+  ];
+  for (const [macro, grams, cap] of macroChecks) {
+    if (typeof grams === 'number' && isFinite(grams) && grams > cap) {
+      return { key: 'toast.absurdMacro', params: { label, macro, grams: formatNumber(Math.round(grams)) } };
+    }
+  }
   if (cal > 6000) {
     return { key: 'toast.absurdCalories', params: { label, kcal: formatNumber(Math.round(cal)) } };
   }
@@ -1438,10 +1673,21 @@ export function calculateMaintenanceCalories(
   ageYears?: number,
   activityLevel: ActivityLevel = DEFAULT_ACTIVITY_LEVEL
 ): number {
-  const bw = Math.max(35, Math.min(250, bodyweightKg));
+  // FUNC-107: NaN bodyweight must not yield NaN maintenance; a
+  // missing/non-finite weight falls back to the 35 kg floor value
+  // the clamp already used for tiny inputs, staying finite.
+  const bw = Number.isFinite(bodyweightKg)
+    ? Math.max(35, Math.min(250, bodyweightKg))
+    : 35;
   const defaultHeight = gender === 'male' ? 175 : gender === 'female' ? 162 : 168.5;
   const height = heightCm && heightCm >= 100 && heightCm <= 250 ? heightCm : defaultHeight;
-  const age = ageYears && ageYears >= 13 && ageYears <= 90 ? ageYears : 25; // User age (default 25 if unspecified). Onboarding admits 13+ (under-13 guard), so the clamp must start at 13 — a 13-year-old was silently BMR-costed as a 25-year-old.
+  // FUNC-81: clamp age to the admitted 13–120 band; default 25 ONLY
+  // when age is missing/non-finite. The old <=90 gate silently
+  // costed a 95-year-old as 25 (+481 kcal maintenance).
+  const age =
+    typeof ageYears === 'number' && Number.isFinite(ageYears)
+      ? Math.min(120, Math.max(13, ageYears))
+      : 25;
 
   // Mifflin-St Jeor BMR:
   // Male: +5, Female: -161.
@@ -1453,15 +1699,90 @@ export function calculateMaintenanceCalories(
   return Math.round(bmr * multiplier);
 }
 
+
+/**
+ * P3-P3: protein-target feasibility by diet. The goal table below
+ * prescribes up to 2.2 g/kg (lose_fat) diet-blind; without meat that
+ * is a supplement-and-paneer-every-day target most vegetarians will
+ * not hit, and an unhit target teaches ignoring targets. The cap is
+ * an ADHERENCE cap, not a physiology ceiling — manual targets are
+ * never touched, and non-vegetarian diets keep the full table.
+ * P4-P3V (Batch 17): 'unknown' (diet never answered, P3-P1
+ * provenance) is capped like vegan (1.8) until answered — the
+ * suggestion pool for unknown is plant-only, so prescribing
+ * 2.2 g/kg paired an unreachable target with vegan anchors.
+ * Answering the diet question lifts it to that diet's cap.
+ */
+export type ProteinDiet = DietPreference | 'unknown';
+
+export const PROTEIN_CAP_PER_KG: Record<ProteinDiet, number> = {
+  vegetarian: 2.0,
+  eggitarian: 2.0,
+  vegan: 1.8,
+  non_vegetarian: 2.2,
+  unknown: 1.8,
+};
+
+export interface ProteinFeasibility {
+  /** g/kg the goal table asked for, before the diet cap. */
+  requestedPerKg: number;
+  /** g/kg actually prescribed after the cap. */
+  prescribedPerKg: number;
+  capped: boolean;
+  /** True when hitting the target realistically needs a concentrated
+   *  source (whey/soya/paneer-class) most days — the feasibility
+   *  note surface keys off this (copy key reported, Batch 16a). */
+  demanding: boolean;
+}
+
+export function assessProteinFeasibility(
+  requestedPerKg: number,
+  diet: ProteinDiet = 'unknown',
+): ProteinFeasibility {
+  const cap = PROTEIN_CAP_PER_KG[diet] ?? PROTEIN_CAP_PER_KG.unknown;
+  const prescribedPerKg = Math.min(requestedPerKg, cap);
+  return {
+    requestedPerKg,
+    prescribedPerKg,
+    capped: prescribedPerKg < requestedPerKg,
+    // P4-P3V: unknown at the 1.8 cap is demanding too — the note
+    // (plant sources + answer-the-diet-question) is how the user
+    // learns why the target sits there.
+    demanding: prescribedPerKg >= 1.8 && diet !== 'non_vegetarian',
+  };
+}
+
+/**
+ * The diet a target derivation may assume, by provenance (P3-P1
+ * rule, shared with nutrition-coach's suggestion pool): a picked
+ * diet counts; the seeded 'non_vegetarian' default does not; a
+ * legacy restrictive diet could only have been picked.
+ */
+export function dietForProteinTarget(
+  profile:
+    | { dietPreference?: DietPreference | null; dietPreferenceSource?: 'user' | 'default' | null }
+    | null
+    | undefined,
+): ProteinDiet {
+  const diet = profile?.dietPreference;
+  if (!diet) return 'unknown';
+  if (profile?.dietPreferenceSource === 'user') return diet;
+  if (profile?.dietPreferenceSource === 'default') return 'unknown';
+  return diet === 'non_vegetarian' ? 'unknown' : diet;
+}
+
 export function calculateRecommendedMacroGoals(
   bodyweightKg: number,
   goal: AthleteGoal = 'build_muscle',
   gender: Gender = 'male',
   heightCm?: number,
   ageYears?: number,
-  activityLevel: ActivityLevel = DEFAULT_ACTIVITY_LEVEL
+  activityLevel: ActivityLevel = DEFAULT_ACTIVITY_LEVEL,
+  diet: ProteinDiet = 'unknown'
 ): MacroGoals {
-  const bw = Math.max(35, Math.min(250, bodyweightKg));
+  const bw = Number.isFinite(bodyweightKg)
+    ? Math.max(35, Math.min(250, bodyweightKg))
+    : 35;
   const maintenance = calculateMaintenanceCalories(bodyweightKg, gender, heightCm, ageYears, activityLevel);
 
   let targetCalories = maintenance;
@@ -1508,6 +1829,9 @@ export function calculateRecommendedMacroGoals(
       break;
   }
 
+  // P3-P3: diet feasibility cap (see assessProteinFeasibility).
+  proteinPerKg = assessProteinFeasibility(proteinPerKg, diet).prescribedPerKg;
+
   // §D2: BOTH safety clamps that used to live here — minors are
   // maintenance-only for every goal (Phase 3 Task 3.1: growth
   // comes first; the band is (0, 18), wider than the 13–17
@@ -1532,11 +1856,26 @@ export function calculateRecommendedMacroGoals(
 
   // Fat calculation (approx 25% of calories, minimum 40g)
   const fatCalories = Math.max(360, Math.round(targetCalories * 0.25));
-  const fatG = Math.max(40, Math.round(fatCalories / 9));
+  let fatG = Math.max(40, Math.round(fatCalories / 9));
 
-  // Carbs calculation (remaining calories, minimum 50g)
-  const remainingCalories = Math.max(200, targetCalories - proteinCalories - (fatG * 9));
-  const carbsG = Math.round(remainingCalories / 4);
+  // FUNC-80: the 50 g carb floor must never push the prescription
+  // over target — at high bodyweight, protein + fat + floored carbs
+  // turned a deficit into a surplus labelled fat loss. Scale fat
+  // down toward its 40 g floor first to make room for the carb
+  // floor; if it still doesn't fit, carbs take what actually
+  // remains (max(0, …)), never an invented 200 kcal.
+  let remainingCalories = targetCalories - proteinCalories - fatG * 9;
+  if (remainingCalories < 200 && fatG > 40) {
+    fatG = Math.max(
+      40,
+      Math.floor((targetCalories - proteinCalories - 200) / 9)
+    );
+    remainingCalories = targetCalories - proteinCalories - fatG * 9;
+  }
+  const carbsG =
+    remainingCalories >= 200
+      ? Math.round(remainingCalories / 4)
+      : Math.floor(Math.max(0, remainingCalories) / 4);
 
   // Reconcile total calories exactly to 4P + 4C + 9F to guarantee zero Atwater drift
   const exactCalories = proteinG * 4 + carbsG * 4 + fatG * 9;
@@ -1562,9 +1901,13 @@ export function calculateRecommendedMacroGoals(
  * explanation line print arithmetic that didn't add up).
  */
 export function scaleMacroGoalsToCalories(current: MacroGoals, newCalories: number): MacroGoals {
+  // FUNC-107: a NaN target returns the current goals untouched
+  // instead of NaN goals.
+  if (!Number.isFinite(newCalories)) return { ...current };
   const target = Math.max(0, Math.round(newCalories));
-  const maintenance = current.maintenanceCalories ?? current.calories;
-  const proteinG = Math.max(0, Math.round(current.proteinG || 0));
+  const maintenanceRaw = current.maintenanceCalories ?? current.calories;
+  const maintenance = Number.isFinite(maintenanceRaw) ? maintenanceRaw : target;
+  const proteinG = Math.max(0, Math.round(Number.isFinite(current.proteinG) ? current.proteinG : 0));
   const proteinCalories = proteinG * 4;
 
   let fatG: number;
@@ -1651,5 +1994,10 @@ export function scaleFoodByQuantity(prevItem: FoodItem, newQty: number): FoodIte
     proteinG: Math.max(0, Math.round((prevItem.proteinG || 0) * ratio * 10) / 10),
     carbsG: Math.max(0, Math.round((prevItem.carbsG || 0) * ratio * 10) / 10),
     fatG: Math.max(0, Math.round((prevItem.fatG || 0) * ratio * 10) / 10),
+    // FUNC-70: sugar scales with the portion like every other macro —
+    // leaving it fixed understated the day total after portion edits.
+    ...(typeof prevItem.sugarG === 'number'
+      ? { sugarG: Math.max(0, Math.round(prevItem.sugarG * ratio * 10) / 10) }
+      : {}),
   };
 }
