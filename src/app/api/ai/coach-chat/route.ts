@@ -1,3 +1,4 @@
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { AiGlobalCapExceededError, executeMultiProviderText } from '@/lib/ai-provider';
 import {
@@ -36,6 +37,10 @@ import {
 } from '@/lib/server-security';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration. AI provider chain
+// deadline is 15s + bounded pre-checks; 30s fits with margin and is
+// valid on Vercel Hobby. Owner: confirm plan limit in dashboard.
+export const maxDuration = 30;
 
 interface CoachChatRequestBody {
   message?: unknown;
@@ -268,6 +273,8 @@ export async function POST(req: Request) {
       prompt,
       systemPrompt,
       timeoutMs: COACH_CHAT_PROVIDER_TIMEOUT_MS,
+      // REL-6: client abandonment stops the provider chain.
+      signal: req.signal,
     });
 
     const data = execResult.data as unknown;
@@ -355,7 +362,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'AI_DAILY_CAP' }, { status: 429 });
     }
     // Never echo user content or provider internals in errors.
-    console.error('Coach chat API error:', redactSecrets(error instanceof Error ? error.message : 'unknown'));
+    reportServerError(req, '/api/ai/coach-chat', error); // REL-5 structured + consent-gated Sentry
     return NextResponse.json({ error: 'PROVIDER_FAILED' }, { status: 502 });
   }
 }

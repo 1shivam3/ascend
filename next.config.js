@@ -18,6 +18,12 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   compress: true,
+  // Build SHA baked in at build time (Batch 8, REL-1): stamps the
+  // service-worker cache name served by src/app/sw.js/route.ts so
+  // every deploy changes sw.js bytes. Empty locally -> 'dev' cache.
+  env: {
+    NEXT_PUBLIC_BUILD_SHA: process.env.VERCEL_GIT_COMMIT_SHA || '',
+  },
   ...(isNativeExport
     ? {
         output: 'export',

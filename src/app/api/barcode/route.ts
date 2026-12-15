@@ -1,6 +1,10 @@
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration (short route;
+// valid on Vercel Hobby). Owner: confirm plan limit in dashboard.
+export const maxDuration = 15;
 export const dynamic = 'force-dynamic';
 
 // Common offline / quick catalog for popular fitness & Indian products
@@ -369,8 +373,15 @@ export async function GET(req: Request) {
     }
 
     // 2. Query Open Food Facts API v2
+    // REL-16: one shared 6s budget across v2+v0 (was 4s+4s), and
+    // upstream failure is reported as degraded, not "not found".
+    const offDeadline = Date.now() + 6000;
+    let upstreamFailed = false;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
+    const timeoutId = setTimeout(
+      () => controller.abort(),
+      Math.max(500, Math.min(4000, offDeadline - Date.now())),
+    );
 
     try {
       const offUrl = `https://world.openfoodfacts.org/api/v2/product/${code}.json`;
@@ -382,6 +393,7 @@ export async function GET(req: Request) {
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
+      if (!res.ok && res.status >= 500) upstreamFailed = true;
 
       if (res.ok) {
         const data = await res.json();
@@ -473,6 +485,7 @@ export async function GET(req: Request) {
         }
       }
     } catch (fetchErr) {
+      upstreamFailed = true;
       console.warn('Open Food Facts v2 query failed or timed out:', fetchErr);
     }
 
@@ -482,7 +495,10 @@ export async function GET(req: Request) {
     let v0TimeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
       const v0Controller = new AbortController();
-      v0TimeoutId = setTimeout(() => v0Controller.abort(), 4000);
+      v0TimeoutId = setTimeout(
+        () => v0Controller.abort(),
+        Math.max(500, offDeadline - Date.now()),
+      );
       const v0Res = await fetch(`https://world.openfoodfacts.org/api/v0/product/${code}.json`, {
         headers: {
           'User-Agent': 'ASCEND-StrengthTracker/2.0 (web@ascend.app)',
@@ -490,6 +506,7 @@ export async function GET(req: Request) {
         },
         signal: v0Controller.signal,
       });
+      if (!v0Res.ok && v0Res.status >= 500) upstreamFailed = true;
       if (v0Res.ok) {
         const v0Data = await v0Res.json();
         if (v0Data.status === 1 && v0Data.product) {
@@ -526,19 +543,26 @@ export async function GET(req: Request) {
           });
         }
       }
-    } catch {} finally {
+    } catch {
+      upstreamFailed = true;
+    } finally {
       if (v0TimeoutId) clearTimeout(v0TimeoutId);
     }
 
-    // Not found in any database
+    // Not found in any database — or upstream failed (REL-16):
+    // degraded tells the client "lookup unavailable, try again"
+    // instead of presenting the new-barcode form for a real product.
     return NextResponse.json({
       found: false,
+      ...(upstreamFailed ? { degraded: true } : {}),
       barcode: code,
-      message: 'Product not found in Open Food Facts or local databases.',
+      message: upstreamFailed
+        ? 'Barcode lookup is temporarily unavailable. Please try again.'
+        : 'Product not found in Open Food Facts or local databases.',
     });
   } catch (err: any) {
     const rawMsg = err?.message || 'Error looking up barcode.';
-    console.error('Barcode API route error:', redactSecrets(rawMsg));
+    reportServerError(req, '/api/barcode', err); // REL-5
     return NextResponse.json(
       { error: 'SERVER_ERROR', message: 'Error looking up barcode. Please try again later.' },
       { status: 500 }

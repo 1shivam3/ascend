@@ -1,3 +1,4 @@
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { RateLimitUnavailableError, checkRateLimit } from '@/lib/rate-limit';
 import { checkAiDailyQuota, aiQuotaExceededResponse, AiActorAuthError } from '@/lib/ai-quota';
@@ -7,6 +8,10 @@ import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit,
 import { kgToLbs } from '@/lib/units';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration. AI provider chain
+// deadline is 15s + bounded pre-checks; 30s fits with margin and is
+// valid on Vercel Hobby. Owner: confirm plan limit in dashboard.
+export const maxDuration = 30;
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
@@ -101,6 +106,7 @@ Respond with ONLY raw JSON matching this schema:
         prompt: `Transcript: "${transcript}"`,
         systemPrompt,
         timeoutMs: 15000,
+        signal: req.signal, // REL-6
       });
       parsed = execResult.data;
     } catch (err: any) {
@@ -166,6 +172,7 @@ Respond with ONLY raw JSON matching this schema:
     if (err instanceof MalformedJsonBodyError) {
       return malformedJsonBodyResponse();
     }
+    reportServerError(req, '/api/ai/parse-voice', err); // REL-5
     const rawMsg = err?.message || 'Failed to parse voice';
     return NextResponse.json({ error: 'AI_PARSE_FAILED', message: redactSecrets(rawMsg) }, { status: 500 });
   }

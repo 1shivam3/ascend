@@ -36,8 +36,8 @@ const eslintConfig = defineConfig([
     // as a side effect of the framework upgrade.
     "tests/**",
     "archive/**",
-    // Generated service worker (built from public/sw.template.js by
-    // scripts/generate-sw.js on every build):
+    // No public/sw.js exists (route-served, Batch 8 REL-1); ignore
+    // guards against a stale generated copy reappearing locally.
     "public/sw.js",
     // Vendored MediaPipe wasm JS (third-party, minified): linting it
     // produced false-positive react-hooks errors (GLctx.useProgram

@@ -5,6 +5,10 @@
 
 import { NextResponse } from 'next/server';
 
+// Batch 8 (REL-5): implementation moved to ./redact so client error
+// reporting can scrub without importing server credential getters.
+export { redactSecrets } from './redact';
+
 /**
  * Resolves the server-side Gemini API key securely from environment variables.
  * Never attempts filesystem reads at runtime; never logs or prints the key.
@@ -39,21 +43,6 @@ export function getServerOpenRouterApiKey(): string | undefined {
   return undefined;
 }
 
-/**
- * Redacts any potential API keys, tokens, or credentials from error strings or logs.
- */
-export function redactSecrets(message: string): string {
-  if (!message) return '';
-  return message
-    .replace(/AIzaSy[A-Za-z0-9_-]{33}/g, '[REDACTED_API_KEY]')
-    .replace(/gsk_[A-Za-z0-9_-]+/g, '[REDACTED_API_KEY]')
-    .replace(/sk-or-[A-Za-z0-9_-]+/g, '[REDACTED_API_KEY]')
-    .replace(/re_[A-Za-z0-9_-]+/g, '[REDACTED_API_KEY]')
-    .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+/g, '[REDACTED_JWT]')
-    .replace(/((?:api_?key|key|token|secret|password)\s*[:=]\s*)["']?[A-Za-z0-9_.-]+["']?/gi, '$1[REDACTED]')
-    .replace(/del_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
-    .replace(/bearer\s+[A-Za-z0-9_.-]+/gi, 'Bearer [REDACTED]');
-}
 
 /**
  * Returns a standard 429 Too Many Requests response with Retry-After header.

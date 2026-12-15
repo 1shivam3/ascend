@@ -3,8 +3,7 @@
  * Every test here failed before its fix and passes after (verified by
  * stashing the fix and re-running).
  */
-import { describe, expect, it, beforeAll, afterAll } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
 import * as vm from 'node:vm';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -25,6 +24,7 @@ import {
 } from '@/lib/workout-engine';
 import { EXERCISE_LIBRARY, getExerciseMuscle } from '@/lib/exercise-library';
 import type { PlannedWorkout } from '@/lib/store';
+import { renderServiceWorker, extractShellAssets } from '@/lib/sw-template';
 
 // ─── F4-3: modal generator ignored DECLARED limitations ─────────────
 
@@ -119,71 +119,68 @@ describe('F4-3: findLimitationClashes (the modal + plan-editor warning detection
 });
 
 // ─── F4-1: cold offline tab open crashed on its lazy chunk ──────────
+// Batch 8 (REL-1/PERF-5) superseded the F4-1 mechanism: precaching
+// EVERY chunk (~4.5 MB, re-downloaded per deploy) is replaced by
+// shell-only precache discovered at install time + cache-first
+// runtime caching of hashed chunks (page.tsx idle-preloads tab
+// chunks after first load, so they land in the runtime cache during
+// the first online session). The invariant that survives: shell
+// chunks are precached, lazy chunks are servable offline once seen,
+// and localhost static assets are never swallowed by the dev bypass.
 
-describe('F4-1: lazy tab chunks are precached and servable on localhost', () => {
+describe('F4-1: shell precache discovery + runtime chunk cache', () => {
   const root = process.cwd();
-  const outPath = path.join(root, 'public', 'sw.js');
-  let originalSw: string | null = null;
 
-  beforeAll(() => {
-    originalSw = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : null;
-  });
-  afterAll(() => {
-    if (originalSw !== null) fs.writeFileSync(outPath, originalSw);
-    else if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
-  });
-
-  function staticFilesOnDisk(): string[] {
-    const staticRoot = path.join(root, '.next', 'static');
-    const out: string[] = [];
-    const walk = (dir: string) => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) walk(full);
-        else if (/\.(?:js|css)$/.test(entry.name)) {
-          out.push('/_next/static/' + path.relative(staticRoot, full).split(path.sep).join('/'));
-        }
-      }
-    };
-    walk(staticRoot);
-    return out;
-  }
-
-  it('the generator walks every emitted chunk (buildChunkAssets), not just the shell set', () => {
-    const generator = fs.readFileSync(path.join(root, 'scripts', 'generate-sw.js'), 'utf8');
-    expect(generator).toContain('buildChunkAssets');
+  it('install discovers shell chunks from the served HTML (REL-1)', () => {
+    const sw = renderServiceWorker('abcdef123456');
+    expect(sw).toContain('discoverShellAssets');
+    expect(sw).toContain("fetch('/', { credentials: 'same-origin' })");
+    // No build-time placeholder can ship empty again.
+    expect(sw).not.toContain('__APP_SHELL_ASSETS__');
+    expect(sw).not.toContain('__ASCEND_CACHE_NAME__');
   });
 
-  it('the localhost bypass no longer swallows static assets', () => {
-    const template = fs.readFileSync(path.join(root, 'public', 'sw.template.js'), 'utf8');
-    expect(template).toContain('isLocalhost && !isStaticAsset');
-  });
-
-  it('generated sw.js precaches lazy chunks absent from the shell HTML', () => {
+  it('extractShellAssets finds exactly the shell JS/CSS in real build HTML', () => {
     const shellPath = path.join(root, '.next', 'server', 'app', 'index.html');
     if (!fs.existsSync(shellPath)) return; // no build yet — nothing to pin
     const html = fs.readFileSync(shellPath, 'utf8');
-    const shellSet = new Set(
-      [...html.matchAll(/\/_next\/static\/[^\s"'\\]+\.(?:js|css)/g)].map((m) => m[0])
-    );
-    const onDisk = staticFilesOnDisk();
-    const lazy = onDisk.filter((f) => !shellSet.has(f));
-    // The build really does emit chunks the shell never references
-    // (the next/dynamic tab chunks) — they are the F4-1 gap.
-    expect(lazy.length).toBeGreaterThan(0);
-    execFileSync('node', ['scripts/generate-sw.js'], { cwd: root, stdio: 'pipe' });
-    const sw = fs.readFileSync(outPath, 'utf8');
-    for (const f of onDisk) {
-      expect(sw).toContain(`'${f}'`);
+    const assets = extractShellAssets(html);
+    expect(assets.length).toBeGreaterThan(0);
+    for (const a of assets) {
+      expect(a).toMatch(/^\/_next\/static\/.+\.(?:js|css)$/);
+      // Every discovered asset exists in the build output.
+      expect(fs.existsSync(path.join(root, '.next', a.replace('/_next/', '')))).toBe(true);
     }
+  });
+
+  it('lazy chunks runtime-cache cache-first in the persistent static cache', () => {
+    const sw = renderServiceWorker('abcdef123456');
+    expect(sw).toContain("const STATIC_CACHE = 'ascend-static-v1'");
+    expect(sw).toContain('isHashedStatic');
+    // Activation keeps the static cache (hashed chunks survive deploys).
+    expect(sw).toContain('name !== STATIC_CACHE');
+  });
+
+  it('the localhost bypass no longer swallows static assets', () => {
+    const sw = renderServiceWorker('abcdef123456');
+    expect(sw).toContain('isLocalhost && !isStaticAsset');
+  });
+
+  it('install does NOT skipWaiting — banner governs activation (REL-8)', () => {
+    const sw = renderServiceWorker('abcdef123456');
+    const installBlock = sw.slice(
+      sw.indexOf("addEventListener('install'"),
+      sw.indexOf("addEventListener('message'"),
+    );
+    expect(installBlock).not.toContain('skipWaiting');
+    expect(sw).toContain("event.data.type === 'SKIP_WAITING'");
   });
 });
 
 // ─── F4-2: offline relaunch was not served from the precache ────────
 
 describe('F4-2: navigations fall back to the precached shell on every origin', () => {
-  const template = () =>
-    fs.readFileSync(path.join(process.cwd(), 'public', 'sw.template.js'), 'utf8');
+  const template = () => renderServiceWorker('testsha123');
 
   it('the localhost bypass excludes navigations', () => {
     expect(template()).toContain("request.mode !== 'navigate'");
@@ -279,7 +276,7 @@ describe('F4-2: navigations fall back to the precached shell on every origin', (
     expect(await responded!).toBe(shellResponse);
   });
 
-  it('install still completes (skipWaiting) when one precache asset fails', async () => {
+  it('install still completes when one precache asset fails, without skipWaiting (REL-8)', async () => {
     let addCalls = 0;
     const { handlers, wasSkipWaitingCalled } = loadWorker({
       fetchImpl: async () => {
@@ -298,6 +295,11 @@ describe('F4-2: navigations fall back to the precached shell on every origin', (
     } as never);
     await installed!; // a rejection here fails the test — that is the point
     expect(addCalls).toBeGreaterThan(5);
+    // REL-8: install must NOT skipWaiting — the update banner
+    // governs activation so an open page keeps its chunks.
+    expect(wasSkipWaitingCalled()).toBe(false);
+    // The banner's SKIP_WAITING message is what activates.
+    handlers['message']({ data: { type: 'SKIP_WAITING' } } as never);
     expect(wasSkipWaitingCalled()).toBe(true);
   });
 });

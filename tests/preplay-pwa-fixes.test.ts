@@ -14,36 +14,37 @@ const root = process.cwd();
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 
 describe('pre-play PWA fixes (D-PWA-1/2/5)', () => {
-  it('public/sw.js is git-ignored so it cannot be committed stale', () => {
+  it('public/sw.js is git-ignored so it cannot shadow the route', () => {
     const gitignore = read('.gitignore');
     expect(gitignore).toMatch(/^\/public\/sw\.js$/m);
+    expect(fs.existsSync(path.join(root, 'public', 'sw.js'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'public', 'sw.template.js'))).toBe(false);
   });
 
-  it('the SW template carries both generator placeholders', () => {
-    const template = read('public/sw.template.js');
-    expect(template).toContain('__ASCEND_CACHE_NAME__');
-    expect(template).toContain('__APP_SHELL_ASSETS__');
+  // Batch 8 (REL-1): /sw.js is served by a route handler rendering
+  // src/lib/sw-template.ts — the prebuild/postbuild generation that
+  // shipped an empty precache to production is gone.
+  it('the SW route renders the template with the build SHA', () => {
+    const route = read('src/app/sw.js/route.ts');
+    expect(route).toContain('renderServiceWorker');
+    expect(route).toContain('NEXT_PUBLIC_BUILD_SHA');
+    expect(route).toContain("'Service-Worker-Allowed': '/'");
+    const pkg = JSON.parse(read('package.json'));
+    expect(pkg.scripts.prebuild).toBeUndefined();
+    expect(pkg.scripts.postbuild).toBeUndefined();
   });
 
-  it('the SW template keeps the SEC F-05 same-origin guard and clients.claim', () => {
-    const template = read('public/sw.template.js');
+  it('the SW template keeps the SEC F-05 guard, claim, and banner activation', () => {
+    const template = read('src/lib/sw-template.ts');
     expect(template).toContain('url.origin !== self.location.origin');
     expect(template).toContain('clients.claim()');
-    expect(template).toContain('skipWaiting()');
+    // REL-8: activation via banner SKIP_WAITING message, not install.
+    expect(template).toContain("event.data.type === 'SKIP_WAITING'");
   });
 
-  it('the generator injects build-output chunks into the precache (D-PWA-2)', () => {
-    const generator = read('scripts/generate-sw.js');
-    expect(generator).toContain('index.html');
-    expect(generator).toContain('build-manifest.json');
-    expect(generator).toContain('rootMainFiles');
-  });
-
-  it('package.json regenerates and asserts sw.js around the build', () => {
-    const pkg = JSON.parse(read('package.json'));
-    expect(pkg.scripts.prebuild).toContain('generate-sw');
-    expect(pkg.scripts.postbuild).toContain('generate-sw');
-    expect(pkg.scripts.postbuild).toContain('assert-sw');
+  it('native build excludes the SW route (bundled shell has no SW)', () => {
+    const buildNative = read('scripts/build-native.mjs');
+    expect(buildNative).toContain("join(ROOT, 'src/app/sw.js')");
   });
 
   it('manifest theme colours match the HTML themeColor (D-PWA-5)', () => {

@@ -12,6 +12,7 @@ import {
   TELEMETRY_CONSENT_EVENT,
 } from '@/lib/telemetry';
 import TelemetryConsentBanner from './TelemetryConsentBanner';
+import { installGlobalErrorHandlers } from '@/lib/error-report';
 
 export default function TelemetryProvider() {
   const [consent, setConsent] = useState<TelemetryConsent>('unasked');
@@ -20,6 +21,9 @@ export default function TelemetryProvider() {
   useEffect(() => {
     setMounted(true);
     setConsent(getTelemetryConsent());
+    // REL-5: unhandledrejection/window-error capture. Installed
+    // unconditionally; reporting gates on consent per event.
+    installGlobalErrorHandlers();
 
     const handleConsentChange = (e: any) => {
       setConsent(e?.detail?.consent ?? getTelemetryConsent());

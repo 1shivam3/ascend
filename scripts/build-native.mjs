@@ -28,6 +28,10 @@ const STASH = join(ROOT, '.native-excluded');
 const MOVES = [
   [join(ROOT, 'src/app/api'), join(STASH, 'api')],
   [join(ROOT, 'src/middleware.ts'), join(STASH, 'middleware.ts')],
+  // Batch 8 (REL-1): /sw.js is a route handler on web; the bundled
+  // shell registers no service worker, and a dynamic route cannot
+  // static-export.
+  [join(ROOT, 'src/app/sw.js'), join(STASH, 'sw.js-route')],
 ];
 
 if (existsSync(STASH)) {

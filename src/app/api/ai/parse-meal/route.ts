@@ -1,3 +1,4 @@
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { RateLimitUnavailableError, checkRateLimit } from '@/lib/rate-limit';
 import { checkAiDailyQuota, aiQuotaExceededResponse, AiActorAuthError } from '@/lib/ai-quota';
@@ -8,6 +9,10 @@ import { MAX_ITEM_CALORIES, MAX_ITEM_MACRO_G } from '@/lib/scan-meal-sanitize';
 import { FoodItem } from '@/lib/types';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration. AI provider chain
+// deadline is 15s + bounded pre-checks; 30s fits with margin and is
+// valid on Vercel Hobby. Owner: confirm plan limit in dashboard.
+export const maxDuration = 30;
 export const dynamic = 'force-dynamic';
 
 interface ParseMealRequestBody {
@@ -123,6 +128,7 @@ RULES FOR PRECISION:
         prompt: `Parse this meal accurately into individual food items with exact macros:\n"${query}"`,
         systemPrompt,
         timeoutMs: 15000,
+        signal: req.signal, // REL-6
       });
 
       const parsed = execResult.data;
@@ -200,7 +206,7 @@ RULES FOR PRECISION:
       return malformedJsonBodyResponse();
     }
     const rawMsg = err?.message || 'Failed to parse meal.';
-    console.error('Parse meal API error:', redactSecrets(rawMsg));
+    reportServerError(req, '/api/ai/parse-meal', err); // REL-5
     return NextResponse.json(
       { error: 'SERVER_ERROR', message: redactSecrets(rawMsg) },
       { status: 500 }

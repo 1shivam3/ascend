@@ -606,13 +606,10 @@ describe('Web Push Dispatch Route (/api/notifications/dispatch)', () => {
 
   // 11. Existing service-worker payloads and navigation compatibility
   it('11 & 14. service worker handles push payload structure and navigation tabs', () => {
-    // D-PWA-1: sw.js is generated (git-ignored); fall back to the
-    // template it is generated from when no build has run yet.
-    const generatedPath = path.resolve(process.cwd(), 'public/sw.js');
-    const swPath = fs.existsSync(generatedPath)
-      ? generatedPath
-      : path.resolve(process.cwd(), 'public/sw.template.js');
-    const swContent = fs.readFileSync(swPath, 'utf-8');
+    // Batch 8 (REL-1): SW source is src/lib/sw-template.ts, served
+    // by the /sw.js route handler.
+    const swContent = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/lib/sw-template.ts'), 'utf-8');
 
     // Verifies sw.js expects data.tab, data.url, and data.tag
     expect(swContent).toContain("addEventListener('push'");

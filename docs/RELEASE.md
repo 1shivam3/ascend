@@ -174,3 +174,25 @@ Rollback file:
 Warning in its header:
 once two accounts share a template id (the normal post-fix state),
 rollback by SQL is impossible — restore from the backup instead.
+
+## 8. Batch 8 reliability deploy checks (owner, after web deploy)
+
+1. **Service worker (REL-1):** `curl -s https://ascendtonext.vercel.app/sw.js | head -5`
+   — cache name must be `ascend-<deploy-sha>-cache` (not `dev`), and
+   the body must contain `discoverShellAssets`. Then in Chrome
+   DevTools → Application → Cache Storage after one visit: the
+   `ascend-<sha>-cache` must contain `/` plus `/_next/static/*.js|css`
+   shell chunks, and `ascend-static-v1` accumulates lazy chunks.
+   Offline relaunch (airplane mode) must render the app.
+2. **Function duration (REL-2):** Vercel Dashboard → ascend →
+   Settings → Functions: confirm the plan allows `maxDuration = 30`
+   (AI + dispatch routes). Code values are Hobby-valid; this is a
+   confirmation, not a change.
+3. **Sentry (REL-5):** accept telemetry consent on production,
+   trigger a test error, confirm the event arrives in Sentry
+   (client boundary capture + server capture via the consent
+   header). Decline consent and confirm nothing arrives.
+4. **Dispatch (REL-10):** `node scripts/qstash-manage.mjs list`
+   with the production token — confirm the schedule exists and its
+   cadence; a total-failure dispatch run now returns 502 so QStash
+   retries instead of recording success.

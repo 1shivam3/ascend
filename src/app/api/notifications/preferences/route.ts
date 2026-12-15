@@ -1,3 +1,4 @@
+import { fetchWithTimeout, SUPABASE_SERVER_TIMEOUT_MS } from '@/lib/supabase/fetch-timeout';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -5,6 +6,9 @@ import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, req
 import { DEFAULT_NOTIFICATION_PREFERENCES, NotificationPreferences } from '@/lib/types';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration (short route;
+// valid on Vercel Hobby). Owner: confirm plan limit in dashboard.
+export const maxDuration = 15;
 export const dynamic = 'force-dynamic';
 
 function getSupabaseServerClient() {
@@ -16,6 +20,8 @@ function getSupabaseServerClient() {
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // REL-3 remainder (Batch 8): bounded Supabase requests.
+    global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
   });
 }
 

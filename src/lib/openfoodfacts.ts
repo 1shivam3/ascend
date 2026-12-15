@@ -98,8 +98,8 @@ export async function fetchProductByBarcodeResult(
 
   try {
     const controller = new AbortController();
-    // Route worst case is two 4s OFF attempts + overhead (FUNC-63:
-    // client timeout must exceed it, previously 7s < 13s).
+    // Route worst case is the shared 6s OFF budget + overhead
+    // (REL-16; client timeout must exceed it).
     const timeoutId = setTimeout(() => controller.abort(), 10000);
 
     // Call internal Next.js API route to bypass browser CORS and User-Agent restrictions
@@ -110,6 +110,9 @@ export async function fetchProductByBarcodeResult(
 
     if (!res.ok) return { status: 'error' };
     const data = await res.json();
+    // REL-16: server-side upstream failure is an error, not a
+    // genuine not-found (same FUNC-63 distinction, end to end).
+    if (data.degraded) return { status: 'error' };
     if (data.found && data.per100g) {
       return {
         status: 'found',

@@ -30,7 +30,7 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | FUNC-6 | HIGH | 4 | FIXED-VERIFIED | decideSingletonSync generalizes gate: empty is a settled state; push path stamp-gated (stale device cannot clobber), clear propagates, fresh-device empty never written. Coach-blocks test updated (empty-remote-newer now adopts — was the resurrection bug). |
 | FUNC-8 | HIGH | 4 | FIXED-NEEDS-MIGRATION | user_state singleton (18 slices: macroGoals, weeklySchedule, water/creatine/gym logs, xp, streak, challenges, friendChallenges, runProgram, dailyCheckins, custom/favorite foods, prTargets, trainingProfile, weeklyReviews, goals, coach) + profiles.date_of_birth/user_mode in 2026121501; client feature-tolerant pre-migration (missing table/columns silent); sanitize-on-adopt; fresh-device restore test. NOT synced by design: progressPhotos (device-local), activeWorkoutDraft, tombstoneStamps (REL-15, batch 12). |
 | FUNC-9 | HIGH | 4 | FIXED-VERIFIED | Dedupe by id, chunk 200, split-retry on 57014/413, permanent codes += 21000/22001/42804, chunked deletes/tombstone writes. Tests. |
-| REL-3 | HIGH | 4 | FIXED-VERIFIED | fetchWithTimeout: client 15s, server rate-limit/quota/verifier 8s; timeout classifies server/retryable. No 60s watchdog (would abandon progressing paged syncs; per-request bound is the fix). Other server clients = batch 8. |
+| REL-3 | HIGH | 4 | FIXED-VERIFIED | fetchWithTimeout: client 15s, server rate-limit/quota/verifier 8s; timeout classifies server/retryable. Batch 8: remaining server clients (delete/feedback/dispatch/preferences/subscribe) also bounded 8s. |
 | FUNC-11 | HIGH | 5 | FIXED-VERIFIED | Adapt trims/rewrites pending sets only (draft-semantics isLogged); logged RPE immutable, absent RPE never fabricated; equipment swap keeps logged sets under original movement, substitute gets remaining sets; fully-logged swap is no-op. tests/batch5a-workout-bugs.test.ts |
 | FUNC-13 | HIGH | 5 | FIXED-VERIFIED | Explicit autoStart intent flag (Start actions only; autosave/pause construct drafts without it) replaces age/no-work heuristic — Pause stays paused. Autosave saves meaningful content (logged or prescription-deviating pre-first-set edits), clears own draft when emptied, keeps session date + planId/startedFromPlanId. Helper tests batch5a; device resume flow owed. |
 | FUNC-14 | HIGH | 5 | FIXED-VERIFIED | draftNeedsReplaceConfirm guard on Home start / change-workout / coach Do-it-today / WorkoutPage plan+suggested starts; same-plan = resume, different plan with logged work = ConfirmationModal (en+hi train.replaceDraft*), confirm clears old draft before starting. Helper tests batch5a. |
@@ -58,11 +58,11 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | LEG-5 | HIGH | 7 | FIXED-VERIFIED | SHIVAM KUMAR (sole proprietorship) + support email in privacy §8 and terms §8. |
 | LEG-6 | HIGH | 7 | FIXED-VERIFIED | README Data Safety table replaced; voice/mic copy corrected to transcript-to-AI truth. |
 | SEC-1 | HIGH | 7 | RESOLVED-VERIFIED (live RLS clean 2026-12-14) | |
-| PERF-5 | HIGH | 8 | OPEN | |
-| REL-1 | HIGH | 8 | OPEN | |
-| REL-2 | HIGH | 8 | OPEN | |
+| PERF-5 | HIGH | 8 | FIXED-VERIFIED | Shell-only precache (discovered), lazy chunks cache-first in persistent ascend-static-v1 (kept across deploys, trimmed 160), no per-deploy 4.5MB re-download; banner-governed activation + chunk-error guarded reload. |
+| REL-1 | HIGH | 8 | FIXED-NEEDS-DEPLOY | /sw.js served by route handler (src/app/sw.js/route.ts + src/lib/sw-template.ts), SHA-stamped via next.config env; precache = shell + chunks discovered from served HTML at install. generate-sw/assert-sw/prebuild/postbuild removed. Fresh-order build + served /sw.js verified locally; live precache verify after deploy (owner). |
+| REL-2 | HIGH | 8 | FIXED-VERIFIED | maxDuration on all 13 API routes + /sw.js: AI+dispatch 30s (15s chain + bounded pre-checks, Hobby-valid), others 15s. Owner: confirm plan limit in Vercel dashboard. |
 | REL-4 | HIGH | 8 | FIXED-NEEDS-DEVICE | Same fix as AND-8 (export-file.ts); false-success backup toast eliminated, cancel/failure honest. Device verify owed. |
-| REL-5 | HIGH | 8 | OPEN | |
+| REL-5 | HIGH | 8 | FIXED-VERIFIED | captureException in both boundaries + unhandledrejection/window-error handlers, all consent-gated per event + scrubbed; server structured logs always, Sentry envelope only with x-ascend-diagnostics consent header from apiFetch. Owner: verify Sentry receives test error post-consent after deploy. |
 | PERF-2 | HIGH | 9 | OPEN | |
 | PERF-3 | HIGH | 9 | OPEN | |
 | PERF-4 | HIGH | 9 | OPEN | |
@@ -136,13 +136,13 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | PERF-12 | MEDIUM | 11 | OPEN | |
 | PERF-7 | MEDIUM | 11 | OPEN | |
 | PERF-8 | MEDIUM | 11 | OPEN | |
-| PERF-9 | MEDIUM | 11 | OPEN | |
-| REL-10 | MEDIUM | 11 | OPEN | |
+| PERF-9 | MEDIUM | 11 | FIXED-VERIFIED | MediaPipe assets cache-first in SW static cache. Early from batch 11. |
+| REL-10 | MEDIUM | 11 | FIXED-VERIFIED | Dispatch bounded concurrency 10, per-send 10s timeout, total failure returns 502 (QStash retries/alerts), maxDuration 30. Health endpoint/dead-man switch + schedule verify remain owner ops. Early from batch 11. |
 | REL-11 | MEDIUM | 11 | OPEN | |
 | REL-12 | MEDIUM | 11 | OPEN | |
-| REL-6 | MEDIUM | 11 | OPEN | |
-| REL-7 | MEDIUM | 11 | OPEN | |
-| REL-8 | MEDIUM | 11 | OPEN | |
+| REL-6 | MEDIUM | 11 | FIXED-VERIFIED | req.signal passed into all 5 AI provider chains (abandonment stops spend); apiFetch default 30s timeout combined with caller signal. Early from batch 11. |
+| REL-7 | MEDIUM | 11 | FIXED-VERIFIED | Stage budget caps 45%/80%/100% of deadline + 429/5xx skips rest of provider models, both chains. Circuit breaker not added (budget caps bound worst case). Early from batch 11. |
+| REL-8 | MEDIUM | 11 | FIXED-VERIFIED | No skipWaiting on install; banner posts SKIP_WAITING + reload on controllerchange; hourly/visibility update checks; chunk-load-error one-guarded-reload. Early from batch 11. |
 | REL-9 | MEDIUM | 11 | OPEN | |
 | SEC-2 | MEDIUM | 11 | OPEN | |
 | SEC-3 | MEDIUM | 11 | OPEN | |
@@ -200,11 +200,11 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | LEG-21 | LOW | 12 | FIXED-VERIFIED (early) | QStash wording corrected privacy §1. |
 | PERF-13 | LOW | 12 | OPEN | |
 | PERF-14 | LOW | 12 | OPEN | |
-| PERF-15 | LOW | 12 | OPEN | |
-| REL-13 | LOW | 12 | OPEN | |
-| REL-14 | LOW | 12 | OPEN | |
+| PERF-15 | LOW | 12 | FIXED-VERIFIED | /_next/static cache-first, no SWR revalidation of hashed assets. Early from batch 12. |
+| REL-13 | LOW | 12 | FIXED-VERIFIED | .env.example completed (AI_DAILY_GLOBAL_CAP, GOOGLE_API_KEY, QSTASH_URL, NEXT_PUBLIC_APP_URL, NEXT_PUBLIC_SENTRY_SCRIPT_URL, SENTRY_DSN, NEXT_PUBLIC_API_BASE_URL). Early from batch 12. |
+| REL-14 | LOW | 12 | FIXED-VERIFIED | AbortSignal.timeout(8000) on both Resend fetches. Early from batch 12. |
 | REL-15 | LOW | 12 | OPEN | |
-| REL-16 | LOW | 12 | OPEN | |
+| REL-16 | LOW | 12 | FIXED-VERIFIED | Shared 6s OFF budget v2+v0; degraded:true on upstream failure; client maps degraded to error status. Early from batch 12. |
 | SEC-10 | LOW | 12 | FIXED-VERIFIED (early) | Cap 0/negative falls back to default; disable only via AI_DAILY_CAP_DISABLED=1; test-pinned. |
 | SEC-11 | LOW | 12 | OPEN | |
 | SEC-12 | LOW | 12 | FIXED-VERIFIED (early) | SECURITY.md rewritten: real provider list, support email, no custom-key fiction. |

@@ -17,6 +17,12 @@ export const TELEMETRY_CONSENT_KEY = 'ascend_telemetry_consent';
 export const TELEMETRY_CONSENT_EVENT = 'ascend_telemetry_consent_changed';
 
 /**
+ * Batch 8 (REL-5): header apiFetch attaches ONLY when consent is
+ * accepted, so server-side error capture honors the same opt-in.
+ */
+export const DIAGNOSTICS_CONSENT_HEADER = 'x-ascend-diagnostics';
+
+/**
  * Resolves Google Analytics 4 Measurement ID from environment only.
  * (2026-10-26 security review: the old dev fallback ID was a real
  * project identifier baked into the public repo — deleted. Dev builds

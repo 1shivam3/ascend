@@ -1,7 +1,12 @@
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { AiGlobalCapExceededError, executeMultiProviderText } from '@/lib/ai-provider';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration. AI provider chain
+// deadline is 15s + bounded pre-checks; 30s fits with margin and is
+// valid on Vercel Hobby. Owner: confirm plan limit in dashboard.
+export const maxDuration = 30;
 
 type AITaskType =
   | 'COACH_INSIGHT'
@@ -336,6 +341,7 @@ Schema:
       prompt: promptText,
       systemPrompt: systemInstruction,
       timeoutMs: 15000,
+      signal: req.signal, // REL-6: abandonment stops the chain
     });
 
     // Gauntlet SEC-22: never return model JSON verbatim — validate
@@ -371,7 +377,7 @@ Schema:
       return NextResponse.json({ error: 'AI_DAILY_CAP' }, { status: 429 });
     }
     const rawMsg = error?.message || 'Failed to process AI Coach request.';
-    console.error('Gemini Coach API Error:', redactSecrets(rawMsg));
+    reportServerError(req, '/api/ai/coach', error); // REL-5
     return NextResponse.json(
       {
         error: 'GEMINI_ERROR',

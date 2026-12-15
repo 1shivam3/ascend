@@ -1,3 +1,4 @@
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { MealAnalysisResult } from '@/lib/types';
 import { RateLimitUnavailableError, checkRateLimit } from '@/lib/rate-limit';
@@ -11,6 +12,10 @@ import { applyDatabaseMacros } from '@/lib/scan-verification';
 import { HEALTH_CLAIM_PROMPT_RULE, scrubHealthClaims } from '@/lib/health-claims';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration. AI provider chain
+// deadline is 15s + bounded pre-checks; 30s fits with margin and is
+// valid on Vercel Hobby. Owner: confirm plan limit in dashboard.
+export const maxDuration = 30;
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -305,6 +310,7 @@ Return ONLY valid, parseable JSON matching this schema with NO markdown ticks or
         mimeType: mimeType || 'image/jpeg',
         prompt,
         timeoutMs: 15000,
+        signal: req.signal, // REL-6
       });
 
       providerUsed = execResult.provider;
@@ -379,7 +385,7 @@ Return ONLY valid, parseable JSON matching this schema with NO markdown ticks or
       return malformedJsonBodyResponse();
     }
     const rawMsg = error?.message || 'Failed to analyze food image with Gemini.';
-    console.error('Scan Meal API Route Error:', redactSecrets(rawMsg));
+    reportServerError(req, '/api/ai/scan-meal', error); // REL-5
     return NextResponse.json(
       {
         error: 'SCAN_FAILED',

@@ -154,6 +154,33 @@ export const GROQ_STAGE_TIMEOUT_MS = 5000;
 export const OPENROUTER_STAGE_TIMEOUT_MS = 6000;
 export const GEMINI_STAGE_TIMEOUT_MS = 8000;
 
+/**
+ * REL-7 (Batch 8): per-stage cumulative budget caps as fractions of
+ * the shared deadline. Without them, a hanging first provider
+ * (model-by-model retries) could consume the whole deadline and
+ * the distinct fallbacks got ~0s exactly when they were needed.
+ * Stage 0 (Groq) must finish by 45% of the deadline, stage 1
+ * (OpenRouter) by 80%, stage 2 (Gemini) gets the remainder.
+ */
+export const AI_STAGE_BUDGET_FRACTIONS = [0.45, 0.8, 1] as const;
+
+export function aiStageEndMs(
+  stageIndex: 0 | 1 | 2,
+  startTime: number,
+  overallTimeoutMs: number,
+): number {
+  return startTime + Math.floor(overallTimeoutMs * AI_STAGE_BUDGET_FRACTIONS[stageIndex]);
+}
+
+/**
+ * REL-7: a 429 (quota) or 5xx from a provider will not be fixed by
+ * immediately trying the same provider's next model — same quota,
+ * same outage. Skip the rest of that provider's models.
+ */
+export function isProviderQuotaOrServerError(message: string): boolean {
+  return /\((?:429|5\d\d)\)/.test(message) || /\b429\b/.test(message);
+}
+
 // Groq models: ultra-fast inference with dedicated LPU
 // qwen/qwen3.8-27b verified live with multimodal image inputs in ~550ms.
 // Text models (openai/gpt-oss-120b, openai/gpt-oss-20b) are strictly text-only and excluded from vision.
@@ -424,7 +451,10 @@ export async function executeMultiProviderVision<T>(
       for (const model of GROQ_VISION_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(GROQ_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(0, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(GROQ_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callGroqVision<T>(groqKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'groq', model };
@@ -432,6 +462,8 @@ export async function executeMultiProviderVision<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`Groq [${model}]: ${msg}`);
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     } else {
@@ -444,7 +476,10 @@ export async function executeMultiProviderVision<T>(
       for (const model of OPENROUTER_VISION_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(OPENROUTER_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(1, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(OPENROUTER_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callOpenRouterVision<T>(openRouterKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'openrouter', model };
@@ -452,6 +487,8 @@ export async function executeMultiProviderVision<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`OpenRouter [${model}]: ${msg}`);
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     }
@@ -462,7 +499,10 @@ export async function executeMultiProviderVision<T>(
       for (const model of GEMINI_VISION_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(GEMINI_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(2, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(GEMINI_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callGeminiVision<T>(geminiKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'gemini', model };
@@ -470,6 +510,8 @@ export async function executeMultiProviderVision<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`Gemini [${model}]: ${msg}`);
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     } else {
@@ -681,7 +723,10 @@ export async function executeMultiProviderText<T>(
       for (const model of GROQ_TEXT_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(GROQ_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(0, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(GROQ_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callGroqText<T>(groqKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'groq', model };
@@ -689,6 +734,8 @@ export async function executeMultiProviderText<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`Groq [${model}]: ${msg}`);
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     } else {
@@ -701,7 +748,10 @@ export async function executeMultiProviderText<T>(
       for (const model of OPENROUTER_TEXT_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(OPENROUTER_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(1, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(OPENROUTER_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callOpenRouterText<T>(openRouterKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'openrouter', model };
@@ -709,6 +759,8 @@ export async function executeMultiProviderText<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`OpenRouter [${model}]: ${msg}`);
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     } else {
@@ -721,7 +773,10 @@ export async function executeMultiProviderText<T>(
       for (const model of GEMINI_TEXT_MODELS) {
         const remaining = getRemainingTime();
         if (remaining <= 50 || masterController.signal.aborted) break;
-        const attemptTimeout = Math.min(GEMINI_STAGE_TIMEOUT_MS, remaining);
+        // REL-7: stage budget cap so later fallbacks keep time.
+        const stageRemaining = aiStageEndMs(2, startTime, overallTimeoutMs) - Date.now();
+        if (stageRemaining <= 50) break;
+        const attemptTimeout = Math.min(GEMINI_STAGE_TIMEOUT_MS, remaining, stageRemaining);
         try {
           const data = await callGeminiText<T>(geminiKey, model, scopedOpts, attemptTimeout);
           return { data, provider: 'gemini', model };
@@ -729,6 +784,8 @@ export async function executeMultiProviderText<T>(
           if (masterController.signal.aborted && parentSignal?.aborted) throw err;
           const msg = redactSecrets(err?.message || String(err));
           errors.push(`Gemini [${model}]: ${msg}`);
+          // REL-7: quota/outage — next model of same provider won't help.
+          if (isProviderQuotaOrServerError(msg)) break;
         }
       }
     } else {

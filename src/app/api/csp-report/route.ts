@@ -3,6 +3,9 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { rateLimitResponse, readTextBodyWithLimit, redactSecrets } from '@/lib/server-security';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration (short route;
+// valid on Vercel Hobby). Owner: confirm plan limit in dashboard.
+export const maxDuration = 15;
 
 /**
  * CSP violation report sink (gauntlet SEC-17 short-term).

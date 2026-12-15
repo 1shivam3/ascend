@@ -1,3 +1,5 @@
+import { fetchWithTimeout, SUPABASE_SERVER_TIMEOUT_MS } from '@/lib/supabase/fetch-timeout';
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import webpush from 'web-push';
@@ -19,6 +21,10 @@ import {
 } from '@/lib/notification-dispatch';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration. AI provider chain
+// deadline is 15s + bounded pre-checks; 30s fits with margin and is
+// valid on Vercel Hobby. Owner: confirm plan limit in dashboard.
+export const maxDuration = 30;
 export const dynamic = 'force-dynamic';
 
 function getSupabaseAdminClient() {
@@ -28,6 +34,8 @@ function getSupabaseAdminClient() {
   if (!url || !serviceKey) return null;
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // REL-3 remainder (Batch 8): bounded Supabase requests.
+    global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
   });
 }
 
@@ -197,7 +205,10 @@ export async function POST(req: Request) {
       }
     }
 
-    // 6. Evaluate and dispatch due reminders
+    // 6. Evaluate due reminders, then dispatch with bounded
+    // concurrency (REL-10: the old fully-serial loop over up to
+    // 20k subscriptions timed out mid-run at any real scale, and
+    // tail subscriptions starved on every QStash retry).
     let examined = 0;
     let due = 0;
     let sent = 0;
@@ -206,113 +217,120 @@ export async function POST(req: Request) {
     let skipped = 0;
     const now = new Date();
 
+    type DispatchJob = {
+      endpoint: string;
+      p256dh: string;
+      auth: string;
+      userId: string;
+      reminder: ReturnType<typeof evaluateDueReminders>[number];
+    };
+    const jobs: DispatchJob[] = [];
+
     for (const sub of subscriptions) {
       examined++;
-
-      // Validate subscription shape
       if (!sub.endpoint || !sub.p256dh || !sub.auth) {
         skipped++;
         continue;
       }
-
       // Guest subscriptions without persisted user preferences are never notified with fabricated defaults
       if (!sub.user_id) {
         skipped++;
         continue;
       }
-
       const prefs = prefMap.get(sub.user_id);
       if (!prefs || !prefs.enabled) {
         skipped++;
         continue;
       }
-
-      // Resolve user's timezone safely
       const zoned = getZonedTime(now, sub.timezone);
-
-      // Evaluate due reminders
       const dueReminders = evaluateDueReminders(zoned, prefs, { windowMinutes: 60 });
       if (dueReminders.length === 0) {
         skipped++;
         continue;
       }
-
       for (const reminder of dueReminders) {
         due++;
-        const idempotencyKey = generateIdempotencyKey(sub.endpoint, reminder.occurrenceId);
-
-        // Atomic delivery claim
-        const claimed = await claimNotificationDelivery(supabase, {
-          idempotencyKey,
+        jobs.push({
           endpoint: sub.endpoint,
+          p256dh: sub.p256dh,
+          auth: sub.auth,
           userId: sub.user_id,
-          notificationType: reminder.type,
+          reminder,
         });
+      }
+    }
 
-        if (!claimed) {
-          // Already sent or claimed by another worker
-          skipped++;
-          continue;
-        }
-
-        // Web Push payload construction
-        const pushSub = {
-          endpoint: sub.endpoint,
-          keys: {
-            p256dh: sub.p256dh,
-            auth: sub.auth,
-          },
-        };
-
-        const payload = formatNotificationPayload(reminder.type, reminder.mealType);
-        const targetUrl = payload.tab === 'home' ? '/' : `/?tab=${payload.tab}`;
-        const pushData = JSON.stringify({
-          title: payload.title,
-          body: payload.body,
-          tag: payload.tag,
-          tab: payload.tab,
-          url: targetUrl,
-          icon: '/icon-192.png',
-          badge: '/icon-192.png',
-          data: {
-            url: targetUrl,
-            tab: payload.tab,
-            timestamp: Date.now(),
-          },
-        });
-
-        try {
-          await webpush.sendNotification(pushSub, pushData, {
+    const runJob = async (job: DispatchJob): Promise<void> => {
+      const idempotencyKey = generateIdempotencyKey(job.endpoint, job.reminder.occurrenceId);
+      // Atomic delivery claim (idempotency unchanged by concurrency)
+      const claimed = await claimNotificationDelivery(supabase, {
+        idempotencyKey,
+        endpoint: job.endpoint,
+        userId: job.userId,
+        notificationType: job.reminder.type,
+      });
+      if (!claimed) {
+        skipped++;
+        return;
+      }
+      const payload = formatNotificationPayload(job.reminder.type, job.reminder.mealType);
+      const targetUrl = payload.tab === 'home' ? '/' : `/?tab=${payload.tab}`;
+      const pushData = JSON.stringify({
+        title: payload.title,
+        body: payload.body,
+        tag: payload.tag,
+        tab: payload.tab,
+        url: targetUrl,
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        data: { url: targetUrl, tab: payload.tab, timestamp: Date.now() },
+      });
+      try {
+        await webpush.sendNotification(
+          { endpoint: job.endpoint, keys: { p256dh: job.p256dh, auth: job.auth } },
+          pushData,
+          {
             vapidDetails: {
               subject: vapidSubject,
               publicKey: vapidPublicKey,
               privateKey: vapidPrivateKey,
             },
-          });
-
-          await markDeliverySuccess(supabase, idempotencyKey);
-          sent++;
-        } catch (sendErr: any) {
-          const statusCode = sendErr?.statusCode;
-          const safeMsg = redactSecrets(sendErr?.message || 'Send failure');
-
-          if (statusCode === 404 || statusCode === 410) {
-            // Subscription expired or unregistered: delete from database
-            expired++;
-            await markDeliveryFailed(supabase, idempotencyKey, 'Subscription expired (HTTP 410/404)');
-            await supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
-          } else {
-            // Transient or provider failure
-            failed++;
-            await markDeliveryFailed(supabase, idempotencyKey, safeMsg);
-          }
+            // REL-10: per-send socket timeout; one hung push
+            // endpoint must not stall the whole run.
+            timeout: 10_000,
+          },
+        );
+        await markDeliverySuccess(supabase, idempotencyKey);
+        sent++;
+      } catch (sendErr: any) {
+        const statusCode = sendErr?.statusCode;
+        const safeMsg = redactSecrets(sendErr?.message || 'Send failure');
+        if (statusCode === 404 || statusCode === 410) {
+          expired++;
+          await markDeliveryFailed(supabase, idempotencyKey, 'Subscription expired (HTTP 410/404)');
+          await supabase.from('push_subscriptions').delete().eq('endpoint', job.endpoint);
+        } else {
+          failed++;
+          await markDeliveryFailed(supabase, idempotencyKey, safeMsg);
         }
       }
-    }
+    };
+
+    const CONCURRENCY = 10;
+    let jobIndex = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, jobs.length) }, async () => {
+        while (jobIndex < jobs.length) {
+          const job = jobs[jobIndex++];
+          await runJob(job);
+        }
+      }),
+    );
 
     // 7. Return sanitized response with aggregate counters (no sensitive data)
+    const totalFailure = due > 0 && sent === 0 && failed > 0;
     return NextResponse.json({
-      success: true,
+      success: !totalFailure,
       stats: {
         examined,
         due,
@@ -323,8 +341,9 @@ export async function POST(req: Request) {
       },
       ...(truncated ? { truncated: true } : {}),
       message: `Examined ${examined} subscriptions: ${sent} sent, ${skipped} skipped, ${failed} failed, ${expired} expired${truncated ? ' (subscription list truncated at safety cap)' : ''}`,
-    });
+    }, { status: totalFailure ? 502 : 200 });
   } catch (err: any) {
+    reportServerError(null, '/api/notifications/dispatch', err); // REL-5 structured log (cron: no consent header)
     return NextResponse.json(
       { error: 'DISPATCH_ERROR', message: redactSecrets(err?.message || 'Internal failure') },
       { status: 500 }

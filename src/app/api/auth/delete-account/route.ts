@@ -1,3 +1,5 @@
+import { fetchWithTimeout, SUPABASE_SERVER_TIMEOUT_MS } from '@/lib/supabase/fetch-timeout';
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -16,6 +18,9 @@ import {
 } from '@/lib/deletion-mailer';
 
 export const runtime = 'nodejs';
+// REL-2 (Batch 8): explicit function duration (short route;
+// valid on Vercel Hobby). Owner: confirm plan limit in dashboard.
+export const maxDuration = 15;
 export const dynamic = 'force-dynamic';
 
 const SECURITY_HEADERS = {
@@ -49,6 +54,8 @@ function getSupabaseServerClient() {
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // REL-3 remainder (Batch 8): bounded Supabase requests.
+    global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
   });
 }
 
@@ -59,6 +66,8 @@ function getSupabaseAdminClient() {
   if (!url || !serviceKey) return null;
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // REL-3 remainder (Batch 8): bounded Supabase requests.
+    global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
   });
 }
 
@@ -543,6 +552,7 @@ export async function POST(req: Request) {
       { status: fullyDeleted ? 200 : 207, headers: SECURITY_HEADERS }
     );
   } catch (err: any) {
+    reportServerError(req, '/api/auth/delete-account', err); // REL-5
     const safeError = redactSecrets(err?.message || 'Internal deletion failure');
     // Re-audit SEC-R4: a missing deletion secret is a configuration
     // problem, not a deletion failure — answer with the same 503

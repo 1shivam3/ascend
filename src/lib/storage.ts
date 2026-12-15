@@ -54,8 +54,8 @@ export function getPurgeableLocalKeys(allKeys: readonly string[]): string[] {
  */
 /**
  * Cache names that belong to this app (final-cert SEC F-05): the
- * service worker's caches are all named `ascend-…-cache`
- * (scripts/generate-sw.js). Pure — unit-testable without a DOM.
+ * service worker's caches are all named `ascend-…`
+ * (src/lib/sw-template.ts). Pure — unit-testable without a DOM.
  */
 export function getAppCacheNames(allNames: readonly string[]): string[] {
   return allNames.filter((n) => n.startsWith('ascend-'));

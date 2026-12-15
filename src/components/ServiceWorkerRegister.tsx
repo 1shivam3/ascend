@@ -22,6 +22,25 @@ export function shouldResurfaceUpdate(
 }
 
 /**
+ * REL-8: a lazy chunk requested by an old page after a deploy can
+ * 404 (old hash gone from the server, never runtime-cached). The
+ * recovery is one reload onto the new shell — guarded to once per
+ * session so a genuinely broken deploy cannot reload-loop.
+ */
+export function isChunkLoadError(value: unknown): boolean {
+  const msg =
+    value instanceof Error ? `${value.name}: ${value.message}` : String(value ?? '');
+  return (
+    /ChunkLoadError/i.test(msg) ||
+    /Loading chunk [\w-]+ failed/i.test(msg) ||
+    /Failed to fetch dynamically imported module/i.test(msg) ||
+    /Importing a module script failed/i.test(msg)
+  );
+}
+
+const CHUNK_RELOAD_FLAG = 'ascend_chunk_reload_attempted';
+
+/**
  * Registers the PWA service worker on the client after initial load.
  * Extracted from the previous inline script to comply with strict CSP
  * (no 'unsafe-inline' in script-src).
@@ -32,6 +51,13 @@ export function shouldResurfaceUpdate(
  * reloads the page, and a forced reload could interrupt a workout.
  * Ignoring (or dismissing) the banner is safe — the new shell loads
  * on next navigation anyway.
+ *
+ * Batch 8 (REL-8): the worker no longer skipWaits on install, so
+ * this banner is the real activation path, not dead code. Refresh
+ * posts SKIP_WAITING to the waiting worker and reloads on
+ * controllerchange; the old page keeps its chunks until then.
+ * Long-lived sessions also re-check for updates hourly and when
+ * the tab becomes visible again.
  *
  * Note: this component renders outside ToastProvider (see layout.tsx),
  * and useToast() degrades to a no-op without a provider, so the prompt
@@ -70,6 +96,29 @@ export default function ServiceWorkerRegister() {
     startRepromptWatch();
   };
 
+  // REL-8: accept the update — tell the waiting worker to activate,
+  // then reload once it controls the page. If there is no waiting
+  // worker (already activated), a plain reload is correct.
+  const acceptUpdate = () => {
+    const waiting = registrationRef.current?.waiting;
+    if (!waiting) {
+      window.location.reload();
+      return;
+    }
+    let reloaded = false;
+    const onControllerChange = () => {
+      if (reloaded) return;
+      reloaded = true;
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    waiting.postMessage({ type: 'SKIP_WAITING' });
+    // Safety net: if activation stalls, reload anyway after 3s —
+    // the new shell loads on navigation regardless.
+    setTimeout(onControllerChange, 3000);
+  };
+
   useEffect(() => {
     return () => {
       if (repromptTimerRef.current) clearInterval(repromptTimerRef.current);
@@ -95,6 +144,22 @@ export default function ServiceWorkerRegister() {
       setUpdateAvailable(true);
     };
 
+    // Chunk-load failure recovery (REL-8): one guarded reload.
+    const onChunkError = (value: unknown) => {
+      if (!isChunkLoadError(value)) return;
+      try {
+        if (sessionStorage.getItem(CHUNK_RELOAD_FLAG)) return;
+        sessionStorage.setItem(CHUNK_RELOAD_FLAG, '1');
+      } catch {
+        return; // no sessionStorage: never risk a reload loop
+      }
+      window.location.reload();
+    };
+    const onUnhandledRejection = (e: PromiseRejectionEvent) => onChunkError(e.reason);
+    const onWindowError = (e: ErrorEvent) => onChunkError(e.error ?? e.message);
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
+    window.addEventListener('error', onWindowError);
+
     const onLoad = () => {
       navigator.serviceWorker
         .register('/sw.js', { scope: '/' })
@@ -116,6 +181,20 @@ export default function ServiceWorkerRegister() {
               }
             });
           });
+          // REL-8: long-lived PWA sessions must discover updates
+          // without a navigation — check hourly and on return to
+          // the tab. update() is a no-store fetch of /sw.js; cheap.
+          const checkForUpdate = () => {
+            registration.update().catch(() => {});
+          };
+          const updateTimer = setInterval(checkForUpdate, 60 * 60 * 1000);
+          const onVisibility = () => {
+            if (document.visibilityState === 'visible') checkForUpdate();
+          };
+          document.addEventListener('visibilitychange', onVisibility);
+          // Cleanup is best-effort: this component mounts once at
+          // the root for the app's lifetime.
+          void updateTimer;
         })
         .catch(function (err) {
           console.warn('[PWA] ServiceWorker registration notice:', err);
@@ -131,7 +210,11 @@ export default function ServiceWorkerRegister() {
     } else {
       window.addEventListener('load', onLoad);
     }
-    return () => window.removeEventListener('load', onLoad);
+    return () => {
+      window.removeEventListener('load', onLoad);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
+      window.removeEventListener('error', onWindowError);
+    };
   }, []);
 
   if (!updateAvailable) return null;
@@ -145,7 +228,7 @@ export default function ServiceWorkerRegister() {
       <span className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => window.location.reload()}
+          onClick={acceptUpdate}
           className="cursor-pointer rounded-lg bg-white/20 px-3 py-1.5 text-sm font-semibold hover:bg-white/30"
         >
           {t('sw.refresh')}
