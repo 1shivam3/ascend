@@ -39,6 +39,10 @@ const eslintConfig = defineConfig([
     // Generated service worker (built from public/sw.template.js by
     // scripts/generate-sw.js on every build):
     "public/sw.js",
+    // Vendored MediaPipe wasm JS (third-party, minified): linting it
+    // produced false-positive react-hooks errors (GLctx.useProgram
+    // read as a Hook) and kept `npm run lint` permanently red.
+    "public/mediapipe/**",
   ]),
 ]);
 

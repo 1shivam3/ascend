@@ -626,10 +626,17 @@ describe('accountability', () => {
     mondayDate.setDate(mondayDate.getDate() - ((today.getDay() + 6) % 7));
     const mondayStr = `${mondayDate.getFullYear()}-${String(mondayDate.getMonth() + 1).padStart(2, '0')}-${String(mondayDate.getDate()).padStart(2, '0')}`;
     const todayWeekday = (today.getDay() + 6) % 7;
-    const gated = [
-      { weekday: 0, name: 'Upper A', startsOn: todayStr },
-      { weekday: todayWeekday, name: 'Today Session', startsOn: todayStr },
-    ];
+    // On Monday, today IS weekday 0 — adding both entries would
+    // schedule two distinct Monday sessions, and flagging both is
+    // correct product behavior. The fixture must not duplicate the
+    // weekday (this test failed every Monday before 2026-12-14).
+    const gated =
+      todayWeekday === 0
+        ? [{ weekday: 0, name: 'Upper A', startsOn: todayStr }]
+        : [
+            { weekday: 0, name: 'Upper A', startsOn: todayStr },
+            { weekday: todayWeekday, name: 'Today Session', startsOn: todayStr },
+          ];
     const missed = detectMissedSessions(gated, [], { start: mondayStr, end: todayStr });
     expect(missed.length).toBe(1);
     expect(missed[0].date).toBe(todayStr);
