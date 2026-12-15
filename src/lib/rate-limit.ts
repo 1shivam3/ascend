@@ -23,6 +23,10 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
+import {
+  fetchWithTimeout,
+  SUPABASE_SERVER_TIMEOUT_MS,
+} from './supabase/fetch-timeout';
 
 interface RateLimitRecord {
   /** Start of the current anchored window (ms since epoch). */
@@ -71,6 +75,10 @@ function getRateLimiterSupabase() {
   try {
     supabaseRateLimiter = createClient(url, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      // REL-3: the RPC runs before the AI provider deadline; a hung
+      // Supabase must fail (into the fail-closed / fallback path),
+      // never hang the route unboundedly.
+      global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
     });
   } catch {
     supabaseRateLimiter = null;

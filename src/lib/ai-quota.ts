@@ -56,6 +56,10 @@ import {
   checkRateLimitForKey,
   getClientIp,
 } from './rate-limit';
+import {
+  fetchWithTimeout,
+  SUPABASE_SERVER_TIMEOUT_MS,
+} from './supabase/fetch-timeout';
 
 export const AI_QUOTA_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_AI_QUOTA_SIGNED_IN_DAILY = 50;
@@ -123,6 +127,8 @@ function getVerifierClient(): AiActorVerifier | null {
     // service-role key must never be used for caller authentication.
     return createClient(url, anonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      // REL-3: token verification precedes the AI deadline; bound it.
+      global: { fetch: fetchWithTimeout(SUPABASE_SERVER_TIMEOUT_MS) },
     }) as unknown as AiActorVerifier;
   } catch {
     return null;

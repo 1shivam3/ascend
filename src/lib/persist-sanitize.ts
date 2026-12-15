@@ -90,6 +90,7 @@ const MAP_SLICES = [
   'waterBatches',
   'dayTypeOverrides',
   'gymLogs',
+  'creatineLogs',
   'trainingDecisions',
   'dailyCheckins',
   'policyDecisionRecords',
@@ -97,7 +98,11 @@ const MAP_SLICES = [
 ] as const;
 
 /** Map slices whose values must be finite numbers (date → amount). */
-const NUMERIC_MAP_SLICES = ['waterLogs', 'creatineLogs', 'userPortionPreferences'] as const;
+const NUMERIC_MAP_SLICES = ['waterLogs', 'userPortionPreferences'] as const;
+// creatineLogs is deliberately NOT numeric-map: its values are
+// CreatineLog objects ({ taken, amountG, timestamp? }). It lives in
+// MAP_SLICES below — classifying it numeric stripped every entry on
+// rehydrate/import (found in Batch 4, regression test included).
 
 /**
  * Object slices with rich defaults owned elsewhere. A malformed

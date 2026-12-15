@@ -22,7 +22,14 @@ const mockClient = {
       return upsertByTable.get(table) ?? { error: null };
     },
     select: () => ({
-      eq: async () => ({ data: [], error: null }),
+      // Batch 4: the push path now reads coach_blocks/user_state
+      // singletons via .eq().maybeSingle() before writing (stamp
+      // gate); other reads await .eq() directly. Support both.
+      eq: () => ({
+        maybeSingle: async () => ({ data: null, error: null }),
+        then: (resolve: (v: { data: never[]; error: null }) => void) =>
+          resolve({ data: [], error: null }),
+      }),
     }),
     delete: () => ({
       eq: () => ({

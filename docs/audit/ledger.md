@@ -23,14 +23,14 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | FUNC-12 | HIGH | 3 | FIXED-VERIFIED | clearAllData spreads buildFreshHistoryState + userMode reset; test asserts memory AND persisted blob fresh (draft/schedule/goals/check-ins/gymLogs). themeMode/notificationPreferences kept by design (device prefs). |
 | FUNC-27 | HIGH | 3 | FIXED-VERIFIED | Shared sanitizeStateSlices on both import paths; corrupt rows dropped/repaired + counted, vault.rowsSkipped surfaced in DataVault/Settings (en+hi); future-major backup rejected. |
 | FUNC-7 | HIGH | 3 | FIXED-VERIFIED | merge shape-coerces all slices via sanitizeStateSlices; corrupt slice defaults, rest survives; wrong-shape + pre-v4 legacy rehydrate tests. |
-| FUNC-1 | BLOCKER | 4 | OPEN | |
-| FUNC-10 | HIGH | 4 | OPEN | |
-| FUNC-4 | HIGH | 4 | OPEN | |
-| FUNC-5 | HIGH | 4 | OPEN | |
-| FUNC-6 | HIGH | 4 | OPEN | |
-| FUNC-8 | HIGH | 4 | OPEN | |
-| FUNC-9 | HIGH | 4 | OPEN | |
-| REL-3 | HIGH | 4 | OPEN | |
+| FUNC-1 | BLOCKER | 4 | FIXED-NEEDS-MIGRATION | Composite PK migration 2026121501 + rollback written, NOT applied (owner: backup → approve → run, docs/RELEASE.md §7). Client upserts user_id,id with 42P10 fallback to id, learned per table; tests/batch4-sync-engine.test.ts. |
+| FUNC-10 | HIGH | 4 | FIXED-VERIFIED | Leader guard at top of startSyncNow/syncPush/pushLocalData (shouldSuppressWrites + isOtherLeaderActive record check); follower/leader tests. |
+| FUNC-4 | HIGH | 4 | FIXED-NEEDS-MIGRATION | extras jsonb (workouts/PRs/body_metrics) in 2026121501 + bare-retry pre-migration; same-device preserveLocalOnlyFields works pre-migration (tie/adopt cannot strip pain/hold flags); extras authoritative when present. Tests incl. pull-tie. |
+| FUNC-5 | HIGH | 4 | FIXED-VERIFIED | dirtyDuringSync flag in subscription; consumed by markSyncSucceeded → debounced push; survives failure for backoff retry. Test. |
+| FUNC-6 | HIGH | 4 | FIXED-VERIFIED | decideSingletonSync generalizes gate: empty is a settled state; push path stamp-gated (stale device cannot clobber), clear propagates, fresh-device empty never written. Coach-blocks test updated (empty-remote-newer now adopts — was the resurrection bug). |
+| FUNC-8 | HIGH | 4 | FIXED-NEEDS-MIGRATION | user_state singleton (18 slices: macroGoals, weeklySchedule, water/creatine/gym logs, xp, streak, challenges, friendChallenges, runProgram, dailyCheckins, custom/favorite foods, prTargets, trainingProfile, weeklyReviews, goals, coach) + profiles.date_of_birth/user_mode in 2026121501; client feature-tolerant pre-migration (missing table/columns silent); sanitize-on-adopt; fresh-device restore test. NOT synced by design: progressPhotos (device-local), activeWorkoutDraft, tombstoneStamps (REL-15, batch 12). |
+| FUNC-9 | HIGH | 4 | FIXED-VERIFIED | Dedupe by id, chunk 200, split-retry on 57014/413, permanent codes += 21000/22001/42804, chunked deletes/tombstone writes. Tests. |
+| REL-3 | HIGH | 4 | FIXED-VERIFIED | fetchWithTimeout: client 15s, server rate-limit/quota/verifier 8s; timeout classifies server/retryable. No 60s watchdog (would abandon progressing paged syncs; per-request bound is the fix). Other server clients = batch 8. |
 | FUNC-11 | HIGH | 5 | OPEN | |
 | FUNC-13 | HIGH | 5 | OPEN | |
 | FUNC-14 | HIGH | 5 | OPEN | |

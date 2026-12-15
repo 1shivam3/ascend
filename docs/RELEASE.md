@@ -144,3 +144,33 @@ renders the app; Google sign-in round trip via Custom Tab returns
 signed in; backup export opens the share sheet and the saved file
 imports back; Form Coach first use downloads MediaPipe assets;
 AI coach/meal scan work from the bundle (CORS + API base).
+
+## 7. Batch 4 sync migration (owner runs — FUNC-1/4/8)
+
+`supabase/migrations/2026121501_batch4_sync_composite_keys_extras_user_state.sql`
+converts row-table primary keys to `(user_id, id)` (deterministic
+template plan ids collided across accounts), adds `extras` jsonb
+columns, `profiles.date_of_birth`/`user_mode`, and the `user_state`
+table (complete signed-in restore). **No automation runs this.**
+
+Deploy order — the Batch 4 client tolerates both schemas
+(conflict-target fallback, bare-variant retries, missing-table
+tolerance), so either order is safe:
+
+1. Ship the Batch 4 client build (web deploy / Play release).
+2. Take a database backup (Supabase Dashboard → Database →
+   Backups; confirm a restore point exists).
+3. Open the migration file, read it, paste it into the Supabase
+   SQL Editor, run it. It is one transaction with pre-flight
+   assertions; any surprise aborts everything.
+4. Run the post-check query at the bottom of the file; confirm
+   composite PKs.
+5. Sign in on two devices/accounts, sync template plans on both,
+   confirm no quarantine entries appear in Settings.
+
+Rollback file:
+`supabase/migrations/rollbacks/2026121501_batch4_sync_composite_keys_extras_user_state_rollback.sql`
+(kept in a subfolder so migration tooling never applies it).
+Warning in its header:
+once two accounts share a template id (the normal post-fix state),
+rollback by SQL is impossible — restore from the backup instead.

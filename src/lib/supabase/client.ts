@@ -1,5 +1,6 @@
 import { createClient as createSupabaseClient, SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseCredentials } from './config';
+import { fetchWithTimeout, SUPABASE_CLIENT_TIMEOUT_MS } from './fetch-timeout';
 
 let clientInstance: SupabaseClient | null = null;
 let lastKnownUrl = '';
@@ -27,6 +28,10 @@ export function getSupabase(): SupabaseClient | null {
         autoRefreshToken: true,
         detectSessionInUrl: true,
       },
+      // REL-3: every request (REST + auth) is time-bounded so a hung
+      // connection fails into the sync backoff instead of wedging
+      // the engine for the session.
+      global: { fetch: fetchWithTimeout(SUPABASE_CLIENT_TIMEOUT_MS) },
     });
     lastKnownUrl = url;
     lastKnownKey = anonKey;
