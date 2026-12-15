@@ -932,6 +932,57 @@ function findBestMatch(normalizedName: string): { key: string; tier: MatchTier }
   return bestScore >= 0.25 ? { key: bestKey, tier: 'overlap' } : { key: '', tier: 'none' };
 }
 
+/**
+ * Grams in ONE unit of `unit` for a food, or null when the unit has no
+ * known gram equivalent. Single source for the estimator's unit table
+ * and for meal-builder unit conversion (FUNC-31): converting a row's
+ * unit must preserve the amount of food, which requires the same
+ * equivalents the estimator used to price it.
+ */
+export function gramsForUnit(
+  cleanFoodName: string,
+  matchedKey: string,
+  unit: string
+): number | null {
+  const u = (unit || 'g').toLowerCase().trim();
+  if (u === 'g' || u === 'ml' || u === 'gm' || u === 'gram' || u === 'grams') return 1;
+  if (u === 'kg' || u === 'l') return 1000;
+  if (u === 'oz') return 28.3495;
+  if (u === 'lb' || u === 'lbs') return 453.592;
+  if (u === 'scoop' || u === 'scoops') return 30; // 1 standard protein scoop ~30g
+  if (u === 'tbsp') return 15;
+  if (u === 'tsp') return 5;
+  if (u === 'slice' || u === 'slices') return 35; // 1 slice ~35g
+  if (u === 'piece' || u === 'pieces' || u === 'pcs' || u === 'pc') {
+    // Curated Indian household units win (a phulka is 30g, a tandoori
+    // roti 40g), then the generic piece-weight table.
+    const metaPiece = matchedKey ? getHouseholdUnitGrams(matchedKey, 'piece') : undefined;
+    return (
+      metaPiece ??
+      (PIECE_WEIGHTS[cleanFoodName] ||
+        (matchedKey ? PIECE_WEIGHTS[matchedKey] : undefined) ||
+        100)
+    );
+  }
+  if (u === 'cup' || u === 'cups') return 240;
+  if (u === 'bowl' || u === 'bowls') {
+    return (matchedKey ? getHouseholdUnitGrams(matchedKey, 'bowl') : undefined) ?? 200;
+  }
+  if (u === 'katori') {
+    // A katori of sabzi (~120g) is lighter than a katori of dal (~150g) —
+    // the curated per-food equivalent wins when defined.
+    return (matchedKey ? getHouseholdUnitGrams(matchedKey, 'katori') : undefined) ?? 150;
+  }
+  if (u === 'glass' || u === 'glas') {
+    return (matchedKey ? getHouseholdUnitGrams(matchedKey, 'glass') : undefined) ?? 200;
+  }
+  if (u === 'plate' || u === 'plates' || u === 'serving') {
+    return (matchedKey ? getHouseholdUnitGrams(matchedKey, 'plate') : undefined) ?? 250;
+  }
+  if (u === 'handful') return 30;
+  return null;
+}
+
 export function estimateMacros(foodName: string, quantity?: number, unit: string = 'g'): FoodItem {
   let normalizedName = foodName.toLowerCase().trim();
 
@@ -1005,51 +1056,10 @@ export function estimateMacros(foodName: string, quantity?: number, unit: string
   }
 
   const safeQty = Number.isFinite(effectiveQty) && effectiveQty > 0 ? effectiveQty : 1;
-  const u = (effectiveUnit || 'g').toLowerCase().trim();
 
-  // Calculate equivalent in grams
-  let grams = safeQty;
-  if (u === 'g' || u === 'ml' || u === 'gm' || u === 'gram' || u === 'grams') {
-    grams = safeQty;
-  } else if (u === 'kg' || u === 'l') {
-    grams = safeQty * 1000;
-  } else if (u === 'oz') {
-    grams = safeQty * 28.3495;
-  } else if (u === 'lb' || u === 'lbs') {
-    grams = safeQty * 453.592;
-  } else if (u === 'scoop' || u === 'scoops') {
-    grams = safeQty * 30; // 1 standard protein scoop ~30g
-  } else if (u === 'tbsp') {
-    grams = safeQty * 15;
-  } else if (u === 'tsp') {
-    grams = safeQty * 5;
-  } else if (u === 'slice' || u === 'slices') {
-    grams = safeQty * 35; // 1 slice ~35g
-  } else if (u === 'piece' || u === 'pieces' || u === 'pcs' || u === 'pc') {
-    // Curated Indian household units win (a phulka is 30g, a tandoori
-    // roti 40g), then the generic piece-weight table.
-    const metaPiece = matchedKey ? getHouseholdUnitGrams(matchedKey, 'piece') : undefined;
-    const pieceWeight =
-      metaPiece ??
-      (PIECE_WEIGHTS[cleanFoodName] ||
-        (matchedKey ? PIECE_WEIGHTS[matchedKey] : undefined) ||
-        100);
-    grams = safeQty * pieceWeight;
-  } else if (u === 'cup' || u === 'cups') {
-    grams = safeQty * 240;
-  } else if (u === 'bowl' || u === 'bowls') {
-    grams = safeQty * ((matchedKey ? getHouseholdUnitGrams(matchedKey, 'bowl') : undefined) ?? 200);
-  } else if (u === 'katori') {
-    // A katori of sabzi (~120g) is lighter than a katori of dal (~150g) —
-    // the curated per-food equivalent wins when defined.
-    grams = safeQty * ((matchedKey ? getHouseholdUnitGrams(matchedKey, 'katori') : undefined) ?? 150);
-  } else if (u === 'glass' || u === 'glas') {
-    grams = safeQty * ((matchedKey ? getHouseholdUnitGrams(matchedKey, 'glass') : undefined) ?? 200);
-  } else if (u === 'plate' || u === 'plates' || u === 'serving') {
-    grams = safeQty * ((matchedKey ? getHouseholdUnitGrams(matchedKey, 'plate') : undefined) ?? 250);
-  } else if (u === 'handful') {
-    grams = safeQty * 30;
-  }
+  // Calculate equivalent in grams (unknown units fall back to grams,
+  // matching historical estimator behavior).
+  const grams = safeQty * (gramsForUnit(cleanFoodName, matchedKey, effectiveUnit) ?? 1);
 
   const multiplier = grams / 100;
 
@@ -1074,6 +1084,28 @@ export function estimateMacros(foodName: string, quantity?: number, unit: string
  * values when it already carries macros, keep user-entered macros for
  * unmatched rows, otherwise re-estimate from the name.
  */
+/**
+ * True when the row's values are exactly what the estimator produces
+ * for its quantity/unit — i.e. untouched since estimation. Edited,
+ * scanned, label-extracted or custom rows are NOT clean and must
+ * never be silently re-estimated (their values are the user's data).
+ */
+function isCleanEstimatedRow(prevItem: FoodItem): boolean {
+  const prevQty =
+    typeof prevItem.quantity === 'number' && prevItem.quantity > 0 ? prevItem.quantity : null;
+  if (!prevQty || prevItem.customFoodId) return false;
+  const prevEst = estimateMacros(prevItem.name, prevQty, prevItem.unit);
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  return (
+    prevItem.calories === prevEst.calories &&
+    round1(prevItem.proteinG || 0) === round1(prevEst.proteinG || 0) &&
+    round1(prevItem.carbsG || 0) === round1(prevEst.carbsG || 0) &&
+    round1(prevItem.fatG || 0) === round1(prevEst.fatG || 0) &&
+    (prevItem.isUnmatched === true) === (prevEst.isUnmatched === true) &&
+    (prevItem.isApproximateMatch === true) === (prevEst.isApproximateMatch === true)
+  );
+}
+
 export function nextFoodItemOnQuantityChange(prevItem: FoodItem, rawQty: number | undefined): FoodItem {
   const prevQty =
     typeof prevItem.quantity === 'number' && prevItem.quantity > 0 ? prevItem.quantity : null;
@@ -1090,15 +1122,7 @@ export function nextFoodItemOnQuantityChange(prevItem: FoodItem, rawQty: number 
     // with user edits, scanned values, or saved custom foods are NOT
     // clean (their values differ from the estimator output), so they
     // fall through to proportional scaling below and keep their values.
-    const prevEst = estimateMacros(prevItem.name, prevQty, prevItem.unit);
-    const round1 = (v: number) => Math.round(v * 10) / 10;
-    const clean =
-      prevItem.calories === prevEst.calories &&
-      round1(prevItem.proteinG || 0) === round1(prevEst.proteinG || 0) &&
-      round1(prevItem.carbsG || 0) === round1(prevEst.carbsG || 0) &&
-      round1(prevItem.fatG || 0) === round1(prevEst.fatG || 0) &&
-      (prevItem.isUnmatched === true) === (prevEst.isUnmatched === true) &&
-      (prevItem.isApproximateMatch === true) === (prevEst.isApproximateMatch === true);
+    const clean = isCleanEstimatedRow(prevItem);
     if (clean) {
       const est = estimateMacros(prevItem.name, rawQty, prevItem.unit);
       return {
@@ -1137,6 +1161,67 @@ export function nextFoodItemOnQuantityChange(prevItem: FoodItem, rawQty: number 
       matchedEntry: est.matchedEntry,
     };
   }
+}
+/**
+ * Pure state transition for the meal builder's unit selector (FUNC-31).
+ * Changing the unit must preserve the AMOUNT of food: the quantity is
+ * converted through gram equivalents (1 katori dal -> ~150 g, not 1 g;
+ * 2 g -> 0.002 kg, not 2 kg) and macros stay put. The old handler
+ * re-estimated by name at the same numeric quantity, which zeroed
+ * scanned/custom rows (name not in DB) and silently rescaled DB rows.
+ *
+ * - Clean DB row: convert quantity, re-estimate at the converted
+ *   quantity so values stay canonical.
+ * - Scanned/custom/edited row: convert quantity only; macros are the
+ *   user's data and are never re-estimated or zeroed.
+ * - No quantity yet, or a unit with no gram equivalent: relabel only.
+ */
+export function nextFoodItemOnUnitChange(prevItem: FoodItem, newUnit: string): FoodItem {
+  const prevQty =
+    typeof prevItem.quantity === 'number' && prevItem.quantity > 0 ? prevItem.quantity : null;
+  if (!prevQty || prevItem.name.trim().length <= 1) {
+    return { ...prevItem, unit: newUnit };
+  }
+  const cleanName = prevItem.name.toLowerCase().trim();
+  const { key: matchedKey } = findBestMatch(cleanName);
+  // A scanned product knows its own serving weight (whey scoop 36 g);
+  // the generic serving equivalent (250 g) would corrupt conversion.
+  const servingOverride = (unit: string) =>
+    (unit === 'serving' || unit === 'piece' || unit === 'pieces') &&
+    typeof prevItem.servingGrams === 'number' &&
+    prevItem.servingGrams > 0
+      ? prevItem.servingGrams
+      : undefined;
+  const fromGrams =
+    servingOverride(prevItem.unit || 'g') ??
+    gramsForUnit(cleanName, matchedKey, prevItem.unit || 'g');
+  const toGrams = servingOverride(newUnit) ?? gramsForUnit(cleanName, matchedKey, newUnit);
+  if (!fromGrams || !toGrams) {
+    // No honest conversion exists — keep quantity and macros, relabel.
+    return { ...prevItem, unit: newUnit };
+  }
+  const converted = (prevQty * fromGrams) / toGrams;
+  // 2dp normally; keep tiny conversions (g -> kg) from rounding to 0.
+  const quantity =
+    converted >= 0.01
+      ? Math.round(converted * 100) / 100
+      : Math.round(converted * 10000) / 10000;
+  if (isCleanEstimatedRow(prevItem)) {
+    const est = estimateMacros(prevItem.name, quantity, newUnit);
+    return {
+      ...prevItem,
+      quantity,
+      unit: newUnit,
+      calories: est.calories,
+      proteinG: est.proteinG,
+      carbsG: est.carbsG,
+      fatG: est.fatG,
+      isUnmatched: est.isUnmatched,
+      isApproximateMatch: est.isApproximateMatch,
+      matchedEntry: est.matchedEntry,
+    };
+  }
+  return { ...prevItem, quantity, unit: newUnit };
 }
 export function calculateCaloriesFromMacros(proteinG: number, carbsG: number, fatG: number): number {
   const p = Math.max(0, Number(proteinG) || 0);
@@ -1651,5 +1736,10 @@ export function scaleFoodByQuantity(prevItem: FoodItem, newQty: number): FoodIte
     proteinG: Math.max(0, Math.round((prevItem.proteinG || 0) * ratio * 10) / 10),
     carbsG: Math.max(0, Math.round((prevItem.carbsG || 0) * ratio * 10) / 10),
     fatG: Math.max(0, Math.round((prevItem.fatG || 0) * ratio * 10) / 10),
+    // FUNC-70: sugar scales with the portion like every other macro —
+    // leaving it fixed understated the day total after portion edits.
+    ...(typeof prevItem.sugarG === 'number'
+      ? { sugarG: Math.max(0, Math.round(prevItem.sugarG * ratio * 10) / 10) }
+      : {}),
   };
 }

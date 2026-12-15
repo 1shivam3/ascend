@@ -308,6 +308,24 @@ const COMMON_BARCODES: Record<string, {
 
 import { checkRateLimit } from '@/lib/rate-limit';
 import { rateLimitResponse, redactSecrets } from '@/lib/server-security';
+import { derivePerServing, parseServingGrams } from '@/lib/barcode-scanner';
+
+/**
+ * FUNC-75: OFF nutriments are community data — values arrive as
+ * strings, negatives, or physically impossible per-100g amounts
+ * (protein 500 g/100 g). Coerce and clamp like manual entry instead
+ * of crashing on toFixed or passing junk through.
+ */
+function num(v: unknown): number | undefined {
+  const n = typeof v === 'string' ? parseFloat(v) : (v as number);
+  return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
+}
+function clampMacro100(v: number | undefined): number {
+  return Math.min(100, Math.max(0, Number((v ?? 0).toFixed(1))));
+}
+function clampCalories100(v: number | undefined): number {
+  return Math.min(1000, Math.max(0, Math.round(v ?? 0)));
+}
 
 export async function GET(req: Request) {
   // 1. Rate limiting: 60 barcode lookups per minute per client IP
@@ -344,12 +362,15 @@ export async function GET(req: Request) {
         servingSize: match.servingSize,
         servingQuantity: match.servingQuantity,
         per100g: match.per100g,
+        // FUNC-30: catalog serving was returned without perServing,
+        // so the modal defaulted whey to 100 g instead of 1 scoop.
+        perServing: derivePerServing(match.per100g, match.servingQuantity),
       });
     }
 
     // 2. Query Open Food Facts API v2
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6500);
+    const timeoutId = setTimeout(() => controller.abort(), 4000);
 
     try {
       const offUrl = `https://world.openfoodfacts.org/api/v2/product/${code}.json`;
@@ -375,49 +396,45 @@ export async function GET(req: Request) {
           ).trim();
           const brand = p.brands ? p.brands.trim() : undefined;
 
-          const kcal100 = Math.round(
-            n['energy-kcal_100g'] ??
-            n['energy-kcal'] ??
-            (n['energy_100g'] ? n['energy_100g'] / 4.184 : 0)
+          const kcal100 = clampCalories100(
+            num(n['energy-kcal_100g']) ??
+            num(n['energy-kcal']) ??
+            (num(n['energy_100g']) ? num(n['energy_100g'])! / 4.184 : 0)
           );
-          const prot100 = Number((n['proteins_100g'] ?? n['proteins'] ?? 0).toFixed(1));
-          const carbs100 = Number((n['carbohydrates_100g'] ?? n['carbohydrates'] ?? 0).toFixed(1));
-          const fat100 = Number((n['fat_100g'] ?? n['fat'] ?? 0).toFixed(1));
+          const prot100 = clampMacro100(num(n['proteins_100g']) ?? num(n['proteins']));
+          const carbs100 = clampMacro100(num(n['carbohydrates_100g']) ?? num(n['carbohydrates']));
+          const fat100 = clampMacro100(num(n['fat_100g']) ?? num(n['fat']));
           // Sugar was fetched and silently dropped — it matters (diabetes,
           // added-sugar awareness), so pass it through when OFF provides it.
           // Fall back to the unsuffixed field like the other macros do:
           // products that report only `sugars` used to lose it entirely.
-          const sugarRaw = n['sugars_100g'] ?? n['sugars'];
-          const sugar100 = sugarRaw !== undefined ? Number(sugarRaw.toFixed(1)) : undefined;
+          const sugarRaw = num(n['sugars_100g']) ?? num(n['sugars']);
+          const sugar100 = sugarRaw !== undefined ? clampMacro100(sugarRaw) : undefined;
 
           // Serving size in grams, for deriving per-serving values OFF
           // didn't provide (below).
           const servingG =
-            typeof p.serving_quantity === 'number' && p.serving_quantity > 0
+            (typeof p.serving_quantity === 'number' && p.serving_quantity > 0
               ? p.serving_quantity
-              : (() => {
-                  const m = String(p.serving_size ?? '').match(/([\d.]+)\s*g\b/);
-                  const v = m ? parseFloat(m[1]) : NaN;
-                  return Number.isFinite(v) && v > 0 ? v : undefined;
-                })();
+              : undefined) ?? parseServingGrams(p.serving_size);
           const scale100 = (v100: number) =>
             servingG ? Number(((v100 * servingG) / 100).toFixed(1)) : 0;
 
           let perServing = undefined;
-          if (n['energy-kcal_serving'] !== undefined || n['proteins_serving'] !== undefined) {
+          if (num(n['energy-kcal_serving']) !== undefined || num(n['proteins_serving']) !== undefined) {
             // Fill any macro OFF left out from the per-100g values instead
             // of reporting a hard zero (a whey with only energy-kcal_serving
             // used to scan as 0 g protein per serving).
-            const sugarServRaw = n['sugars_serving'] ?? (sugar100 !== undefined ? (sugar100 * (servingG ?? 0)) / 100 : undefined);
+            const sugarServRaw = num(n['sugars_serving']) ?? (sugar100 !== undefined ? (sugar100 * (servingG ?? 0)) / 100 : undefined);
             perServing = {
               calories: Math.round(
-                n['energy-kcal_serving'] ??
-                (n['energy_serving'] ? n['energy_serving'] / 4.184 : 0)
+                num(n['energy-kcal_serving']) ??
+                (num(n['energy_serving']) ? num(n['energy_serving'])! / 4.184 : 0)
               ) || (servingG ? Math.round((kcal100 * servingG) / 100) : 0),
-              proteinG: Number((n['proteins_serving'] ?? scale100(prot100)).toFixed(1)),
-              carbsG: Number((n['carbohydrates_serving'] ?? scale100(carbs100)).toFixed(1)),
-              fatG: Number((n['fat_serving'] ?? scale100(fat100)).toFixed(1)),
-              ...(sugarServRaw !== undefined && (n['sugars_serving'] !== undefined || servingG)
+              proteinG: Number((num(n['proteins_serving']) ?? scale100(prot100)).toFixed(1)),
+              carbsG: Number((num(n['carbohydrates_serving']) ?? scale100(carbs100)).toFixed(1)),
+              fatG: Number((num(n['fat_serving']) ?? scale100(fat100)).toFixed(1)),
+              ...(sugarServRaw !== undefined && (num(n['sugars_serving']) !== undefined || servingG)
                 ? { sugarG: Number(sugarServRaw.toFixed(1)) }
                 : {}),
             };
@@ -430,15 +447,28 @@ export async function GET(req: Request) {
             name,
             brand,
             servingSize: p.serving_size,
-            servingQuantity: p.serving_quantity,
+            servingQuantity: servingG,
             per100g: {
-              calories: Math.max(0, kcal100),
-              proteinG: Math.max(0, prot100),
-              carbsG: Math.max(0, carbs100),
-              fatG: Math.max(0, fat100),
-              ...(sugar100 !== undefined ? { sugarG: Math.max(0, sugar100) } : {}),
+              calories: kcal100,
+              proteinG: prot100,
+              carbsG: carbs100,
+              fatG: fat100,
+              ...(sugar100 !== undefined ? { sugarG: sugar100 } : {}),
             },
-            perServing,
+            // FUNC-30: serving_quantity known but no *_serving
+            // nutriments used to mean no perServing and a 100 g default.
+            perServing:
+              perServing ??
+              derivePerServing(
+                {
+                  calories: kcal100,
+                  proteinG: prot100,
+                  carbsG: carbs100,
+                  fatG: fat100,
+                  ...(sugar100 !== undefined ? { sugarG: sugar100 } : {}),
+                },
+                servingG
+              ),
           });
         }
       }
@@ -447,12 +477,12 @@ export async function GET(req: Request) {
     }
 
     // 3. Fallback: Open Food Facts v0 API endpoint
-    // Gauntlet SEC-12: the v2 fetch above has a 6.5s abort timeout but
+    // Gauntlet SEC-12: the v2 fetch above has a 4s abort timeout but
     // this fallback had none — a stalled v0 hung the route indefinitely.
     let v0TimeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
       const v0Controller = new AbortController();
-      v0TimeoutId = setTimeout(() => v0Controller.abort(), 6500);
+      v0TimeoutId = setTimeout(() => v0Controller.abort(), 4000);
       const v0Res = await fetch(`https://world.openfoodfacts.org/api/v0/product/${code}.json`, {
         headers: {
           'User-Agent': 'ASCEND-StrengthTracker/2.0 (web@ascend.app)',
@@ -466,23 +496,33 @@ export async function GET(req: Request) {
           const p = v0Data.product;
           const n = p.nutriments || {};
           const name = (p.product_name || p.product_name_en || `Item ${code}`).trim();
-          const kcal100 = Math.round(n['energy-kcal_100g'] ?? n['energy-kcal'] ?? (n['energy_100g'] ? n['energy_100g'] / 4.184 : 0));
-          const v0SugarRaw = n['sugars_100g'] ?? n['sugars'];
+          const kcal100 = clampCalories100(
+            num(n['energy-kcal_100g']) ??
+            num(n['energy-kcal']) ??
+            (num(n['energy_100g']) ? num(n['energy_100g'])! / 4.184 : 0)
+          );
+          const v0SugarRaw = num(n['sugars_100g']) ?? num(n['sugars']);
+          const v0Per100g = {
+            calories: kcal100,
+            proteinG: clampMacro100(num(n['proteins_100g']) ?? num(n['proteins'])),
+            carbsG: clampMacro100(num(n['carbohydrates_100g']) ?? num(n['carbohydrates'])),
+            fatG: clampMacro100(num(n['fat_100g']) ?? num(n['fat'])),
+            ...(v0SugarRaw !== undefined ? { sugarG: clampMacro100(v0SugarRaw) } : {}),
+          };
+          const v0ServingG =
+            (typeof p.serving_quantity === 'number' && p.serving_quantity > 0
+              ? p.serving_quantity
+              : undefined) ?? parseServingGrams(p.serving_size);
           return NextResponse.json({
             found: true,
             source: 'open_food_facts_v0',
             barcode: code,
             name,
             brand: p.brands,
-            per100g: {
-              calories: Math.max(0, kcal100),
-              proteinG: Number((n['proteins_100g'] ?? n['proteins'] ?? 0).toFixed(1)),
-              carbsG: Number((n['carbohydrates_100g'] ?? n['carbohydrates'] ?? 0).toFixed(1)),
-              fatG: Number((n['fat_100g'] ?? n['fat'] ?? 0).toFixed(1)),
-              ...(v0SugarRaw !== undefined
-                ? { sugarG: Number(Number(v0SugarRaw).toFixed(1)) }
-                : {}),
-            },
+            servingSize: p.serving_size,
+            servingQuantity: v0ServingG,
+            per100g: v0Per100g,
+            perServing: derivePerServing(v0Per100g, v0ServingG),
           });
         }
       }

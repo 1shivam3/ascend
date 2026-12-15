@@ -86,7 +86,7 @@ const FormCoachModal = dynamic(() => import('@/features/form-coach/components/Fo
 
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import BackupNudge from '@/components/BackupNudge';
-import { calculateMealMacros, scaleMacroGoalsToCalories } from '@/lib/macros';
+import { calculateMealMacros, scaleMacroGoalsToCalories, getAbsurdQuantityWarning } from '@/lib/macros';
 import { effectiveMacroGoals, dayScaledGoals, fallbackMacroGoals, fallbackProteinTargetG, missingTargetInputs } from '@/lib/effective-goals';
 import TargetEstimateNote from '@/components/TargetEstimateNote';
 import { hasRealBodyStats } from '@/lib/body-stats';
@@ -331,7 +331,14 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   const hydrationPct = Math.min(100, Math.round((todayWaterMl / hydrationTargetMl) * 100));
 
   // Scanned barcode food → logged straight to today's meals.
-  const handleAddScannedFoodFromHome = (scannedItem: FoodItem) => {
+  const handleAddScannedFoodFromHome = (scannedItem: FoodItem): boolean => {
+    // FUNC-64: same absurd-quantity guard as the Meals path — this
+    // quick-action path had none, and rejection must not toast success.
+    const absurd = getAbsurdQuantityWarning(scannedItem);
+    if (absurd) {
+      toast.error(t(absurd.key, absurd.params), t('toast.titleUnlikelyQty'));
+      return false;
+    }
     const newMeal: MealEntry = {
       id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `meal_${Date.now()}`,
       date: todayStr,
@@ -340,6 +347,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     };
     addMeal(newMeal);
     toast.success(t('toast.scannedLoggedShort', { name: scannedItem.name, kcal: scannedItem.calories }), t('toast.titleScannedLogged'));
+    return true;
   };
 
   // Modal triggers

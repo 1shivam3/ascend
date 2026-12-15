@@ -2412,6 +2412,8 @@ export const en = {
   'scan2.scanAnother': 'Scan Another',
   'scan2.notInDb': 'Barcode not in global database yet',
   'scan2.notInDbBody': 'Snap the nutrition table with camera, or enter macros manually. ASCEND will remember this barcode for all future scans!',
+  'scan2.lookupFailed': 'Lookup failed — check your connection',
+  'scan2.lookupFailedBody': 'We could not reach the nutrition database, so this product may still exist there. Scan again to retry, or enter macros manually below.',
   'scan2.readingLabel': 'Reading nutrition label...',
   'scan2.scanLabel': 'Scan Nutrition Label with Camera',
   'scan2.foodName': 'Food Name',

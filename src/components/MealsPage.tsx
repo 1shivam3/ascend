@@ -21,6 +21,7 @@ import {
   getAbsurdQuantityWarning,
   isJunkMealParse,
   nextFoodItemOnQuantityChange,
+  nextFoodItemOnUnitChange,
   getSafeMinCalories,
   normalizeCalorieDelta,
 } from '@/lib/macros';
@@ -564,20 +565,10 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
       }
 
       if (field === 'unit') {
-        const unit = value as string;
-        if (next[index].name.trim().length > 1 && next[index].quantity !== undefined && (next[index].quantity as number) > 0) {
-          const est = estimateMacros(next[index].name, next[index].quantity, unit);
-          next[index] = {
-            ...next[index],
-            calories: est.calories,
-            proteinG: est.proteinG,
-            carbsG:   est.carbsG,
-            fatG:     est.fatG,
-            isUnmatched: est.isUnmatched,
-            isApproximateMatch: est.isApproximateMatch,
-            matchedEntry: est.matchedEntry,
-          };
-        }
+        // FUNC-31: unit change converts the quantity through gram
+        // equivalents and never re-estimates scanned/custom rows.
+        // The decision lives in one tested place (macros.ts).
+        next[index] = nextFoodItemOnUnitChange(prev[index], value as string);
       }
 
       if (field === 'proteinG' || field === 'carbsG' || field === 'fatG') {
@@ -641,15 +632,20 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
     }
 
     const suggestion = result.name;
-    let currentQty = foods[index]?.quantity;
+    // FUNC-71: a quantity the user already typed (e.g. 200 g) is
+    // theirs — selecting a dish must not discard it for a default.
+    const typedQty = foods[index]?.quantity;
+    const hasTypedQty = typeof typedQty === 'number' && typedQty > 0;
+    let currentQty = typedQty;
     let currentUnit = foods[index]?.unit || 'g';
     if (!currentQty || currentQty <= 0) {
       currentQty = ['piece', 'pieces', 'scoop', 'slice', 'bowl', 'cup', 'serving', 'handful'].includes(currentUnit) ? 1 : 100;
     }
     // Indian dishes default to their household unit — "1 katori dal",
-    // not "100 g dal" — when the user hasn't picked a unit themselves.
+    // not "100 g dal" — when the user hasn't picked a unit themselves
+    // AND hasn't typed a quantity (FUNC-71).
     const indianMeta = resolveIndianMeta(suggestion);
-    if (indianMeta && currentUnit === 'g') {
+    if (indianMeta && currentUnit === 'g' && !hasTypedQty) {
       currentUnit = indianMeta.meta.units[0].id;
       currentQty = 1;
     }
@@ -726,9 +722,17 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
   };
 
   /**
-   * Handle food scanned via barcode
+   * Handle food scanned via barcode. Returns whether the food was
+   * actually accepted — the scanner modal gates its success toast,
+   * favorite pin and close on this (FUNC-64: an absurd-quantity
+   * rejection used to still toast success and pin a favorite).
    */
-  const handleAddScannedFood = (scannedItem: FoodItem) => {
+  const handleAddScannedFood = (scannedItem: FoodItem): boolean => {
+    const absurd = getAbsurdQuantityWarning(scannedItem);
+    if (absurd) {
+      toast.error(t(absurd.key, absurd.params), t('toast.titleUnlikelyQty'));
+      return false;
+    }
     if (isModalOpen) {
       // Append to currently editing meal — F7: fills the blank
       // template row when one is present instead of stacking a second
@@ -737,13 +741,6 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
       toast.success(t('toast.scannedAddedToMeal', { name: scannedItem.name, kcal: scannedItem.calories }), t('toast.titleScannedAdded'));
     } else {
       // User confirmed in barcode modal: save directly to today's meals.
-      // SIM-P2-20: the builder refuses absurd quantities at save, but
-      // this direct path had no guard — a mis-scan could log junk.
-      const absurd = getAbsurdQuantityWarning(scannedItem);
-      if (absurd) {
-        toast.error(t(absurd.key, absurd.params), t('toast.titleUnlikelyQty'));
-        return;
-      }
       const newMeal: MealEntry = {
         id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `meal_${Date.now()}`,
         date: todayDate,
@@ -753,6 +750,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
       addMeal(newMeal);
       toast.success(t('toast.scannedLogged', { name: scannedItem.name, kcal: scannedItem.calories }), t('toast.titleScannedLogged'));
     }
+    return true;
   };
 
   /**
@@ -949,6 +947,10 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
         proteinG: Math.round((f.proteinG || 0) * multiplier * 10) / 10,
         carbsG: Math.round((f.carbsG || 0) * multiplier * 10) / 10,
         fatG: Math.round((f.fatG || 0) * multiplier * 10) / 10,
+        // FUNC-70: sugar scales with the multiplier too.
+        ...(typeof f.sugarG === 'number'
+          ? { sugarG: Math.round(f.sugarG * multiplier * 10) / 10 }
+          : {}),
       };
     });
     const newMeal: MealEntry = {
@@ -993,7 +995,16 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
     }
 
     const cleanedFoods: FoodItem[] = validFoods.map((f) => {
-      const q = typeof f.quantity === 'number' && !isNaN(f.quantity) && f.quantity > 0 ? f.quantity : 1;
+      // FUNC-95: a missing quantity with gram/ml units means the row
+      // carries per-100g values (the estimator's no-quantity shape) —
+      // defaulting to "1 g" kept serving calories on a 1 g label.
+      const unit = f.unit || 'g';
+      const q =
+        typeof f.quantity === 'number' && !isNaN(f.quantity) && f.quantity > 0
+          ? f.quantity
+          : unit === 'g' || unit === 'ml'
+            ? 100
+            : 1;
       const cal = Math.max(0, Math.round(Number(f.calories) || 0));
       const p = Math.max(0, Math.round((Number(f.proteinG) || 0) * 10) / 10);
       const c = Math.max(0, Math.round((Number(f.carbsG) || 0) * 10) / 10);
@@ -1002,7 +1013,7 @@ export default function MealsPage({ onNavigate }: MealsPageProps = {}) {
         ...f,
         name: f.name.trim(),
         quantity: q,
-        unit: f.unit || 'g',
+        unit,
         calories: cal,
         proteinG: p,
         carbsG: c,

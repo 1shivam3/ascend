@@ -48,9 +48,9 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | FUNC-26 | HIGH | 5 | FIXED-VERIFIED | Batch 5b: exportFullBackupJSON(liveState) snapshots useStore.getState() at click time (Settings + BackupNudge); returns null on empty/corrupt instead of '{}'; callers error-toast and skip recordBackupExported/success toast on null. Tests batch5b-units-backup (live beats stale blob, empty→null, corrupt→null); backup-nudge source pin updated to live-state call. |
 | FUNC-28 | HIGH | 5 | FIXED-VERIFIED | Batch 5b: backup field list += autoRecalculateGoals/goalRecalcPromptSeen/goalDiagnostics/tombstoneStamps/activeWorkoutDraft; import restores coach (merged over initial), goal prefs/diagnostics, tombstone stamps, draft, profile dateOfBirth/bodyweightSource/heightSource/avatar (all validated; invalid dropped); DataVault restore now calls restoreBackupSideData (custom barcodes + progress photos). Export→wipe→import round-trip test batch5b-units-backup. |
 | FUNC-32 | HIGH | 5 | FIXED-VERIFIED | addPlannedWorkout scheduleToday opt-in; import-only/duplicate/save-suggested never touch weeklySchedule; import-and-start + own-plan creation pass scheduleToday, import-and-start confirms replacement naming current vs imported plan (en+hi import.replaceToday*). Tests batch5a. |
-| FUNC-29 | HIGH | 6 | OPEN | |
-| FUNC-30 | HIGH | 6 | OPEN | |
-| FUNC-31 | HIGH | 6 | OPEN | |
+| FUNC-29 | HIGH | 6 | FIXED-NEEDS-DEVICE | Batch 6: session generation token checked after every await in startCamera (getUserMedia/play/ZXing import/decode), native loop + watchdog stale-checked, lookup result dropped if close/reopen during fetch, manual+camera single-lookup lock. Logic traced; camera on/off needs real device. |
+| FUNC-30 | HIGH | 6 | FIXED-VERIFIED | Batch 6: derivePerServing shared by catalog route, OFF v2/v0, client normalization (custom + API) and scannedProductToFoodItem; whey 36g scoop defaults 1 serving/140kcal. tests/batch6-nutrition-barcode.test.ts + barcode-route.test.ts. |
+| FUNC-31 | HIGH | 6 | FIXED-VERIFIED | Batch 6: nextFoodItemOnUnitChange converts quantity via gram equivalents (gramsForUnit single source, servingGrams override for scanned products); clean DB rows re-estimate at converted qty, scanned/custom/edited rows keep macros verbatim. tests/batch6 (katori<->g, g->kg, serving<->g whey, unmatched oz). |
 | LEG-1 | HIGH | 7 | OPEN | |
 | LEG-2 | HIGH | 7 | OPEN | |
 | LEG-3 | HIGH | 7 | OPEN | |
@@ -104,21 +104,21 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | FUNC-60 | MEDIUM | 11 | OPEN | |
 | FUNC-61 | MEDIUM | 11 | OPEN | |
 | FUNC-62 | MEDIUM | 11 | OPEN | |
-| FUNC-63 | MEDIUM | 11 | OPEN | |
-| FUNC-64 | MEDIUM | 11 | OPEN | |
+| FUNC-63 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): fetchProductByBarcodeResult discriminates found/not-found/error; modal copy distinguishes lookup failure (en+hi) so guesses are not saved as not-found; route OFF timeouts 4s+4s < client 10s. Retry via Scan Another. |
+| FUNC-64 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): onAddFood returns boolean (Meals + Home paths, absurd check both); modal gates success toast/favorite/remember/close on acceptance; quantity input decimal + clearable (half servings), confirm guards qty>0. |
 | FUNC-65 | MEDIUM | 11 | OPEN | |
 | FUNC-66 | MEDIUM | 11 | OPEN | |
 | FUNC-67 | MEDIUM | 11 | OPEN | |
 | FUNC-68 | MEDIUM | 11 | OPEN | |
 | FUNC-69 | MEDIUM | 11 | OPEN | |
-| FUNC-70 | MEDIUM | 11 | OPEN | |
-| FUNC-71 | MEDIUM | 11 | OPEN | |
+| FUNC-70 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): sugarG scaled in scaleFoodByQuantity and frequent-meal multiplier. tests/batch6. |
+| FUNC-71 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): typed quantity preserved when selecting Indian dish; household-unit default only when quantity unset. |
 | FUNC-72 | MEDIUM | 11 | OPEN | |
 | FUNC-73 | MEDIUM | 11 | OPEN | |
 | FUNC-74 | MEDIUM | 11 | OPEN | |
-| FUNC-75 | MEDIUM | 11 | OPEN | |
-| FUNC-76 | MEDIUM | 11 | OPEN | |
-| FUNC-77 | MEDIUM | 11 | OPEN | |
+| FUNC-75 | MEDIUM | 11 | OPEN | Batch 6 partial: OFF nutriments coerced (strings) + clamped per-100g (macros/sugar 0-100, calories 0-1000) in v2+v0, tests added. Remaining: zero-calorie catalog confirm-add UX (creatine is legitimately 0 kcal — needs product decision). |
+| FUNC-76 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): dirty-field flags — name auto-estimate never overwrites hand-typed or label-extracted macros; explicit suggestion tap fills all. |
+| FUNC-77 | MEDIUM | 11 | FIXED-VERIFIED | Batch 6 (early): remembered portion now used on re-scan via derived perServing (FUNC-30 normalization); stored servingQuantity is the portion the user confirmed, presented as their serving. |
 | FUNC-78 | MEDIUM | 11 | OPEN | |
 | FUNC-79 | MEDIUM | 11 | OPEN | |
 | FUNC-80 | MEDIUM | 11 | OPEN | |
@@ -168,7 +168,7 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | FUNC-100 | LOW | 12 | OPEN | |
 | FUNC-101 | LOW | 12 | OPEN | |
 | FUNC-102 | LOW | 12 | OPEN | |
-| FUNC-103 | LOW | 12 | OPEN | |
+| FUNC-103 | LOW | 12 | FIXED-VERIFIED | Batch 6 (early): letter payloads ignored (no digit-strip lookup), UPC-A/EAN-13 variants hit custom cache, single AudioContext closed on unmount. tests/batch6 variants. |
 | FUNC-104 | LOW | 12 | OPEN | |
 | FUNC-105 | LOW | 12 | OPEN | |
 | FUNC-106 | LOW | 12 | OPEN | |
@@ -186,7 +186,7 @@ Scope decisions (owner): v1 without Health Connect; v1 without exact alarms; bun
 | FUNC-92 | LOW | 12 | OPEN | |
 | FUNC-93 | LOW | 12 | OPEN | |
 | FUNC-94 | LOW | 12 | OPEN | |
-| FUNC-95 | LOW | 12 | OPEN | |
+| FUNC-95 | LOW | 12 | FIXED-VERIFIED | Batch 6 (early): missing quantity with g/ml defaults to 100 (per-100g basis) instead of 1 g with serving calories. |
 | FUNC-96 | LOW | 12 | OPEN | |
 | FUNC-97 | LOW | 12 | OPEN | |
 | FUNC-98 | LOW | 12 | OPEN | |

@@ -544,6 +544,10 @@ export interface FoodItem {
   sourceRef?: FoodSourceRef;
   quantity?: number;
   unit?: string;
+  /** Grams in one serving, when the source knows it (barcode label).
+   *  Lets unit conversion serving<->g stay exact instead of using a
+   *  generic serving weight (FUNC-31). */
+  servingGrams?: number;
   isUnmatched?: boolean;
   /** Set when the estimator matched via the weak word-overlap fallback
    *  (not an exact or substring match): the values come from a real
