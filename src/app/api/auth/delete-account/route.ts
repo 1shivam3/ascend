@@ -634,11 +634,11 @@ export async function POST(req: Request) {
     // ------------------------------------------------------------------
     // SEC-6: failure detail to server logs only (redacted).
     if (authPurgeError) {
-      console.error('Account deletion auth purge error:', redactSecrets(authPurgeError));
+      reportServerError(req, '/api/auth/delete-account', new Error(`Account deletion auth purge: ${authPurgeError}`));
     }
     for (const [table, result] of Object.entries(deleteResults)) {
       if (!result.deleted) {
-        console.error(`Account deletion table ${table} error:`, redactSecrets(result.error || 'unknown error'));
+        reportServerError(req, '/api/auth/delete-account', new Error(`Account deletion table ${table}: ${result.error || 'unknown error'}`));
       }
     }
     return NextResponse.json(

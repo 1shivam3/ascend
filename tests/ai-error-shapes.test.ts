@@ -166,7 +166,10 @@ describe('parse-meal log redaction (Task 2.3)', () => {
       path.join(process.cwd(), 'src/app/api/ai/parse-meal/route.ts'),
       'utf8',
     );
-    expect(src).toContain('redactSecrets(modelErr');
+    // Reel-audit gap 5: structured warning logger scrubs centrally;
+    // the site passes the extracted message, never the raw object.
+    expect(src).toContain("reportServerWarning(req, '/api/ai/parse-meal'");
+    expect(src).toContain('modelErr instanceof Error ? modelErr.message : String(modelErr)');
     expect(src).not.toContain("heuristics:', modelErr)");
   });
 

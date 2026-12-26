@@ -1,9 +1,9 @@
 import { fetchWithTimeout, SUPABASE_SERVER_TIMEOUT_MS } from '@/lib/supabase/fetch-timeout';
-import { reportServerError } from '@/lib/server-error-report';
+import { reportServerError, reportServerWarning } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkGlobalRateLimit, checkRateLimit, RateLimitUnavailableError } from '@/lib/rate-limit';
-import { rateLimitResponse, rateLimitUnavailableResponse, redactSecrets, readTextBodyWithLimit, RequestBodyTooLargeError, malformedJsonBodyResponse } from '@/lib/server-security';
+import { rateLimitResponse, rateLimitUnavailableResponse, readTextBodyWithLimit, RequestBodyTooLargeError, malformedJsonBodyResponse } from '@/lib/server-security';
 import { classifyAiReport, sanitizeFeedbackSubmission } from '@/lib/feedback-sanitize';
 
 export const runtime = 'nodejs';
@@ -240,10 +240,10 @@ export async function POST(req: Request) {
         if (!error && data?.id) {
           dbRecordId = data.id;
         } else if (error) {
-          console.warn('Database feedback insert notice:', redactSecrets(error.message));
+          reportServerWarning(req, '/api/feedback', `Database feedback insert notice: ${error.message}`);
         }
       } catch (dbErr: any) {
-        console.warn('Database feedback insert error:', redactSecrets(dbErr?.message || ''));
+        reportServerWarning(req, '/api/feedback', `Database feedback insert error: ${dbErr?.message || ''}`);
       }
     }
 
@@ -357,10 +357,10 @@ export async function POST(req: Request) {
           }
         } else {
           const errData = await resendRes.json().catch(() => ({}));
-          console.warn('Resend feedback delivery notice:', redactSecrets(JSON.stringify(errData)));
+          reportServerWarning(req, '/api/feedback', `Resend feedback delivery notice: ${JSON.stringify(errData)}`);
         }
       } catch (err: any) {
-        console.warn('Resend email fetch error:', redactSecrets(err?.message || ''));
+        reportServerWarning(req, '/api/feedback', `Resend email fetch error: ${err?.message || ''}`);
       }
     }
 

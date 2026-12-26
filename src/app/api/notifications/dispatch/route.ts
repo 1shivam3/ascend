@@ -176,7 +176,7 @@ export async function POST(req: Request) {
     webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
   } catch (vapidErr: any) {
     // SEC-6: detail in server logs only, generic client message.
-    console.error('Dispatch VAPID configuration error:', redactSecrets(vapidErr?.message || 'Invalid VAPID credentials'));
+    reportServerError(null, '/api/notifications/dispatch', vapidErr instanceof Error ? vapidErr : new Error('Invalid VAPID credentials'));
     return NextResponse.json(
       {
         error: 'CONFIGURATION_ERROR',
@@ -211,7 +211,7 @@ export async function POST(req: Request) {
       truncated = fetched.truncated;
     } catch (pageErr: any) {
       // SEC-6: detail in server logs only, generic client message.
-      console.error('Dispatch subscription fetch error:', redactSecrets(pageErr?.message || 'Failed'));
+      reportServerError(null, '/api/notifications/dispatch', pageErr instanceof Error ? pageErr : new Error('Subscription fetch failed'));
       return NextResponse.json(
         { error: 'DATABASE_ERROR', message: 'Could not load notification subscriptions.' },
         { status: 500 }

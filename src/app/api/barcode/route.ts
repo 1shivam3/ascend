@@ -1,4 +1,4 @@
-import { reportServerError } from '@/lib/server-error-report';
+import { reportServerError, reportServerWarning } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -311,7 +311,7 @@ const COMMON_BARCODES: Record<string, {
 
 
 import { checkRateLimit } from '@/lib/rate-limit';
-import { rateLimitResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse } from '@/lib/server-security';
 import { derivePerServing, parseServingGrams } from '@/lib/barcode-scanner';
 import {
   barcodeCacheGet,
@@ -605,7 +605,7 @@ export async function GET(req: Request) {
       }
     } catch (fetchErr) {
       upstreamFailed = true;
-      console.warn('Open Food Facts v2 query failed or timed out:', fetchErr);
+      reportServerWarning(req, '/api/barcode', `Open Food Facts v2 query failed or timed out: ${fetchErr instanceof Error ? fetchErr.message : String(fetchErr)}`);
     }
 
     // 3. Fallback: Open Food Facts v0 API endpoint

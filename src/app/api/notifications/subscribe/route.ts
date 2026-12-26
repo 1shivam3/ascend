@@ -1,8 +1,9 @@
 import { fetchWithTimeout, SUPABASE_SERVER_TIMEOUT_MS } from '@/lib/supabase/fetch-timeout';
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse } from '@/lib/server-security';
 import {
   generateSubscriptionDeleteToken,
   hashSubscriptionDeleteToken,
@@ -298,7 +299,7 @@ export async function POST(req: Request) {
 
     if (error) {
       // SEC-6: detail in server logs only, generic client message.
-      console.error('Push subscription save error:', redactSecrets(error.message));
+      reportServerError(req, '/api/notifications/subscribe', new Error(`Push subscription save: ${error.message}`));
       return NextResponse.json(
         { error: 'DATABASE_ERROR', message: 'Could not save the push subscription.' },
         { status: 500 }
@@ -312,7 +313,7 @@ export async function POST(req: Request) {
       ...(deleteToken ? { deleteToken } : {}),
     });
   } catch (err: any) {
-    console.error('Push subscription error:', redactSecrets(err?.message || 'Failed'));
+    reportServerError(req, '/api/notifications/subscribe', err instanceof Error ? err : new Error('Push subscription failed'));
     return NextResponse.json(
       { error: 'SUBSCRIPTION_ERROR', message: 'Could not save the push subscription.' },
       { status: 500 }
@@ -397,7 +398,7 @@ export async function DELETE(req: Request) {
     const { error } = await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint);
     if (error) {
       // SEC-6: detail in server logs only, generic client message.
-      console.error('Push subscription delete error:', redactSecrets(error.message));
+      reportServerError(req, '/api/notifications/subscribe', new Error(`Push subscription delete: ${error.message}`));
       return NextResponse.json(
         { error: 'DATABASE_ERROR', message: 'Could not remove the push subscription.' },
         { status: 500 }
@@ -406,7 +407,7 @@ export async function DELETE(req: Request) {
 
     return NextResponse.json({ success: true, message: 'Unsubscribed from push' });
   } catch (err: any) {
-    console.error('Push subscription delete error:', redactSecrets(err?.message || 'Failed'));
+    reportServerError(req, '/api/notifications/subscribe', err instanceof Error ? err : new Error('Push subscription delete failed'));
     return NextResponse.json(
       { error: 'DELETE_ERROR', message: 'Could not remove the push subscription.' },
       { status: 500 }

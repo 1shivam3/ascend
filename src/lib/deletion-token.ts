@@ -17,6 +17,7 @@
 
 import crypto from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { reportServerWarning } from './server-error-report';
 
 export interface DeletionTokenPayload {
   sub: string; // userId
@@ -363,7 +364,7 @@ export async function consumeDeletionNonce(
         .from('consumed_deletion_nonces')
         .upsert(row, { onConflict: 'jti', ignoreDuplicates: true });
       if (partialError) {
-        console.warn('Failed to record deletion nonce to durable ledger:', partialError.message);
+        reportServerWarning(null, 'lib/deletion-token', `Failed to record deletion nonce to durable ledger: ${partialError.message}`);
         throw new Error(`Durable nonce ledger write failed: ${partialError.message}`);
       }
       return;
@@ -374,7 +375,7 @@ export async function consumeDeletionNonce(
       .from('consumed_deletion_nonces')
       .upsert(row, { onConflict: 'jti' });
     if (error) {
-      console.warn('Failed to record deletion nonce to durable ledger:', error.message);
+      reportServerWarning(null, 'lib/deletion-token', `Failed to record deletion nonce to durable ledger: ${error.message}`);
       throw new Error(`Durable nonce ledger write failed: ${error.message}`);
     }
   }

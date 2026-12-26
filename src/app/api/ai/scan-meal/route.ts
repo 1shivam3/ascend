@@ -1,11 +1,11 @@
-import { reportServerError } from '@/lib/server-error-report';
+import { reportServerError, reportServerWarning } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { MealAnalysisResult } from '@/lib/types';
 import { RateLimitUnavailableError, checkRateLimit } from '@/lib/rate-limit';
 import { resolveAiActor, claimAiDailyQuota, aiQuotaExceededResponse, AiActorAuthError } from '@/lib/ai-quota';
 import { executeMultiProviderVision } from '@/lib/ai-provider';
 import { generateOfflineMealEstimate } from '@/lib/ai-scan-meal';
-import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, readMultipartFormDataWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, readMultipartFormDataWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse } from '@/lib/server-security';
 import { sanitizeScannedItems, recomputeMealTotals } from '@/lib/scan-meal-sanitize';
 import { stampScanConfidence } from '@/lib/scan-confidence';
 import { applyDatabaseMacros } from '@/lib/scan-verification';
@@ -458,7 +458,7 @@ Return ONLY valid, parseable JSON matching this schema with NO markdown ticks or
         };
       }
     } catch (visionErr: any) {
-      console.warn('Multi-provider vision failed, falling back to offline nutrition database:', redactSecrets(visionErr?.message || String(visionErr)));
+      reportServerWarning(req, '/api/ai/scan-meal', `Multi-provider vision failed, falling back to offline nutrition database: ${visionErr?.message || String(visionErr)}`);
       resultJson = generateOfflineMealEstimate(userNotes, hiddenIngredients);
       resultJson.coachingNote = 'AI vision providers were unavailable or rate-limited. Estimated using the ASCEND food database.';
     }

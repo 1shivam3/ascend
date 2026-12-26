@@ -7,6 +7,7 @@
  */
 
 import { redactSecrets } from './server-security';
+import { reportServerWarning } from './server-error-report';
 
 export interface SendDeletionEmailOptions {
   recipientEmail: string;
@@ -173,7 +174,7 @@ export async function sendDeletionVerificationEmail(
 
     const errData = await res.json().catch(() => ({}));
     const sanitizedErrMsg = redactSecrets(JSON.stringify(errData));
-    console.warn('Resend deletion email delivery failed:', sanitizedErrMsg);
+    reportServerWarning(null, 'lib/deletion-mailer', `Resend deletion email delivery failed: ${sanitizedErrMsg}`);
 
     return {
       success: false,
@@ -182,7 +183,7 @@ export async function sendDeletionVerificationEmail(
     };
   } catch (err: any) {
     const sanitizedErrMsg = redactSecrets(err?.message || 'Network error');
-    console.warn('Resend deletion email fetch exception:', sanitizedErrMsg);
+    reportServerWarning(null, 'lib/deletion-mailer', `Resend deletion email fetch exception: ${sanitizedErrMsg}`);
     return {
       success: false,
       deliveryConfigured: true,

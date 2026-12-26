@@ -17,6 +17,7 @@ import {
   parseSentryDsn,
   hasDiagnosticsConsent,
   reportServerError,
+  reportServerWarning,
 } from '@/lib/server-error-report';
 import { scrubErrorMessage, redactSecrets } from '@/lib/redact';
 import {
@@ -129,6 +130,25 @@ describe('REL-5: server error reporting', () => {
     // Cron (null req): log only, never sends.
     expect(reportServerError(null, '/api/notifications/dispatch', new Error('x'))).toBe(false);
     errSpy.mockRestore();
+  });
+
+  it('reportServerWarning emits scrubbed structured warn JSON, log-only', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const req = new Request('https://x.test/api/barcode', {
+      headers: { 'x-vercel-id': 'iad1::abc' },
+    });
+    reportServerWarning(req, '/api/barcode', 'upstream failed: gsk_secret2');
+    const parsed = JSON.parse(String(warnSpy.mock.calls[0][0]));
+    expect(parsed.level).toBe('warn');
+    expect(parsed.route).toBe('/api/barcode');
+    expect(parsed.requestId).toBe('iad1::abc');
+    expect(parsed.message).not.toContain('gsk_secret2');
+    // Cron/internal (null req): still logs, no request id.
+    reportServerWarning(null, 'lib/deletion-token', 'ledger write failed');
+    const parsed2 = JSON.parse(String(warnSpy.mock.calls[1][0]));
+    expect(parsed2.route).toBe('lib/deletion-token');
+    expect(parsed2.requestId).toBeUndefined();
+    warnSpy.mockRestore();
   });
 
   it('scrubErrorMessage caps length and redacts', () => {

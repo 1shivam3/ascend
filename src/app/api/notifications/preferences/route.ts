@@ -1,8 +1,9 @@
 import { fetchWithTimeout, SUPABASE_SERVER_TIMEOUT_MS } from '@/lib/supabase/fetch-timeout';
+import { reportServerError } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse } from '@/lib/server-security';
 import { DEFAULT_NOTIFICATION_PREFERENCES, NotificationPreferences } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -217,7 +218,7 @@ export async function POST(req: Request) {
     );
     if (error) {
       // SEC-6: detail in server logs only, generic client message.
-      console.error('Notification preferences save error:', redactSecrets(error.message));
+      reportServerError(req, '/api/notifications/preferences', new Error(`Notification preferences save: ${error.message}`));
       return NextResponse.json(
         { error: 'DATABASE_ERROR', message: 'Could not save notification preferences.' },
         { status: 500 }
@@ -226,7 +227,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ success: true, preferences });
   } catch (err: any) {
-    console.error('Notification preferences error:', redactSecrets(err?.message || 'Failed'));
+    reportServerError(req, '/api/notifications/preferences', err instanceof Error ? err : new Error('Notification preferences failed'));
     return NextResponse.json(
       { error: 'PREFERENCES_ERROR', message: 'Could not save notification preferences.' },
       { status: 500 }
