@@ -924,14 +924,14 @@ export default function SuggestedWorkoutModal({
                     key={int.id}
                     type="button"
                     onClick={() => setSelectedIntensity(int.id)}
-                    className={`p-2 rounded-xl border text-center transition-all ${
+                    className={`p-2 rounded-xl border text-center transition-all min-w-0 ${
                       isSelected
                         ? 'bg-accent/15 border-accent text-accent shadow-xs'
                         : 'bg-bg-secondary border-border text-text-secondary hover:border-accent/40'
                     }`}
                   >
-                    <span className="text-xs font-bold block">{t(int.labelKey)}</span>
-                    <span className="text-xs text-text-muted font-mono block mt-0.5 leading-tight">
+                    <span className="text-xs font-bold block break-words">{t(int.labelKey)}</span>
+                    <span className="text-xs text-text-muted font-mono block mt-0.5 leading-tight break-words">
                       {t(int.tagKey)}
                     </span>
                   </button>
