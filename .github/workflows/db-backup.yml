@@ -1,0 +1,81 @@
+name: Database backup
+
+# Weekly encrypted pg_dump of the Supabase Postgres database.
+#
+# Why this exists: the Supabase org is on the FREE plan, which has
+# no automated backups. This workflow is the backup. The repo is
+# PUBLIC, so the dump is encrypted (gpg AES256, passphrase from
+# Actions secrets) before it becomes an artifact, and the database
+# connection string lives only in Actions secrets — never in code,
+# never in logs (GitHub masks secret values, and the string is
+# expanded inside the container, not in runner argv).
+#
+# One-time setup (two secrets) and restore procedure: docs/BACKUP.md
+# UNVERIFIED until the first successful run after secrets are set.
+
+on:
+  schedule:
+    # Sundays 20:17 UTC = Mondays 01:47 IST. Off-the-hour minute:
+    # top-of-hour crons are the most delayed/dropped on GitHub.
+    - cron: '17 20 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check secrets are configured
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::SUPABASE_DB_URL and/or BACKUP_PASSPHRASE secret is not set. See docs/BACKUP.md for the one-time setup."
+            exit 1
+          fi
+
+      # Supabase project runs Postgres 17; pg_dump must be >= the
+      # server version, so dump from the official postgres:17 image
+      # instead of whatever client the runner happens to ship.
+      # --no-owner/--no-privileges make the dump restorable into a
+      # fresh project/local Postgres without the original roles.
+      - name: Dump database
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          docker run --rm -e SUPABASE_DB_URL -v "$PWD:/backup" postgres:17 \
+            sh -c 'pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-privileges --file=/backup/ascend-backup.dump'
+          ls -lh ascend-backup.dump
+
+      - name: Verify dump is readable
+        run: |
+          docker run --rm -v "$PWD:/backup" postgres:17 \
+            pg_restore --list /backup/ascend-backup.dump > /dev/null
+          echo "Dump verified readable by pg_restore."
+
+      - name: Encrypt dump
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase "$BACKUP_PASSPHRASE" \
+            --symmetric --cipher-algo AES256 \
+            --output ascend-backup.dump.gpg ascend-backup.dump
+          rm ascend-backup.dump
+          ls -lh ascend-backup.dump.gpg
+
+      - name: Upload encrypted backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: ascend-db-backup-${{ github.run_id }}
+          path: ascend-backup.dump.gpg
+          retention-days: 30
+          if-no-files-found: error

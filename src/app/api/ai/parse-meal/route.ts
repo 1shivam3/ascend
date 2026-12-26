@@ -1,10 +1,10 @@
-import { reportServerError } from '@/lib/server-error-report';
+import { reportServerError, reportServerWarning } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { RateLimitUnavailableError, checkRateLimit } from '@/lib/rate-limit';
 import { resolveAiActor, claimAiDailyQuota, aiQuotaExceededResponse, AiActorAuthError } from '@/lib/ai-quota';
 import { executeMultiProviderText } from '@/lib/ai-provider';
 import { stripPromptDelimiters } from '@/lib/prompt-delimiters';
-import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse } from '@/lib/server-security';
 import { parseNaturalMealOffline, calculateMealMacros } from '@/lib/macros';
 import { MAX_ITEM_CALORIES, MAX_ITEM_MACRO_G } from '@/lib/scan-meal-sanitize';
 import { FoodItem } from '@/lib/types';
@@ -205,7 +205,7 @@ RULES FOR PRECISION:
     } catch (modelErr) {
       // Task 2.3: log the redacted message only — this was the one AI
       // route passing the raw provider Error object to the log.
-      console.warn('Multi-provider parse-meal failed, falling back to calibrated offline heuristics:', redactSecrets(modelErr instanceof Error ? modelErr.message : String(modelErr)));
+      reportServerWarning(req, '/api/ai/parse-meal', `Multi-provider parse-meal failed, falling back to calibrated offline heuristics: ${modelErr instanceof Error ? modelErr.message : String(modelErr)}`);
     }
 
     // Fallback if all Gemini models fail or rate limit

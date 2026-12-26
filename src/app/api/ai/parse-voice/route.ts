@@ -1,11 +1,11 @@
-import { reportServerError } from '@/lib/server-error-report';
+import { reportServerError, reportServerWarning } from '@/lib/server-error-report';
 import { NextResponse } from 'next/server';
 import { RateLimitUnavailableError, checkRateLimit } from '@/lib/rate-limit';
 import { resolveAiActor, claimAiDailyQuota, aiQuotaExceededResponse, AiActorAuthError } from '@/lib/ai-quota';
 import { AiGlobalCapExceededError, AiGlobalCapUnavailableError, executeMultiProviderText } from '@/lib/ai-provider';
 import { stripPromptDelimiters } from '@/lib/prompt-delimiters';
 import { MAX_PR_WEIGHT_KG } from '@/lib/strength-standards';
-import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, rateLimitUnavailableResponse, readJsonBodyWithLimit, RequestBodyTooLargeError, requestBodyTooLargeResponse, MalformedJsonBodyError, malformedJsonBodyResponse } from '@/lib/server-security';
 import { kgToLbs } from '@/lib/units';
 
 export const runtime = 'nodejs';
@@ -151,7 +151,7 @@ Respond with ONLY raw JSON matching this schema:
       // provider text reaches the client at all — generic message,
       // stable code. The redacted detail is logged server-side.
       if (lastError) {
-        console.warn('parse-voice provider failure:', redactSecrets(lastError?.message || String(lastError)));
+        reportServerWarning(req, '/api/ai/parse-voice', `parse-voice provider failure: ${lastError?.message || String(lastError)}`);
       }
       return NextResponse.json({
         error: 'PARSE_FAILED',

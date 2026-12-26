@@ -201,8 +201,8 @@ export function telemetryConsentAcceptedSnippet(): string {
  *    also stops Sentry's automatic instrumentation.
  *  - Clarity: consent=false + stop, when present (not configured in
  *    production, SEC-7 — guarded no-op there).
- *  - Vercel Analytics: no supported runtime kill switch; unmounting
- *    <Analytics/> stops its route-change pageviews, and the toast
+ *  - Vercel Analytics + Speed Insights: no supported runtime kill
+ *    switch; unmounting them stops further pageviews/vitals, and the toast
  *    copy honestly says a restart fully clears loaded tools.
  * Every step is guarded: a missing/foreign global must never break
  * the consent write itself. Returns which tools were stopped.

@@ -178,14 +178,14 @@ describe('P2-A1: compliance permissions table is the complete merged set', () =>
 });
 
 describe('legal version bump (material copy change)', () => {
-  it('2.17, dated, and the re-consent banner fires for older-version users', () => {
+  it('2.18, dated, and the re-consent banner fires for older-version users', () => {
     // Batch 15 P3-G1/P3-M2 bumped 2.15 -> 2.16 (voice truth +
     // export completeness); banner body now leads with that.
-    expect(LEGAL_VERSION).toBe('2.17') // Batch 16c P3-G4 bump;
-    expect(LEGAL_LAST_UPDATED).toBe('December 15, 2026');
+    expect(LEGAL_VERSION).toBe('2.18') // Speed Insights disclosure bump (2026-12-26);
+    expect(LEGAL_LAST_UPDATED).toBe('December 26, 2026');
     expect(shouldShowLegalUpdate('2.15', true)).toBe(true);
     expect(shouldShowLegalUpdate(LEGAL_VERSION, true)).toBe(false);
-    expect(en['legalUpdate.body']).toContain('speech service');
-    expect(hi['legalUpdate.body']).toContain('स्पीच सेवा');
+    expect(en['legalUpdate.body']).toContain('Speed Insights');
+    expect(hi['legalUpdate.body']).toContain('Speed Insights');
   });
 });

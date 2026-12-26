@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { rateLimitResponse, readTextBodyWithLimit, redactSecrets } from '@/lib/server-security';
+import { rateLimitResponse, readTextBodyWithLimit } from '@/lib/server-security';
+import { reportServerWarning } from '@/lib/server-error-report';
 
 export const runtime = 'nodejs';
 // REL-2 (Batch 8): explicit function duration (short route;
@@ -30,7 +31,7 @@ export async function POST(req: Request) {
     if (body) {
       // Re-audit SEC-R6: strip CR/LF so an attacker-supplied report body
       // cannot inject forged lines into the server log.
-      console.warn('[CSP] violation report:', redactSecrets(body.slice(0, 2000)).replace(/[\r\n]+/g, ' '));
+      reportServerWarning(req, '/api/csp-report', `CSP violation report: ${body.slice(0, 2000).replace(/[\r\n]+/g, ' ')}`, 2000);
     }
   } catch {
     // Reporting must never fail loudly.

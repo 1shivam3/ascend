@@ -279,6 +279,9 @@ export default function ShareProgramModal({ plan, isOpen, onClose }: ShareProgra
                 <img
                   src={qrCodeDataUrl}
                   alt={t('share.qrAlt')}
+                  width={224}
+                  height={224}
+                  decoding="async"
                   className="w-56 h-56 rounded-lg block"
                 />
               </div>

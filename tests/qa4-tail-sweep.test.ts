@@ -416,8 +416,10 @@ describe('QA4-032 delete-account redacts table errors consistently', () => {
     expect(route).not.toContain('`failed: ${redactSecrets');
     expect(route).toContain("result.deleted ? 'deleted' : 'failed'");
     expect(route).toContain("authPurgeError: authPurgeError ? 'failed' : null");
-    expect(route).toContain('redactSecrets(authPurgeError)');
-    expect(route).toContain("redactSecrets(result.error || 'unknown error')");
+    // Reel-audit gap 5: detail now logged via reportServerError,
+    // which scrubs (scrubErrorMessage -> redactSecrets) centrally.
+    expect(route).toContain('reportServerError(req, \'/api/auth/delete-account\', new Error(`Account deletion auth purge: ${authPurgeError}`))');
+    expect(route).toContain('reportServerError(req, \'/api/auth/delete-account\', new Error(`Account deletion table ${table}: ${result.error || \'unknown error\'}`))');
   });
 });
 

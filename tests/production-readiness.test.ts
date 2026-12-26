@@ -109,11 +109,17 @@ describe('Production Readiness & Security Hardening Suite', () => {
   });
 
   describe('API Route Error Redaction & Fail-Safe Security', () => {
-    it('ensures barcode route catch block uses redactSecrets and generic message', () => {
+    it('ensures barcode route catch block logs scrubbed and returns generic message', () => {
       const barcodeRoutePath = path.join(process.cwd(), 'src/app/api/barcode/route.ts');
       const content = fs.readFileSync(barcodeRoutePath, 'utf-8');
 
-      expect(content).toContain('redactSecrets');
+      // Reel-audit gap 5: scrubbing is central in
+      // reportServerError/reportServerWarning (scrubErrorMessage ->
+      // redactSecrets); the route must log through them, never raw.
+      expect(content).toContain('reportServerError(req, \'/api/barcode\'');
+      expect(content).toContain('reportServerWarning(req, \'/api/barcode\'');
+      expect(content).not.toContain('console.warn(');
+      expect(content).not.toContain('console.error(');
       expect(content).toContain("message: 'Error looking up barcode. Please try again later.'");
       expect(content).not.toContain("message: err.message || 'Error looking up barcode.'");
     });

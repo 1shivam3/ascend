@@ -50,6 +50,33 @@ export function hasDiagnosticsConsent(req: Request): boolean {
 }
 
 /**
+ * Structured warning log (reel-audit gap 5): the warn-level sibling
+ * of reportServerError for expected fallbacks/notices (provider
+ * cascade fell back, upstream timeout, CSP violation report).
+ * Same scrubbed-JSON shape so Vercel logs stay searchable, but
+ * log-only — warnings never become Sentry events, so no consent
+ * question arises. Message is scrubbed + capped here; callers pass
+ * raw detail and must not pre-redact.
+ */
+export function reportServerWarning(
+  req: Request | null,
+  route: string,
+  message: string,
+  maxLength = 500,
+): void {
+  const requestId =
+    req?.headers.get('x-vercel-id') || req?.headers.get('x-request-id') || undefined;
+  console.warn(
+    JSON.stringify({
+      level: 'warn',
+      route,
+      message: scrubErrorMessage(message, maxLength),
+      ...(requestId ? { requestId } : {}),
+    }),
+  );
+}
+
+/**
  * Report a server error. `req` may be null for cron/internal work
  * (structured log only). Returns whether a Sentry event was sent.
  */
