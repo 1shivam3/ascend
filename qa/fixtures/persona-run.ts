@@ -1,6 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { setTheme, shot } from './helpers';
 import { STORE_KEY } from './personas';
+import { en } from '../../src/lib/i18n/en';
+import { hi } from '../../src/lib/i18n/hi';
 
 /**
  * Persona-run recorder (QA-hardening Phase 4).
@@ -166,7 +168,12 @@ export async function collectionCounts(page: Page): Promise<{
 
 /** The bottom nav landmark (present on every main surface). */
 export function mainNav(page: Page) {
-  return page.getByRole('navigation', { name: 'Main Navigation' });
+  // The landmark's aria-label is localized (common.mainNavigation);
+  // match either dictionary value so Hindi personas boot too.
+  const label = new RegExp(
+    `^(${en['common.mainNavigation']}|${hi['common.mainNavigation']})$`,
+  );
+  return page.getByRole('navigation', { name: label });
 }
 
 /** Asserts the app booted to a main surface (nav visible). */
