@@ -218,8 +218,10 @@ Deploy order — the Batch 4 client tolerates both schemas
 tolerance), so either order is safe:
 
 1. Ship the Batch 4 client build (web deploy / Play release).
-2. Take a database backup (Supabase Dashboard → Database →
-   Backups; confirm a restore point exists).
+2. Take a database backup first. The Supabase org is on the free
+   plan (no dashboard restore points): run the **Database backup**
+   GitHub Actions workflow manually and confirm the encrypted
+   artifact exists (docs/BACKUP.md).
 3. Open the migration file, read it, paste it into the Supabase
    SQL Editor, run it. It is one transaction with pre-flight
    assertions; any surprise aborts everything.
@@ -272,8 +274,10 @@ creates (`user_state`, `extras` columns,
 but leaves those uncapped until a re-run.
 
 1. Confirm §7 (1501) has been applied and its post-check passed.
-2. Take a database backup (Supabase Dashboard → Database →
-   Backups; confirm a restore point exists).
+2. Take a database backup first. The Supabase org is on the free
+   plan (no dashboard restore points): run the **Database backup**
+   GitHub Actions workflow manually and confirm the encrypted
+   artifact exists (docs/BACKUP.md).
 3. Open the migration file, read it, paste it into the Supabase
    SQL Editor, run it. It is one transaction; the pre-flight
    aborts (naming the table) if any existing row or per-user
