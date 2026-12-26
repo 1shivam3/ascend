@@ -1787,7 +1787,7 @@ export default function ProgressPage({ initialTab = 'strength', onNavigate }: Pr
                     {progressPhotos.map((photo) => (
                       <div key={photo.id} className="relative group rounded-xl overflow-hidden border border-border bg-bg-elevated">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={photo.dataUrl} alt={`Progress photo from ${photo.date}`} className="w-full aspect-[3/4] object-cover" />
+                        <img src={photo.dataUrl} alt={`Progress photo from ${photo.date}`} loading="lazy" decoding="async" className="w-full aspect-[3/4] object-cover" />
                         <div className="absolute bottom-0 inset-x-0 px-2 py-1 bg-black/55 text-2xs font-mono text-white flex items-center justify-between">
                           <span>{formatProgressDate(photo.date)}{photo.label ? ` · ${photo.label}` : ''}</span>
                           <button

@@ -449,6 +449,7 @@ export default function WeeklyRecapModal({ isOpen, onClose }: WeeklyRecapModalPr
             <img
               src={imagePreviewUrl}
               alt={t('recap.previewAlt')}
+              decoding="async"
               className="block h-auto max-h-[380px] w-auto max-w-full"
             />
           ) : (

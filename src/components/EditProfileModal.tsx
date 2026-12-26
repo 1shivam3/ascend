@@ -276,6 +276,9 @@ export default function EditProfileModal({ isOpen, onClose }: EditProfileModalPr
                 <img
                   src={avatar}
                   alt={t('editProfile.profileAlt')}
+                  width={64}
+                  height={64}
+                  decoding="async"
                   className="w-16 h-16 rounded-full object-cover border-2 border-accent/40"
                 />
               ) : (

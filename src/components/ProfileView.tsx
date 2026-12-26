@@ -188,6 +188,9 @@ export default function ProfileView({ onBack, onNavigate }: ProfileViewProps) {
               <img
                 src={profile.avatar}
                 alt={t('profile.title')}
+                width={64}
+                height={64}
+                decoding="async"
                 className="w-16 h-16 rounded-full object-cover border-2 border-accent/40 shadow-xs select-none"
               />
             ) : (

@@ -1056,6 +1056,7 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
                   <img
                     src={previewUrl}
                     alt={t('scan.mealPreviewAlt')}
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                   <button
@@ -1147,6 +1148,9 @@ export default function ScanMealModal({ isOpen, onClose, onMealSaved }: ScanMeal
               <img
                 src={previewUrl}
                 alt={t('scan.mealPreviewAlt')}
+                width={96}
+                height={96}
+                decoding="async"
                 className="w-24 h-24 mx-auto rounded-2xl object-cover border border-border shadow-xs"
               />
             ) : (
