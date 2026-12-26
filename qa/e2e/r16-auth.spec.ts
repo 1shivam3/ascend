@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installAiMocks } from '../fixtures/ai-mocks';
-import { shot } from '../fixtures/helpers';
+import { setTheme, shot } from '../fixtures/helpers';
+import { LEGAL_VERSION } from '../../src/lib/legal';
+import { LEGAL_ACK_KEY } from '../../src/lib/legal-ack';
 
 /**
  * QA-hardening R16 evidence drive: auth screens.
@@ -17,35 +19,20 @@ import { shot } from '../fixtures/helpers';
  * (ascend_theme + ascend_has_custom_theme, per theme-init.js and
  * store.setTheme); helpers.setTheme patches only the blob, so the
  * app followed the OS preference (light) and 'dark' shots came out
- * light until this was root-caused. The dark pass mirrors the
- * app's own setTheme writes via an init script and ASSERTS
- * data-theme="dark" before shooting; the reload lands on the
+ * light until this was root-caused. §35 then made only the theme
+ * MODE persist (ascend_theme_mode + blob themeMode), which rotted
+ * this spec's local mirror of the old writes — the dark pass now
+ * uses the repaired helpers.setTheme, which asserts
+ * data-theme="dark" before returning; the reload lands on the
  * splash screen, so the dark pass re-drives from there.
  * No account is created: validation blocks every submit here, so
  * no real auth endpoint is ever called.
  */
 
 async function applyThemeDark(page: Page) {
-  await page.addInitScript(() => {
-    try {
-      // Mirror the app's own setTheme writes (store.ts): a theme is
-      // only honored when it is a CUSTOM choice — theme-init.js
-      // checks these standalone keys first; without them the app
-      // follows the OS preference (light in this harness). The blob
-      // is kept consistent for the store's rehydration.
-      window.localStorage.setItem('ascend_theme', 'dark');
-      window.localStorage.setItem('ascend_has_custom_theme', 'true');
-      const raw = window.localStorage.getItem('ascend_store');
-      if (raw) {
-        const blob = JSON.parse(raw);
-        blob.state.theme = 'dark';
-        blob.state.hasCustomTheme = true;
-        window.localStorage.setItem('ascend_store', JSON.stringify(blob));
-      }
-    } catch {}
-  });
-  await page.reload({ waitUntil: 'load' });
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  // helpers.setTheme mirrors the app's own writes (standalone keys
+  // + blob, §35 mode included) and asserts data-theme="dark".
+  await setTheme(page, 'dark');
 }
 
 async function fromSplashToCreate(page: Page) {
@@ -63,6 +50,17 @@ async function fromSplashToLogin(page: Page) {
 test('auth screens: logo on both, inline validation, no native bubbles', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'android-360x740', 'R16 drive runs at 360x740');
   await installAiMocks(page);
+  // The legal-update banner is not under test here; ack it up
+  // front so it cannot overlay the auth screens after the
+  // dark-pass reload (store exists by then, banner would show).
+  await page.addInitScript(
+    ([key, version]) => {
+      try {
+        window.localStorage.setItem(key as string, version as string);
+      } catch {}
+    },
+    [LEGAL_ACK_KEY, LEGAL_VERSION],
+  );
   await page.goto('/');
 
   // ── Create Account, light: empty submit + blur behaviour ──────
@@ -105,9 +103,17 @@ test('auth screens: logo on both, inline validation, no native bubbles', async (
   await expect(page.getByText('Please enter your password.')).toBeVisible();
   await shot(page, 'r16-auth', 'login-light');
 
-  // ── Dark pass (theme reload lands on splash; re-drive) ───────
+  // ── Dark pass (theme reload restores the auth screen; re-drive) ─
+  // The reload used to land on the splash; auth-state restore
+  // (pre-Play batches) now lands back on Login. Handle either.
   await applyThemeDark(page);
-  await fromSplashToCreate(page);
+  if (await page.getByText('TAP TO CONTINUE').isVisible().catch(() => false)) {
+    await fromSplashToCreate(page);
+  } else {
+    await page.getByRole('button', { name: 'Go back' }).click();
+    await page.getByRole('button', { name: /get started/i }).click();
+    await expect(page.getByRole('img', { name: 'ASCEND' })).toBeVisible();
+  }
   await page.getByRole('button', { name: 'Create Account' }).click();
   await expect(page.locator('form').getByRole('alert')).toHaveCount(3);
   await shot(page, 'r16-auth', 'create-dark');
