@@ -161,8 +161,8 @@ describe('Fix 3 — README and Terms tell the truth', () => {
     // Batch 15 (2026-12-15): bumped to 2.16 — P3-G1 voice audio may
     // go to the device speech service (on-device claim was false);
     // P3-M2 export includes coach-chat + Form Coach data.
-    expect(LEGAL_VERSION).toBe('2.17') // Batch 16c P3-G4 bump;
-    expect(LEGAL_LAST_UPDATED).toBe('December 15, 2026');
+    expect(LEGAL_VERSION).toBe('2.18') // Speed Insights disclosure bump (2026-12-26);
+    expect(LEGAL_LAST_UPDATED).toBe('December 26, 2026');
   });
 });
 

@@ -15,11 +15,12 @@
  * back to the *.supabase.co wildcard (documented, same fallback as
  * the web header in next.config.js) rather than breaking sync.
  *
- * P3-G4: Vercel Analytics is deliberately absent here — its
- * same-origin /_vercel/insights/* script/beacon don't exist in
- * the bundled shell, TelemetryProvider gates it off native, and
- * it is declared web-only (privacy §4, PLAY_STORE_COMPLIANCE).
- * Do not add its hosts without re-declaring it for Android.
+ * P3-G4: Vercel Analytics + Speed Insights are deliberately
+ * absent here — their same-origin /_vercel/* script/beacon don't
+ * exist in the bundled shell, TelemetryProvider gates them off
+ * native, and they are declared web-only (privacy §4,
+ * PLAY_STORE_COMPLIANCE). Do not add their hosts without
+ * re-declaring them for Android.
  *
  * Directives mirror the web policy where a meta policy can express
  * them. frame-ancestors / report-uri / report-to are ignored in

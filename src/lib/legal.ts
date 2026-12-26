@@ -11,7 +11,7 @@
 export const SUPPORT_EMAIL = 'ascendfitnessapp.help@gmail.com';
 
 /** Last-updated line rendered on the legal pages. */
-export const LEGAL_LAST_UPDATED = 'December 15, 2026';
+export const LEGAL_LAST_UPDATED = 'December 26, 2026';
 
 /** Policy document version — bump together with LEGAL_LAST_UPDATED on changes.
  * 2.16 (2026-12-15, Batch 15 P3-G1/P3-M2): voice-logger audio may go
@@ -21,8 +21,12 @@ export const LEGAL_LAST_UPDATED = 'December 15, 2026';
  * 2.17 (2026-12-15, Batch 16c P3-G4): feedback identity sentence
  * corrected to match the server (signed-in: account email/profile
  * name attached; guest: anonymous, typed name/email not stored);
- * Vercel Analytics scoped web-only (does not run in Android app). */
-export const LEGAL_VERSION = '2.17';
+ * Vercel Analytics scoped web-only (does not run in Android app).
+ * 2.18 (2026-12-26, reel-audit gaps): Vercel Speed Insights added
+ * beside Analytics — same consent gate, web-only, disclosed in
+ * /privacy §4 + consent copy; banner body rewritten for this
+ * change. New processor disclosure, hence the bump. */
+export const LEGAL_VERSION = '2.18';
 
 /**
  * P3-G4: href for a legal page from in-app Settings. On web the

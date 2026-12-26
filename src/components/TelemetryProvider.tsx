@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Script from 'next/script';
 import { Analytics } from '@vercel/analytics/next';
+import { SpeedInsights } from '@vercel/speed-insights/next';
 import {
   getTelemetryConsent,
   getGaMeasurementId,
@@ -141,24 +142,36 @@ export default function TelemetryProvider() {
         </Script>
       )}
 
-      {/* ── Vercel Analytics (consent-gated, WEB ONLY) ──── */}
+      {/* ── Vercel Analytics + Speed Insights (consent-gated, WEB ONLY) ──── */}
       {/* Same consent gate as GA/Sentry: ASCEND's privacy promise is that
-          NO telemetry of any kind loads before the user opts in. Vercel
-          Analytics is cookieless, but it stays behind the banner so the
-          promise has no exceptions. Requires Web Analytics to be enabled
-          in the Vercel project dashboard, otherwise it is a silent no-op.
-          P3-G4: it does NOT run in the native shell — its script/beacon
-          are same-origin /_vercel/insights/* paths that don't exist in
-          the bundled export and aren't in the native CSP — so it is
-          explicitly gated off native and declared web-only in
-          /privacy + PLAY_STORE_COMPLIANCE (no Android over-declaration). */}
+          NO telemetry of any kind loads before the user opts in. Both
+          Vercel tools are cookieless, but they stay behind the banner so
+          the promise has no exceptions. Requires Web Analytics / Speed
+          Insights to be enabled in the Vercel project dashboard,
+          otherwise each is a silent no-op. Speed Insights is what
+          measures real-user p75/p95 latency + CLS (reel-audit gaps
+          #15/#26). P3-G4: neither runs in the native shell — their
+          script/beacon are same-origin /_vercel/* paths that don't
+          exist in the bundled export and aren't in the native CSP — so
+          both are explicitly gated off native and declared web-only in
+          /privacy + PLAY_STORE_COMPLIANCE (no Android over-declaration).
+          beforeSend scrubs query/fragment (auth tokens) from event URLs,
+          same as GA's page_location. */}
       {isAccepted && !isNativeApp() && (
-        <Analytics
-          beforeSend={(event) => ({
-            ...event,
-            url: scrubTelemetryEventUrl(event.url),
-          })}
-        />
+        <>
+          <Analytics
+            beforeSend={(event) => ({
+              ...event,
+              url: scrubTelemetryEventUrl(event.url),
+            })}
+          />
+          <SpeedInsights
+            beforeSend={(event) => ({
+              ...event,
+              url: scrubTelemetryEventUrl(event.url),
+            })}
+          />
+        </>
       )}
 
       {/* Consent Gating UI Banner */}

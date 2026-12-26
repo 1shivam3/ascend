@@ -65,8 +65,8 @@ describe('P3-G4 declaration mismatches', () => {
 
   it('privacy + compliance declare Vercel Analytics web-only', () => {
     const privacy = read('src/app/privacy/page.tsx');
-    expect(privacy).toContain('Vercel Analytics on the web version only');
-    expect(privacy).toContain('it does not run in the Android app');
+    expect(privacy).toContain('Vercel Analytics and Speed Insights on the web version only');
+    expect(privacy).toContain('they do not run in the Android app');
     const compliance = read('PLAY_STORE_COMPLIANCE.md');
     expect(compliance).toContain('do not declare Vercel in the Android Data Safety form');
     expect(compliance).not.toContain('Yes — Google, Vercel, Sentry');
@@ -101,7 +101,7 @@ describe('P3-G4 declaration mismatches', () => {
   });
 
   it('LEGAL_VERSION bumped for the copy corrections', () => {
-    expect(LEGAL_VERSION).toBe('2.17');
+    expect(LEGAL_VERSION).toBe('2.18');
   });
 });
 
