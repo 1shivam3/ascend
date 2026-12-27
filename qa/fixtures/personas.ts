@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test';
+import { LEGAL_VERSION } from '../../src/lib/legal';
+import { LEGAL_ACK_KEY } from '../../src/lib/legal-ack';
 
 /**
  * Seeded-state persona fixtures (QA-hardening brief, Phase 0).
@@ -345,14 +347,22 @@ export async function installSeed(page: Page, persona: PersonaId): Promise<void>
   if (state === null) return;
   const blob = JSON.stringify({ state, version: PERSIST_VERSION });
   await page.addInitScript(
-    ([key, value]) => {
+    ([key, value, ackKey, ackVersion]) => {
       try {
         window.localStorage.setItem(key as string, value as string);
+        // A seeded persona is a returning user who has already
+        // acknowledged the current legal version. Without this the
+        // LegalUpdateBanner (Batch 7) overlays the top of every
+        // seeded surface ~1.5 s after boot and intercepts clicks —
+        // the Dec 26 e2e reds (textsize workout-advanced timing out
+        // on an intercepted Resume tap). Importing the constants
+        // keeps this correct across LEGAL_VERSION bumps.
+        window.localStorage.setItem(ackKey as string, ackVersion as string);
       } catch {
         // Storage unavailable (private mode etc.) — seed silently absent;
         // tests asserting seeded content will fail loudly downstream.
       }
     },
-    [STORE_KEY, blob],
+    [STORE_KEY, blob, LEGAL_ACK_KEY, LEGAL_VERSION],
   );
 }

@@ -37,11 +37,17 @@ test.describe('N1: goal save read-back with missing age', () => {
     await expect(page.getByText(/Saved at maintenance instead/i)).toBeVisible({ timeout: 10_000 });
 
     // The store holds maintenance, not 3000 — and it is stamped manual.
-    const stored = await page.evaluate(() => {
-      const raw = window.localStorage.getItem('ascend_store');
-      const goals = JSON.parse(raw ?? '{}')?.state?.macroGoals;
-      return goals ? { calories: goals.calories, source: goals.source } : null;
-    });
+    // Poll: persist is debounced (PERF-3, trailing 400 ms), so the
+    // on-disk blob legitimately lags the toast; the seeded
+    // macroGoals is null until the flush lands.
+    const readStored = () =>
+      page.evaluate(() => {
+        const raw = window.localStorage.getItem('ascend_store');
+        const goals = JSON.parse(raw ?? '{}')?.state?.macroGoals;
+        return goals ? { calories: goals.calories, source: goals.source } : null;
+      });
+    await expect.poll(readStored, { timeout: 10_000 }).not.toBeNull();
+    const stored = await readStored();
     expect(stored).not.toBeNull();
     expect(stored!.calories).toBeLessThan(3000);
     expect(stored!.calories).toBeGreaterThan(2000);

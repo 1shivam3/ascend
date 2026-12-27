@@ -20,11 +20,20 @@ import { shot } from '../fixtures/helpers';
  *  payload is what /api/ai/scan-meal emits AFTER the route's
  *  sanitize + stamp pass for a scan whose model mislabeled pigeon
  *  pea — canonical name "Toor Dal (Pigeon Pea)" — but its
- *  confidence fields still claim 'high' and one item is physically
- *  impossible (4,000 kcal in 10 g). The review must show the
- *  canonical name, no "Chana" anywhere in the dialog, and an
- *  overall Low — the modal's own computed weakest-item level, not
- *  the payload's claim.
+ *  confidence fields still claim 'high' and one item is an
+ *  unknown food with physically impossible numbers (4,000 kcal
+ *  in 10 g). The review must show the canonical name, no "Chana"
+ *  anywhere in the dialog, and an overall Low — the modal's own
+ *  computed weakest-item level, not the payload's claim.
+ *
+ *  M1 update (bug program Phase 3, Dec 2026): items that resolve
+ *  against the food database render DB values, not the model's —
+ *  Test A's total is the DB-resolved ~324, not the mock's claimed
+ *  405, and a DB-matched impossible item (the old Test B Roti) is
+ *  silently corrected to sane DB numbers. The computed-Low path
+ *  now only exists for items the DB cannot resolve, so Test B's
+ *  impossible item is an unknown food: its model numbers stay,
+ *  flagged unverified, and drag the meal level to Low.
  *
  *  Layer note (Phase 3 finding F3-1): name canonicalization lives
  *  ONLY in the server route; the client renders item names
@@ -124,9 +133,14 @@ test.describe('Phase 3 check 1: meal-scan trust', () => {
     await expect(dialog.locator('img[alt="Meal preview"]')).toBeVisible();
 
     // Review: pinned summary — Estimated badge, total, computed label.
+    // M1: both items resolve against the food DB, so the total is
+    // the DB-resolved ~324 (dal 165 + roti 159), NOT the mock
+    // payload's claimed 405.
     await expect(dialog.getByText('MEAL ESTIMATE')).toBeVisible({ timeout: 15_000 });
     await expect(dialog.getByText('Estimated', { exact: true })).toBeVisible();
-    await expect(dialog.getByText('~405')).toBeVisible();
+    await expect(dialog.getByText('~324')).toBeVisible();
+    await expect(dialog.getByText('~405')).toHaveCount(0);
+    await expect(dialog.getByText(/Verified · Food database/)).toHaveCount(2);
     await expect(dialog.getByText(/Overall estimate confidence: High confidence/)).toBeVisible();
     await expect(dialog.getByText('Toor Dal (Pigeon Pea)')).toBeVisible();
     await expect(dialog.getByText('Roti', { exact: true })).toBeVisible();
@@ -156,8 +170,10 @@ test.describe('Phase 3 check 1: meal-scan trust', () => {
               confidence: 'high',
             },
             {
-              // Physically impossible density: 4,000 kcal in 10 g.
-              name: 'Roti',
+              // Unknown to the food DB (M1 cannot resolve it) with
+              // physically impossible density: 4,000 kcal in 10 g.
+              // Its model numbers stay, flagged unverified.
+              name: 'QA Mystery Item',
               quantity: '1 piece',
               estimatedGrams: 10,
               calories: 4000,
@@ -187,9 +203,11 @@ test.describe('Phase 3 check 1: meal-scan trust', () => {
     await expect(dialog.getByText('Toor Dal (Pigeon Pea)')).toBeVisible();
     // …and "Chana" appears nowhere in the dialog.
     await expect(dialog.getByText(/chana/i)).toHaveCount(0);
-    // The model's 'high' is discarded: the impossible item makes
-    // the computed meal level Low.
+    // The model's 'high' is discarded: the unknown, impossible
+    // item makes the computed meal level Low, and it is flagged
+    // as not-yet-verified (save stays gated behind confirm/edit).
     await expect(dialog.getByText(/Overall estimate confidence: Low confidence/)).toBeVisible();
+    await expect(dialog.getByText(/not verified yet/)).toBeVisible();
     await expect(dialog.getByText('Estimated', { exact: true })).toBeVisible();
     await shot(page, 'p3-scan-trust', 'review-low-alias-light');
   });

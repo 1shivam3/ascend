@@ -119,6 +119,22 @@ export const COACH_CHAT_STORAGE_KEY = 'ascend_coach_chat_v1';
 
 type CoachChatPersisted = Pick<CoachChatState, 'messages' | 'dailyLeft' | 'dailyLeftDate'>;
 
+/**
+ * Persist migration (exported for tests). v0 → v1 changed no shape
+ * (FUNC-39 only added merge-side validation), so the persisted
+ * slice passes through and `merge` sanitizes it. Without a migrate
+ * function zustand DISCARDS version-mismatched state — every v0
+ * thread was silently dropped on upgrade (found by the t3 e2e
+ * spec, Dec 2026). Future shape changes extend this switch; never
+ * bump `version` without a case here.
+ */
+export function migrateCoachChatState(
+  persistedState: unknown,
+  _version: number,
+): CoachChatPersisted {
+  return persistedState as CoachChatPersisted;
+}
+
 /** The exact slice written to storage (exported for tests). */
 export function partializeCoachChatState(s: CoachChatState): CoachChatPersisted {
   return {
@@ -156,6 +172,7 @@ export const useCoachChatStore = create<CoachChatState>()(
         }),
       ),
       version: 1,
+      migrate: migrateCoachChatState,
       // FUNC-39: validate shapes on read — a wrong-shape blob
       // (messages: {}, dailyLeft: "3") must degrade to an empty
       // thread, not crash the Coach tab render.

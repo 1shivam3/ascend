@@ -59,7 +59,8 @@ test('hindi persona: main surfaces render Hindi with no English dictionary leaka
   // The Hindi nav itself proves the hi dictionary loaded and applied.
   // Nav buttons are scoped to the Main Navigation landmark: the bare
   // labels (e.g. आज) also appear on in-page buttons.
-  const nav = page.getByRole('navigation', { name: 'Main Navigation' });
+  // The landmark's aria-label is localized too (common.mainNavigation).
+  const nav = page.getByRole('navigation', { name: hi['common.mainNavigation'] });
   await expect(nav.getByRole('button', { name: hi['nav.today'], exact: true })).toBeVisible({
     timeout: 20_000,
   });

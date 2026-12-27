@@ -41,6 +41,9 @@ test('stale thread: separators, collapsed old card, new chat clears', async ({ p
         },
         { role: 'user', content: 'Thanks coach', ts: nowTs },
       ];
+      // Envelope version 0 on purpose: the store persists at v1
+      // now, and this seed doubles as the upgrade-path regression
+      // (v0 threads were silently discarded before migrate existed).
       localStorage.setItem(
         'ascend_coach_chat_v1',
         JSON.stringify({ state: { messages, dailyLeft: null, dailyLeftDate: null }, version: 0 })

@@ -14,6 +14,7 @@ import {
   useCoachChatStore,
   currentDailyLeft,
   partializeCoachChatState,
+  migrateCoachChatState,
   COACH_CHAT_STORAGE_KEY,
 } from '../src/lib/coach-chat-store';
 
@@ -73,6 +74,19 @@ describe('audit-3 FE-06: coach-chat store', () => {
     expect(currentDailyLeft(s, YESTERDAY)).toBe(7);
     useCoachChatStore.getState().setDailyLeft(29, TODAY);
     expect(currentDailyLeft(useCoachChatStore.getState(), TODAY)).toBe(29);
+  });
+
+  it('migrates a v0 persisted thread instead of discarding it', () => {
+    // Regression (Dec 2026): version bumped 0 → 1 with no migrate,
+    // so zustand dropped every v0 thread on upgrade. Shape is
+    // unchanged; merge() sanitizes. The t3 e2e spec seeds a v0
+    // envelope end-to-end.
+    const v0 = {
+      messages: [{ role: 'user', content: 'old thread', ts: 1 }],
+      dailyLeft: 5,
+      dailyLeftDate: TODAY,
+    };
+    expect(migrateCoachChatState(v0, 0)).toEqual(v0);
   });
 
   it('clearCoachChat empties thread and counter (logout path)', () => {

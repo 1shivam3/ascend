@@ -124,7 +124,10 @@ async function driveWorkout(page: Page) {
 async function driveGenerator(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: /^train$/i }).first().click();
-  await page.getByRole('button', { name: /suggest one for me/i }).click();
+  // F4-7: the intermediate seed is a returning user, so Suggested
+  // Workout starts the session directly; the plan editor (the
+  // screen under clipping test) opens via Customize.
+  await page.getByRole('button', { name: /^customize$/i }).click();
   await expect(page.getByText('Workout Plan Generator')).toBeVisible({ timeout: 20_000 });
 }
 
